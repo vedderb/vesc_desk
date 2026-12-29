@@ -1,0 +1,98 @@
+#ifndef GIT_H
+#define GIT_H
+
+#include <QHash>
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <atomic>
+#include <memory>
+
+// Everything here waits for git, so it must not be called from the thread of the user interface. Nothing here
+// changes a repository.
+
+using CancelFlag = std::shared_ptr<std::atomic_bool>;
+
+struct GitResult {
+    bool ok = false;
+    bool truncated = false; // There was more output than maxBytes
+    QByteArray out;
+    QString error;
+};
+
+GitResult runGit(const QString &folder, const QStringList &args, const CancelFlag &cancel = {},
+                 qint64 maxBytes = 64 << 20);
+
+struct FileChange {
+    QString path; // Relative to the repository
+    QString oldPath; // When it was renamed
+    char status = 'M'; // A, D, M, R, T, U for a conflict and ? when git does not track it
+    bool binary = false;
+    int added = -1; // -1 when it is not known
+    int removed = -1;
+    qint64 changed = 0; // Milliseconds since 1970, 0 when it is not known
+    qint64 size = 0;
+
+    bool operator==(const FileChange &) const = default;
+};
+
+struct RepoState {
+    bool missing = false; // The folder is gone
+    QString error;
+    QString project; // Name of the repository, also when this is one of its worktrees
+    QString branch;
+    QString operation; // Such as "merging"
+    QString gitDir;
+    QString base; // Name of the branch that it is compared with, empty for uncommitted changes
+    QString against; // The commit that the files are compared with
+    QList<FileChange> files; // What changed last is first
+    int fileCount = 0; // Can be more than there are in files
+
+    static constexpr int maxFiles = 2000;
+};
+
+// Reads the state of one repository again and again and remembers what is needed to do that quickly
+class StateReader {
+public:
+    // Returns false when nothing changed since the last time
+    bool read(const QString &path, bool wholeBranch, const QString &wantedBase, RepoState &state,
+              const CancelFlag &cancel = {});
+
+private:
+    struct LineCount {
+        qint64 changed, size;
+        int lines; // -1 for binary files and those that are too large
+        bool binary;
+    };
+
+    void findBase(const QString &path, const QString &head, const QString &branch, const QString &wanted,
+                  const CancelFlag &cancel);
+    void countLines(const QString &path, FileChange &file);
+
+    QString mSettings;
+    QByteArray mSignature;
+    bool mHasPrevious = false;
+    QHash<QString, qint64> mRemoved; // When files were seen to be gone
+    QHash<QString, LineCount> mLineCounts;
+    QString mGitDir;
+    QString mProject;
+    QByteArray mBaseKey;
+    QString mBaseName;
+    QString mBaseCommit;
+    QString mBaseError;
+};
+
+struct Worktree {
+    QString path;
+    QString branch;
+};
+
+QString findRepository(const QString &folder); // Top folder of the repository, empty when there is none
+QList<Worktree> listWorktrees(const QString &path); // Only those that exist
+QStringList listBranches(const QString &path); // The most recent ones first
+
+// All folders that can have files that matter. Not those that git ignores and not other repositories inside this one.
+// complete is false when there are too many.
+QStringList listFolders(const QString &path, bool &complete, const CancelFlag &cancel = {});
+
+#endif // GIT_H
