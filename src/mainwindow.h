@@ -30,6 +30,7 @@
 #include <QThreadPool>
 #include <QTimer>
 
+class CommentPanel;
 class QCheckBox;
 class QLabel;
 class QListWidget;
@@ -147,6 +148,7 @@ private:
     QLabel *mPlacesTitle;
     QListWidget *mPlacesList;
     QList<Location> mPlaces;
+    CommentPanel *mCommentPanel;
     Location mBefore; // Where the user was
     bool mFollowBefore = false;
 

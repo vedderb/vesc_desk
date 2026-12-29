@@ -34,7 +34,7 @@ class AskDialog : public QDialog
     Q_OBJECT
 
 public:
-    AskDialog(Agents *agents, const Viewer *viewer, const QList<Location> &places, const QString &wish,
+    AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &places, const QString &wish,
               QWidget *parent = nullptr);
 
     QString text() const; // The request without how to connect
@@ -47,10 +47,17 @@ private:
     void send();
     void copy();
 
+    void markSent();
+
     Agents *mAgents;
+    QPointer<Viewer> mViewer;
     QPlainTextEdit *mWish;
     QListWidget *mList;
-    QList<Location> mLocations; // As in the list
+    struct Entry {
+        Location location;
+        int comment = -1; // Its number in the viewer when it is one
+    };
+    QList<Entry> mEntries; // As in the list
     QComboBox *mTo;
     QPushButton *mSend;
 };

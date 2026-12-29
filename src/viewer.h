@@ -21,42 +21,20 @@
 #define VIEWER_H
 
 #include "diff.h"
-#include "repo.h"
+#include "location.h"
 #include <QLabel>
 #include <QPointer>
 #include <QThreadPool>
 #include <QTimer>
 #include <QWidget>
 
+class CommentBox;
 class DiffView;
 class QCheckBox;
 class QLineEdit;
 class QPushButton;
 class QTabBar;
 class QToolButton;
-
-// Something that can be shown: the changes of a repository or a file, or a whole file
-struct Location {
-    QPointer<Repo> repo;
-    QString path = {}; // Empty for all changes of the repository
-    bool wholeFile = false;
-    QString commit = {}; // Empty for what is there now
-    int firstLine = 0; // A range to point out
-    int lastLine = 0;
-    QString note = {}; // Shown above the range
-    QString label = {}; // Only for a list of places
-    int top = -1; // Where it was scrolled to
-
-    bool isSameFile(const Location &other) const
-    {
-        return repo == other.repo && path == other.path && commit == other.commit;
-    }
-    bool isSamePlace(const Location &other) const
-    {
-        return isSameFile(other) && wholeFile == other.wholeFile && firstLine == other.firstLine
-               && lastLine == other.lastLine && note == other.note;
-    }
-};
 
 // Which repository and file is shown, in one row. When there is little space the end of the path stays there.
 class PlaceLabel : public QLabel
@@ -112,6 +90,12 @@ public:
     Session session() const;
     void restore(const Session &session);
 
+    // The comments stay at their lines when the file changes
+    const QList<Comment> &comments() const { return mComments; }
+    void setComments(const QList<Comment> &comments);
+    void startComment(); // On the selected lines
+    void editComment(int index);
+
     void goBack();
     void goForward();
     bool canGoBack() const { return findHistory(-1) >= 0; }
@@ -132,6 +116,7 @@ signals:
     void userMoved();
     void askClicked();
     void compareChanged(); // Of the repository
+    void commentsChanged();
     void sessionChanged(); // Something in it that the others do not tell
 
 private:
@@ -145,6 +130,7 @@ private:
     void find(bool backward);
     void startDiff();
     void diffDone(int target, const Diff &diff);
+    void placeComments(); // Where they are in the text that is shown
 
     QTabBar *mTabBar;
     PlaceLabel *mPlace;
@@ -159,6 +145,9 @@ private:
     QList<Tab> mTabs; // As in the tab bar
     int mCurrent = -1;
     bool mUpdatingTabs = false;
+    QList<Comment> mComments;
+    CommentBox *mCommentBox;
+    int mEdited = -1; // The comment that is in the box, or -1 for a new one
     QList<Location> mHistory;
     int mHistoryIndex = -1;
     bool mLastWasFollow = false;
@@ -176,7 +165,5 @@ private:
     bool mScrollToChange = false;
     QString mScrollToFile;
 };
-
-QIcon colorIcon(const QColor &color);
 
 #endif // VIEWER_H

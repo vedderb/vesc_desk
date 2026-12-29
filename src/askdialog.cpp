@@ -33,9 +33,9 @@
 
 using namespace Qt::StringLiterals;
 
-AskDialog::AskDialog(Agents *agents, const Viewer *viewer, const QList<Location> &places, const QString &wish,
+AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &places, const QString &wish,
                      QWidget *parent)
-    : QDialog(parent), mAgents(agents)
+    : QDialog(parent), mAgents(agents), mViewer(viewer)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Ask an Agent"));
@@ -64,19 +64,26 @@ AskDialog::AskDialog(Agents *agents, const Viewer *viewer, const QList<Location>
     layout->addLayout(bottom);
     resize(620, 380);
 
-    auto add = [this](const Location &location, const QString &note, bool checked) {
-        QString name = location.path.isEmpty() ? tr("All changes") : location.path;
-        if (location.firstLine > 0) {
-            name += u":%1"_s.arg(location.firstLine)
-                    + (location.lastLine > location.firstLine ? u"-%1"_s.arg(location.lastLine) : QString());
-        }
+    auto add = [this](const Location &location, const QString &note, bool checked, int comment = -1) {
+        const QString name = (location.path.isEmpty() ? tr("All changes") : location.path) + rangeText(location);
         auto *item = new QListWidgetItem(colorIcon(location.repo->color()), name + u"  –  "_s + location.repo->name()
                                          + (note.isEmpty() ? QString() : u"  –  "_s + note), mList);
         item->setToolTip(location.repo->place());
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
         item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
-        mLocations.append(location);
+        mEntries.append({location, comment});
     };
+    bool hasComments = false;
+    for (int i = 0; i < viewer->comments().size(); i++) {
+        const Comment &comment = viewer->comments()[i];
+        if (!comment.sent) {
+            add(comment.location, tr("your comment: %1").arg(comment.text.section(u'\n', 0, 0)), true, i);
+            hasComments = true;
+        }
+    }
+    if (hasComments) {
+        mWish->setPlaceholderText(tr("Anything about all of it? This can be empty."));
+    }
     Location current = viewer->current();
     if (current.repo) {
         const auto selected = viewer->view()->selectedNumbers();
@@ -85,10 +92,10 @@ AskDialog::AskDialog(Agents *agents, const Viewer *viewer, const QList<Location>
             Location lines = current;
             lines.firstLine = selected.first;
             lines.lastLine = selected.second;
-            add(lines, tr("selected lines"), true);
+            add(lines, tr("selected lines"), !hasComments);
         }
         current.firstLine = current.lastLine = 0;
-        add(current, tr("shown now"), !hasSelection);
+        add(current, tr("shown now"), !hasSelection && !hasComments);
         const QList<Location> tabs = viewer->openTabs();
         for (Location tab : tabs) {
             tab.firstLine = tab.lastLine = 0;
@@ -141,22 +148,51 @@ QString AskDialog::text() const
 {
     QString text = mWish->toPlainText().trimmed();
     text += (text.isEmpty() ? u""_s : u"\n\n"_s);
-    QString about;
-    for (qsizetype i = 0; i < mLocations.size(); i++) {
-        if (mList->item(int(i))->checkState() == Qt::Checked && mLocations[i].repo) {
-            about += Agents::describe(mLocations[i]);
+    QString about, comments;
+    int number = 0;
+    for (qsizetype i = 0; i < mEntries.size(); i++) {
+        const Entry &entry = mEntries[i];
+        if (mList->item(int(i))->checkState() != Qt::Checked || !entry.location.repo) {
+            continue;
+        } else if (entry.comment < 0) {
+            about += Agents::describe(entry.location);
+        } else if (mViewer && entry.comment < mViewer->comments().size()) {
+            const Comment &comment = mViewer->comments()[entry.comment];
+            comments += u"\nComment %1\n%2  the lines:\n```\n%3\n```\n%4\n"_s.arg(QString::number(++number),
+                        Agents::describe(entry.location), comment.code, comment.text);
         }
     }
     if (!about.isEmpty()) {
         text += u"This is about what I have open in RepoWatch, a window that shows the changes in git repositories:\n"_s + about;
     }
+    if (!comments.isEmpty()) {
+        text += u"I have comments on these lines. The files can have changed since, so look for the lines when the numbers do not "
+                "fit.\n"_s + comments;
+    }
     return text;
+}
+
+// The comments stay in the list, in case that they are needed again
+void AskDialog::markSent()
+{
+    if (!mViewer) {
+        return;
+    }
+    QList<Comment> comments = mViewer->comments();
+    for (qsizetype i = 0; i < mEntries.size(); i++) {
+        const int index = mEntries[i].comment;
+        if (index >= 0 && index < comments.size() && mList->item(int(i))->checkState() == Qt::Checked) {
+            comments[index].sent = true;
+        }
+    }
+    mViewer->setComments(comments);
 }
 
 void AskDialog::send()
 {
     const int index = mTo->currentIndex();
     if (index >= 0 && index < mAgents->waiting().size() && mAgents->send(mAgents->waiting()[index], text())) {
+        markSent();
         accept();
     }
 }
@@ -165,5 +201,6 @@ void AskDialog::copy()
 {
     mAgents->setAllowed(true);
     QGuiApplication::clipboard()->setText(text() + u'\n' + mAgents->connectText());
+    markSent();
     accept();
 }

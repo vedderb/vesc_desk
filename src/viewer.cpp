@@ -18,6 +18,7 @@
     */
 
 #include "viewer.h"
+#include "comments.h"
 #include "diffview.h"
 #include "theme.h"
 #include <QCheckBox>
@@ -137,6 +138,8 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mView = new DiffView;
     mView->setAcceptDrops(false); // They go to the window
 
+    mCommentBox = new CommentBox(this);
+
     mFindBar = new QWidget;
     auto *findLayout = new QHBoxLayout(mFindBar);
     findLayout->setContentsMargins(4, 2, 4, 2);
@@ -223,6 +226,17 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     connect(mView, &DiffView::userMoved, this, &Viewer::userMoved);
     connect(mWholeFile, &QCheckBox::clicked, this, &Viewer::toggleWholeFile);
     connect(mBase, &QPushButton::clicked, this, &Viewer::showBases);
+
+    connect(mView, &DiffView::commentWanted, this, &Viewer::startComment);
+    connect(mCommentBox, &CommentBox::done, this, [this]() {
+        if (mEdited >= 0 && mEdited < mComments.size()) {
+            mComments[mEdited] = mCommentBox->comment();
+        } else {
+            mComments.append(mCommentBox->comment());
+        }
+        setComments(mComments);
+        mView->setFocus();
+    });
 
     connect(mFindText, &QLineEdit::returnPressed, this, [this]() {
         find(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier);
@@ -453,6 +467,9 @@ void Viewer::repoRemoved(Repo *repo)
     if (other) {
         load();
     }
+    if (mComments.removeIf([&](const Comment &comment) { return comment.location.repo == repo; })) {
+        setComments(mComments);
+    }
 }
 
 void Viewer::updateTabs()
@@ -593,6 +610,75 @@ void Viewer::scrollToChange(const QString &path)
     }
 }
 
+void Viewer::setComments(const QList<Comment> &comments)
+{
+    mComments = comments;
+    mComments.removeIf([](const Comment &comment) { return !comment.location.repo; });
+    mEdited = -1;
+    placeComments();
+    emit commentsChanged();
+}
+
+void Viewer::startComment()
+{
+    const Location shown = current();
+    const DiffView::Selection selection = mView->selection();
+    if (!shown.repo || selection.code.isEmpty()) {
+        return;
+    }
+    Comment comment;
+    comment.location = shown;
+    comment.location.path = selection.file.isEmpty() ? shown.path : selection.file;
+    comment.location.firstLine = selection.firstLine;
+    comment.location.lastLine = selection.lastLine;
+    comment.location.note.clear();
+    comment.location.top = -1;
+    comment.code = selection.code;
+    mEdited = -1;
+    mCommentBox->start(comment, mView->mapTo(this, selection.below));
+}
+
+void Viewer::editComment(int index)
+{
+    if (index >= 0 && index < mComments.size()) {
+        open(mComments[index].location);
+        mEdited = index;
+        Comment comment = mComments[index];
+        comment.sent = false;
+        mCommentBox->start(comment, mView->geometry().center() - QPoint(mCommentBox->width() / 2, 0));
+    }
+}
+
+void Viewer::placeComments()
+{
+    const Location shown = current();
+    QList<DiffView::Range> ranges;
+    bool moved = false;
+    for (Comment &comment : mComments) {
+        Location &location = comment.location;
+        const bool here = location.repo == shown.repo && location.commit == shown.commit && mTargetInView == mTarget;
+        if (!here || (!shown.path.isEmpty() && location.path != shown.path)) {
+            continue;
+        }
+        if (!shown.path.isEmpty() && location.commit.isEmpty()) {
+            // The first of its lines that is in the new file tells where it is now
+            const QStringList code = comment.code.split(u'\n');
+            const auto line = std::find_if(code.cbegin(), code.cend(), [](const QString &text) { return !text.startsWith(u'-'); });
+            const int now = line == code.cend() ? 0 : mView->findNumber(line->mid(2), location.firstLine);
+            if (now > 0 && now != location.firstLine) {
+                location.lastLine += now - location.firstLine;
+                location.firstLine = now;
+                moved = true;
+            }
+        }
+        ranges.append({location.path, location.firstLine, location.lastLine});
+    }
+    mView->setCommented(ranges);
+    if (moved) {
+        emit commentsChanged();
+    }
+}
+
 void Viewer::colorsChanged()
 {
     updateTabs();
@@ -722,6 +808,7 @@ void Viewer::diffDone(int target, const Diff &diff)
         }
         mScrollToFile.clear();
         mScrollToChange = mScrollToChange && again;
+        placeComments();
     }
     if (again) {
         startDiff();

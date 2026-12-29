@@ -22,9 +22,12 @@
 
 #include "diff.h"
 #include <QPlainTextEdit>
+#include <QSet>
 
 // Shows a diff with line numbers and colors. The colors are painted for the lines that can be seen and are not a part of
 // the document, which keeps long diffs small and fast.
+class QPushButton;
+
 class DiffView : public QPlainTextEdit
 {
     Q_OBJECT
@@ -42,12 +45,26 @@ public:
     int firstMarked() const; // The first line of the range that is pointed out, or -1
     QPair<int, int> visibleNumbers() const; // Line numbers of the new file, 0 when there are none
     QPair<int, int> selectedNumbers() const;
+
+    // What a comment is about: the selected lines, or the one with the cursor
+    struct Selection {
+        QString file; // Only when there are several in the text
+        int firstLine = 0, lastLine = 0; // In the new file. The next line there when all of them were removed.
+        QString code;
+        QPoint below; // Where they end in the view
+    };
+    Selection selection() const;
+    int findNumber(const QString &text, int near) const; // Of the closest line with this text, 0 when there is none
+
+    struct Range { QString file; int first, last; };
+    void setCommented(const QList<Range> &ranges); // The lines get a mark
     int findFile(const QString &path) const; // The line with its header, or -1
     const QList<DiffLine> &lines() const { return mLines; } // Without their text
 
     void highlightVisible(); // Also after the colors changed
 
 signals:
+    void commentWanted();
     void userMoved(); // The user scrolled or clicked
     void backPressed(); // On the mouse
     void forwardPressed();
@@ -59,16 +76,24 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
     void mousePressEvent(QMouseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
     class Gutter;
     void paintGutter(QPaintEvent *event);
     void updateGutter();
+    void selectLines(int y, bool extend); // With the mouse on the numbers
+    void placeCommentButton();
+    QPair<int, int> selectedBlocks() const;
     void updateFont();
     QPair<int, int> numbersBetween(int first, int last) const;
     QColor lineColor(DiffLine::Kind kind) const;
     template <typename Function> void forVisibleLines(Function function);
 
+    QPushButton *mCommentButton; // Beside the selection
+    QSet<int> mCommented; // Numbers of the blocks
+    int mFirstSelected = 0;
     QList<DiffLine> mLines; // As many as there are lines in the document, or none
     QWidget *mGutter;
     int mNumberWidth = 0;

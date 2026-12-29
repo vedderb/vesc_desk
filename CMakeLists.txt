@@ -28,6 +28,8 @@ add_library(core STATIC
     src/reposet.cpp src/reposet.h
     src/repomodel.cpp src/repomodel.h
     src/diffview.cpp src/diffview.h
+    src/location.h
+    src/comments.cpp src/comments.h
     src/viewer.cpp src/viewer.h
     src/search.cpp src/search.h
     src/searchdialog.cpp src/searchdialog.h

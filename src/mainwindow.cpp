@@ -20,6 +20,7 @@
 #include "mainwindow.h"
 #include "agentclient.h"
 #include "askdialog.h"
+#include "comments.h"
 #include "diffview.h"
 #include "reposet.h"
 #include "searchdialog.h"
@@ -194,6 +195,8 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     leftLayout->addWidget(mRestartBar);
     leftLayout->addWidget(mTree, 3);
     leftLayout->addWidget(makePlacesPanel(), 1);
+    mCommentPanel = new CommentPanel;
+    leftLayout->addWidget(mCommentPanel, 1);
     leftLayout->addWidget(mAgentStatus);
 
     mSplitter = new QSplitter;
@@ -282,6 +285,23 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     });
     connect(mViewer, &Viewer::askClicked, this, &MainWindow::ask);
 
+    connect(mViewer, &Viewer::commentsChanged, this, [this]() {
+        mCommentPanel->setComments(mViewer->comments());
+        saveSoon();
+    });
+    connect(mCommentPanel, &CommentPanel::sendWanted, this, &MainWindow::ask);
+    connect(mCommentPanel, &CommentPanel::cleared, this, [this]() { mViewer->setComments({}); });
+    connect(mCommentPanel, &CommentPanel::removed, this, [this](int index) {
+        QList<Comment> comments = mViewer->comments();
+        comments.removeAt(index);
+        mViewer->setComments(comments);
+    });
+    connect(mCommentPanel, &CommentPanel::editWanted, mViewer, &Viewer::editComment);
+    connect(mCommentPanel, &CommentPanel::opened, this, [this](int index) {
+        userMoved();
+        mViewer->open(mViewer->comments()[index].location);
+    });
+
     load();
     mLoading = false;
     readSet(mSettings.value("openAll"_L1).toBool());
@@ -325,6 +345,7 @@ void MainWindow::makeMenu()
     add(tr("Previous Tab"), Qt::CTRL | Qt::SHIFT | Qt::Key_Tab, [this]() { mViewer->changeTab(-1); });
     add(tr("Close Tab"), Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
     mMenu->addSeparator();
+    add(tr("Comment on Selected Lines"), Qt::CTRL | Qt::Key_M, [this]() { mViewer->startComment(); });
     add(tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
     add(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { changePlace(1); });
     add(tr("Previous Place"), Qt::ALT | Qt::Key_Up, [this]() { changePlace(-1); });
@@ -648,10 +669,19 @@ void MainWindow::loadSession()
         mSettings.endGroup();
         mFollowBefore = mSettings.value("followBefore"_L1).toBool();
     }
+    QList<Comment> comments;
+    int none = -1;
+    readList(u"comments"_s, none, [&](const Location &location) {
+        comments.append({location, mSettings.value("code"_L1).toString(), mSettings.value("text"_L1).toString(),
+                         mSettings.value("sent"_L1).toBool()});
+    });
     mWish = mSettings.value("wish"_L1).toString();
     mSearchText = mSettings.value("search"_L1).toString();
     if (!session.tabs.isEmpty()) {
         mViewer->restore(session);
+    }
+    if (!comments.isEmpty()) {
+        mViewer->setComments(comments);
     }
 }
 
@@ -696,6 +726,17 @@ void MainWindow::saveSession()
     writeLocation(mSettings, mBefore);
     mSettings.endGroup();
     mSettings.setValue("followBefore"_L1, mFollowBefore);
+    mSettings.remove("comments"_L1);
+    mSettings.beginWriteArray("comments"_L1, int(mViewer->comments().size()));
+    for (int i = 0; i < mViewer->comments().size(); i++) {
+        const Comment &comment = mViewer->comments()[i];
+        mSettings.setArrayIndex(i);
+        writeLocation(mSettings, comment.location);
+        mSettings.setValue("code"_L1, comment.code);
+        mSettings.setValue("text"_L1, comment.text);
+        mSettings.setValue("sent"_L1, comment.sent);
+    }
+    mSettings.endArray();
     mSettings.setValue("wish"_L1, mWish);
     mSettings.setValue("search"_L1, mSearchText);
     mSettings.sync();

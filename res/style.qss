@@ -80,5 +80,7 @@ QSplitter::handle:hover { background: @accent; }
 #page { background: @page; }
 #asked, #newer { background: @accentDim; }
 #placesTitle { background: @noteLine; color: #19181c; font-weight: 500; padding: 2px 8px; }
+#commentsTitle { background: @card; color: @title; font-weight: 500; padding: 2px 8px; }
+#commentBox { background: @raised; border: 1px solid @accent; border-radius: 8px; }
 #agents { color: @muted; }
 #hint { color: @muted; }

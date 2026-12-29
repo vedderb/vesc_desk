@@ -20,8 +20,10 @@
 #include "diffview.h"
 #include "theme.h"
 #include <QApplication>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QTextBlock>
 
@@ -35,6 +37,19 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override { mView->paintGutter(event); }
     void wheelEvent(QWheelEvent *event) override { mView->wheelEvent(event); }
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton) {
+            mView->selectLines(event->pos().y(), event->modifiers() & Qt::ShiftModifier);
+        }
+    }
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (event->buttons() & Qt::LeftButton) {
+            mView->selectLines(event->pos().y(), true);
+        }
+    }
+    void mouseReleaseEvent(QMouseEvent *) override { mView->placeCommentButton(); }
 
 private:
     DiffView *mView;
@@ -48,6 +63,15 @@ DiffView::DiffView(QWidget *parent) : QPlainTextEdit(parent), mGutter(new Gutter
     setFrameShape(NoFrame);
     document()->setDocumentMargin(2);
     updateFont();
+
+    mCommentButton = new QPushButton(tr("Comment"), viewport());
+    mCommentButton->setToolTip(tr("Write something about these lines for an agent (Ctrl+M)"));
+    mCommentButton->setFocusPolicy(Qt::NoFocus);
+    mCommentButton->setCursor(Qt::ArrowCursor);
+    mCommentButton->setProperty("primary", true);
+    mCommentButton->hide();
+    connect(mCommentButton, &QPushButton::clicked, this, &DiffView::commentWanted);
+    connect(this, &QPlainTextEdit::selectionChanged, this, &DiffView::placeCommentButton);
 
     // Only sent for what the user does, not when the value is set
     connect(verticalScrollBar(), &QScrollBar::actionTriggered, this, &DiffView::userMoved);
@@ -92,6 +116,7 @@ static QString joinLines(const QList<DiffLine> &lines, qsizetype first, qsizetyp
 void DiffView::clearDiff(const QString &message)
 {
     mLines.clear();
+    mCommented.clear();
     clear();
     setPlaceholderText(message);
     updateGutter();
@@ -170,6 +195,7 @@ void DiffView::scrollContentsBy(int dx, int dy)
     if (dy) {
         highlightVisible();
     }
+    placeCommentButton();
 }
 
 int DiffView::firstMarked() const
@@ -201,16 +227,129 @@ QPair<int, int> DiffView::visibleNumbers() const
     return numbersBetween(first, first + std::max(0, rows - 1));
 }
 
-QPair<int, int> DiffView::selectedNumbers() const
+QPair<int, int> DiffView::selectedBlocks() const
 {
     const QTextCursor cursor = textCursor();
-    if (!cursor.hasSelection()) {
-        return {0, 0};
-    }
     const QTextBlock last = document()->findBlock(cursor.selectionEnd());
     // The line that the selection ends before is not a part of it
-    const bool before = cursor.selectionEnd() == last.position() && cursor.selectionEnd() > cursor.selectionStart();
-    return numbersBetween(document()->findBlock(cursor.selectionStart()).blockNumber(), last.blockNumber() - before);
+    const bool before = cursor.hasSelection() && cursor.selectionEnd() == last.position();
+    return {document()->findBlock(cursor.selectionStart()).blockNumber(), last.blockNumber() - before};
+}
+
+QPair<int, int> DiffView::selectedNumbers() const
+{
+    const QPair<int, int> blocks = selectedBlocks();
+    return textCursor().hasSelection() ? numbersBetween(blocks.first, blocks.second) : QPair<int, int>(0, 0);
+}
+
+DiffView::Selection DiffView::selection() const
+{
+    Selection selection;
+    const QPair<int, int> blocks = selectedBlocks();
+    QTextBlock block = document()->findBlockByNumber(blocks.first);
+    QStringList code;
+    for (int i = blocks.first; i <= blocks.second && i < mLines.size(); i++, block = block.next()) {
+        const DiffLine::Kind kind = mLines[i].kind;
+        if (kind == DiffLine::Added || kind == DiffLine::Removed || kind == DiffLine::Context) {
+            code.append((kind == DiffLine::Added ? u"+ "_s : kind == DiffLine::Removed ? u"- "_s : u"  "_s) + block.text());
+        }
+    }
+    selection.code = code.join(u'\n');
+    const QPair<int, int> numbers = numbersBetween(blocks.first, blocks.second);
+    selection.firstLine = numbers.first;
+    selection.lastLine = numbers.second;
+    for (int i = blocks.second + 1; selection.firstLine == 0 && i < mLines.size() && mLines[i].kind != DiffLine::File; i++) {
+        selection.firstLine = selection.lastLine = mLines[i].newNumber;
+    }
+    for (int i = std::min(blocks.first, int(mLines.size()) - 1); i >= 0 && selection.file.isEmpty(); i--) {
+        if (mLines[i].kind == DiffLine::File) {
+            selection.file = document()->findBlockByNumber(i).text();
+        }
+    }
+    const QRectF rect = blockBoundingGeometry(document()->findBlockByNumber(blocks.second)).translated(contentOffset());
+    selection.below = QPoint(viewport()->x() + 4, int(rect.bottom()) + 4);
+    return selection;
+}
+
+int DiffView::findNumber(const QString &text, int near) const
+{
+    int best = 0;
+    QTextBlock block = document()->firstBlock();
+    for (qsizetype i = 0; i < mLines.size(); i++, block = block.next()) {
+        const int number = mLines[i].newNumber;
+        if (number > 0 && (best == 0 || std::abs(number - near) < std::abs(best - near)) && block.text() == text) {
+            best = number;
+        }
+    }
+    return best;
+}
+
+void DiffView::setCommented(const QList<Range> &ranges)
+{
+    QSet<int> commented;
+    QString file;
+    for (int i = 0; i < mLines.size() && !ranges.isEmpty(); i++) {
+        if (mLines[i].kind == DiffLine::File) {
+            file = document()->findBlockByNumber(i).text();
+        }
+        const int number = mLines[i].newNumber;
+        for (const Range &range : ranges) {
+            if (number >= range.first && number <= range.last && number > 0 && (file.isEmpty() || file == range.file)) {
+                commented.insert(i);
+            }
+        }
+    }
+    if (commented != mCommented) {
+        mCommented = commented;
+        mGutter->update();
+    }
+}
+
+void DiffView::selectLines(int y, bool extend)
+{
+    emit userMoved();
+    const int block = cursorForPosition(QPoint(0, y)).blockNumber();
+    mFirstSelected = extend ? mFirstSelected : block;
+    const QTextBlock from = document()->findBlockByNumber(std::min(mFirstSelected, block));
+    const QTextBlock to = document()->findBlockByNumber(std::max(mFirstSelected, block));
+    QTextCursor cursor(document());
+    cursor.setPosition(from.position());
+    cursor.setPosition(to.position() + to.length() - 1, QTextCursor::KeepAnchor);
+    if (cursor.position() == cursor.anchor() && to.next().isValid()) {
+        cursor.setPosition(to.next().position(), QTextCursor::KeepAnchor); // An empty line
+    }
+    setTextCursor(cursor);
+}
+
+void DiffView::placeCommentButton()
+{
+    const bool wanted = textCursor().hasSelection() && !mLines.isEmpty() && QGuiApplication::mouseButtons() == Qt::NoButton;
+    if (wanted) {
+        const QRectF rect = blockBoundingGeometry(document()->findBlockByNumber(selectedBlocks().second)).translated(contentOffset());
+        mCommentButton->adjustSize();
+        const int y = std::min(int(rect.bottom()) + 2, viewport()->height() - mCommentButton->height() - 2);
+        mCommentButton->move(viewport()->width() - mCommentButton->width() - 8, y);
+        mCommentButton->setVisible(rect.bottom() > 0 && rect.top() < viewport()->height());
+    } else {
+        mCommentButton->hide();
+    }
+}
+
+void DiffView::mouseReleaseEvent(QMouseEvent *event)
+{
+    QPlainTextEdit::mouseReleaseEvent(event);
+    placeCommentButton();
+}
+
+void DiffView::contextMenuEvent(QContextMenuEvent *event)
+{
+    QMenu *menu = createStandardContextMenu();
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    auto *comment = new QAction(tr("Comment…\tCtrl+M"), menu);
+    comment->setEnabled(!selection().code.isEmpty());
+    connect(comment, &QAction::triggered, this, &DiffView::commentWanted);
+    menu->insertAction(menu->actions().value(0), comment);
+    menu->popup(event->globalPos());
 }
 
 int DiffView::updateDiff(const Diff &diff)
@@ -368,7 +507,7 @@ void DiffView::paintGutter(QPaintEvent *event)
     const QColor numberColor = colors().disabled;
     const int space = fontMetrics().horizontalAdvance(u' ');
 
-    forVisibleLines([&](const QTextBlock &, const DiffLine &line, const QRectF &rect) {
+    forVisibleLines([&](const QTextBlock &block, const DiffLine &line, const QRectF &rect) {
         const QColor color = lineColor(line.kind);
         if (color.isValid()) {
             painter.fillRect(QRectF(0, rect.top(), mGutter->width(), rect.height()), color);
@@ -393,6 +532,9 @@ void DiffView::paintGutter(QPaintEvent *event)
                              Qt::AlignCenter, line.kind == DiffLine::Added ? u"+"_s : u"−"_s);
         } else if (line.changed) {
             painter.fillRect(QRectF(left + space / 2, rect.top(), 3, rect.height()), colors().changedLine);
+        }
+        if (mCommented.contains(block.blockNumber())) {
+            painter.fillRect(QRectF(mGutter->width() - 3, rect.top(), 3, rect.height()), colors().accent);
         }
         if (line.marked || line.kind == DiffLine::Note) {
             painter.fillRect(QRectF(0, rect.top(), 4, rect.height()), colors().noteLine);
