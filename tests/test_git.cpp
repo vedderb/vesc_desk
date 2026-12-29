@@ -18,6 +18,7 @@
     */
 
 #include "diff.h"
+#include "search.h"
 #include "temprepo.h"
 #include <QDirIterator>
 #include <QRegularExpression>
@@ -405,6 +406,8 @@ private slots:
         listFolders(repo.path, complete);
         listWorktrees(repo.path);
         listBranches(repo.path);
+        listCommits(repo.path);
+        searchLines(repo.path, parseQuery(u"text"_s), true, {});
         QCOMPARE(snapshot(), before);
     }
 };

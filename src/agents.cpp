@@ -301,7 +301,8 @@ void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &a
             }
             if (!locations.isEmpty()) {
                 if (!onlyAdd) {
-                    mWindow->showPlaces(name, locations);
+                    mWindow->showPlaces(locations.size() == 1 ? tr("%1 shows you a place").arg(name)
+                                        : tr("%1 shows you %2 places").arg(name).arg(locations.size()), locations);
                     if (mWindow->isMinimized()) {
                         lines.append(u"The window is minimized, so tell the user to look at it."_s);
                     }

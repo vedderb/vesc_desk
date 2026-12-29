@@ -58,8 +58,8 @@ public:
     Viewer *viewer() const { return mViewer; }
     Agents *agents() const { return mAgents; }
 
-    // Places that an agent points out, in a list that the user can step through
-    void showPlaces(const QString &by, const QList<Location> &places);
+    // Places from an agent or a search, in a list that the user can step through
+    void showPlaces(const QString &title, const QList<Location> &places);
     void clearPlaces();
     void bringForward();
 
@@ -107,7 +107,7 @@ private:
     void userMoved(); // The view stays where the user went
     void goToNewest(bool onlyWhenAllAreRead);
     void followTo(Repo *repo, const QString &path);
-    void searchFile();
+    void search();
     void changeFile(int step); // To the next one in the list
     QWidget *makePlacesPanel();
     void changePlace(int step);
@@ -125,6 +125,7 @@ private:
     QString mSetFile; // The Markdown file that this window is for, if any
     QDateTime mProgramTime; // Of the file of this program when it was started
     bool mWantsRestart = false;
+    QString mSearchText;
     QString mWish; // What was written to an agent but not sent
     QElapsedTimer mSinceRefresh;
     bool mLoading = true;

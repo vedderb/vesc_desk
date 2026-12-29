@@ -29,7 +29,8 @@ add_library(core STATIC
     src/repomodel.cpp src/repomodel.h
     src/diffview.cpp src/diffview.h
     src/viewer.cpp src/viewer.h
-    src/filesearch.cpp src/filesearch.h
+    src/search.cpp src/search.h
+    src/searchdialog.cpp src/searchdialog.h
     src/agentclient.cpp src/agentclient.h
     src/agents.cpp src/agents.h
     src/askdialog.cpp src/askdialog.h
@@ -70,11 +71,22 @@ option(BUILD_TESTING "Build the tests" ON)
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    foreach(test git highlight reposet live window agents)
+    foreach(test git highlight search reposet live window agents)
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
         target_link_libraries(test_${test} PRIVATE core Qt6::Test)
-        add_test(NAME ${test} COMMAND test_${test})
-        set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;LC_ALL=C.UTF-8" TIMEOUT 120)
+        set(names ${test})
+        if(test MATCHES "live|window") # They wait a lot, so their functions run at the same time
+            file(STRINGS tests/test_${test}.cpp lines REGEX "^    void [a-zA-Z]+\\(\\)$")
+            list(TRANSFORM lines REPLACE "^    void ([a-zA-Z]+)\\(\\)$" "${test}.\\1" OUTPUT_VARIABLE names)
+        endif()
+        foreach(name ${names})
+            string(REGEX MATCH "[^.]+$" function ${name})
+            if(function STREQUAL test)
+                set(function "")
+            endif()
+            add_test(NAME ${name} COMMAND test_${test} ${function})
+            set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;LC_ALL=C.UTF-8" TIMEOUT 120)
+        endforeach()
     endforeach()
     target_compile_definitions(test_agents PRIVATE PROGRAM="$<TARGET_FILE:${PROGRAM}>")
     add_dependencies(test_agents ${PROGRAM})

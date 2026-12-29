@@ -43,7 +43,8 @@ struct Location {
     QString commit = {}; // Empty for what is there now
     int firstLine = 0; // A range to point out
     int lastLine = 0;
-    QString note = {};
+    QString note = {}; // Shown above the range
+    QString label = {}; // Only for a list of places
     int top = -1; // Where it was scrolled to
 
     bool isSameFile(const Location &other) const

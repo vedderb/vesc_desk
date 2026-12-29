@@ -20,8 +20,9 @@
 #include "mainwindow.h"
 #include "agentclient.h"
 #include "askdialog.h"
-#include "filesearch.h"
+#include "diffview.h"
 #include "reposet.h"
+#include "searchdialog.h"
 #include "theme.h"
 #include "version.h"
 #include <QAction>
@@ -72,6 +73,7 @@ void writeLocation(QSettings &settings, const Location &location)
     settings.setValue("firstLine"_L1, location.firstLine);
     settings.setValue("lastLine"_L1, location.lastLine);
     settings.setValue("note"_L1, location.note);
+    settings.setValue("label"_L1, location.label);
     settings.setValue("top"_L1, location.top);
 }
 
@@ -91,6 +93,7 @@ Location readLocation(const QSettings &settings, const QList<Repo *> &repos)
     location.firstLine = settings.value("firstLine"_L1).toInt();
     location.lastLine = settings.value("lastLine"_L1).toInt();
     location.note = settings.value("note"_L1).toString();
+    location.label = settings.value("label"_L1).toString();
     location.top = settings.value("top"_L1, -1).toInt();
     return location;
 }
@@ -308,7 +311,7 @@ void MainWindow::makeMenu()
     mMenu->addAction(tr("Save the List as Markdown…"), this, &MainWindow::saveSet);
     mMenu->addAction(tr("Save a Copy of This Window…"), this, &MainWindow::saveCopy);
     mMenu->addSeparator();
-    add(tr("Go to File or Repository…"), Qt::CTRL | Qt::Key_P, [this]() { searchFile(); });
+    add(tr("Search Everywhere…"), Qt::CTRL | Qt::Key_P, [this]() { search(); });
     add(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { mViewer->goBack(); });
     add(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { mViewer->goForward(); });
     mMenu->addSeparator();
@@ -401,7 +404,7 @@ QWidget *MainWindow::makePlacesPanel()
     buttons->setContentsMargins(4, 2, 4, 2);
     buttons->setSpacing(3);
     auto *back = new QPushButton(tr("Back"));
-    back->setToolTip(tr("To where you were before the agent showed something (Alt+Home)"));
+    back->setToolTip(tr("To where you were before this list (Alt+Home)"));
     auto *previous = new QToolButton;
     auto *next = new QToolButton;
     previous->setArrowType(Qt::UpArrow);
@@ -449,8 +452,8 @@ void MainWindow::fillPlaces(const QString &title, const QList<Location> &places)
             text += u":%1"_s.arg(place.firstLine);
         }
         text += u"  –  "_s + place.repo->name();
-        if (!place.note.isEmpty()) {
-            text += u'\n' + place.note;
+        if (!place.note.isEmpty() || !place.label.isEmpty()) {
+            text += u'\n' + (place.note.isEmpty() ? place.label : place.note);
         }
         mPlacesList->addItem(new QListWidgetItem(colorIcon(place.repo->color()), text));
     }
@@ -459,7 +462,7 @@ void MainWindow::fillPlaces(const QString &title, const QList<Location> &places)
     mPlacesPanel->show();
 }
 
-void MainWindow::showPlaces(const QString &by, const QList<Location> &places)
+void MainWindow::showPlaces(const QString &title, const QList<Location> &places)
 {
     // Remember where the user was, but not when that is a place from an agent too
     const Location current = mViewer->current();
@@ -471,8 +474,7 @@ void MainWindow::showPlaces(const QString &by, const QList<Location> &places)
         mFollowBefore = mFollow->isChecked();
     }
 
-    fillPlaces(places.size() == 1 ? tr("%1 shows you a place").arg(by) : tr("%1 shows you %2 places").arg(by).arg(places.size()),
-               places);
+    fillPlaces(title, places);
     mPlacesList->setCurrentRow(0);
     // Tells that something happened without taking the focus from where the user is
     if (!isActiveWindow()) {
@@ -547,17 +549,27 @@ void MainWindow::bringForward()
     activateWindow();
 }
 
-void MainWindow::searchFile()
+void MainWindow::search()
 {
-    auto *search = new FileSearch(mModel.repos(), this);
-    connect(search, &FileSearch::chosen, this, [this](Repo *repo, const QString &path, int line, bool keep) {
+    // What is selected, or what was searched before
+    const QString selected = mViewer->view()->textCursor().selectedText().trimmed();
+    if (!selected.isEmpty() && selected.size() < 100 && !selected.contains(QChar::ParagraphSeparator)) {
+        mSearchText = selected;
+    }
+    auto *dialog = new SearchDialog(mModel.repos(), mViewer->current().repo, mSearchText, this);
+    connect(dialog, &SearchDialog::textChanged, this, [this](const QString &text) {
+        mSearchText = text;
+        saveSoon();
+    });
+    connect(dialog, &SearchDialog::chosen, this, [this](const Location &location, bool keep) {
         userMoved();
-        Location location{repo, path};
-        location.wholeFile = !path.isEmpty() && (line > 0 || !repo->file(path));
-        location.firstLine = location.wholeFile ? line : 0;
         mViewer->open(location, keep ? Viewer::Keep : Viewer::Preview);
     });
-    search->open();
+    connect(dialog, &SearchDialog::listed, this, [this](const QString &text, const QList<Location> &locations) {
+        showPlaces(locations.size() == 1 ? tr("“%1”: 1 place").arg(text) : tr("“%1”: %2 places").arg(text).arg(locations.size()),
+                   locations);
+    });
+    dialog->open();
 }
 
 void MainWindow::changeFile(int step)
@@ -637,6 +649,7 @@ void MainWindow::loadSession()
         mFollowBefore = mSettings.value("followBefore"_L1).toBool();
     }
     mWish = mSettings.value("wish"_L1).toString();
+    mSearchText = mSettings.value("search"_L1).toString();
     if (!session.tabs.isEmpty()) {
         mViewer->restore(session);
     }
@@ -684,6 +697,7 @@ void MainWindow::saveSession()
     mSettings.endGroup();
     mSettings.setValue("followBefore"_L1, mFollowBefore);
     mSettings.setValue("wish"_L1, mWish);
+    mSettings.setValue("search"_L1, mSearchText);
     mSettings.sync();
 }
 
