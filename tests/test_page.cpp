@@ -31,7 +31,9 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QProcess>
 #include <QScrollBar>
+#include <QStandardPaths>
 #include <QTest>
 #include <QTextBlock>
 #include <QTextTable>
@@ -77,7 +79,11 @@ class TestPage : public QObject
     }
 
 private slots:
-    void initTestCase() { applyTheme(false); }
+    void initTestCase()
+    {
+        applyTheme(false);
+        QApplication::setWindowIcon(QIcon(u":/repowatch.png"_s));
+    }
 
     void render()
     {
@@ -321,6 +327,40 @@ private slots:
         QVERIFY(button(tab, u"Keep Mine"_s));
         QCOMPARE(read(path), "# Other\n");
     }
+
+#ifdef Q_OS_LINUX
+    // The entry in the menu makes it the program for Markdown, all in a folder that is not the one of the user
+    void joinsDesktop()
+    {
+        TempHome home;
+        const QTemporaryDir data;
+        qputenv("XDG_DATA_HOME", data.path().toUtf8());
+        MainWindow window;
+        window.show();
+        const auto actions = window.findChildren<QAction *>();
+        const auto action = std::find_if(actions.cbegin(), actions.cend(), [](const QAction *one) {
+            return one->text().startsWith("Add to the Application Menu"_L1);
+        });
+        QVERIFY(action != actions.cend());
+        answer(QMessageBox::Yes);
+        const bool hasMime = !QStandardPaths::findExecutable(u"xdg-mime"_s).isEmpty();
+        if (!hasMime) {
+            QTimer::singleShot(1000, qApp, []() { QApplication::activeModalWidget()->close(); });
+        }
+        (*action)->trigger();
+        const QByteArray entry = read(data.path() + u"/applications/repowatch.desktop"_s);
+        QVERIFY(entry.contains("MimeType=text/markdown;"));
+        QVERIFY(entry.contains(QCoreApplication::applicationFilePath().toUtf8()));
+        QVERIFY(QFile::exists(data.path() + u"/icons/hicolor/256x256/apps/repowatch.png"_s));
+        if (hasMime) {
+            QProcess mime;
+            mime.start(u"xdg-mime"_s, {u"query"_s, u"default"_s, u"text/markdown"_s});
+            QVERIFY(mime.waitForFinished());
+            QCOMPARE(mime.readAllStandardOutput().trimmed(), "repowatch.desktop");
+        }
+        qunsetenv("XDG_DATA_HOME");
+    }
+#endif
 
     void edits()
     {

@@ -137,7 +137,9 @@ void PageView::setPage(const QString &text, const QString &folder)
 
     mPicturePositions.clear();
     const bool blocked = blockSignals(true); // Not every step of it is a place that somebody scrolled to
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn); // Tables do not get narrower when it comes later
     setHtml(html);
+    setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     blockSignals(blocked);
 
     mPlaces.clear();

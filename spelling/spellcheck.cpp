@@ -454,7 +454,8 @@ bool SpellCheck::eventFilter(QObject *obj, QEvent *event)
 {
     if (obj == mEdit && event->type() == QEvent::Resize && mLabel && mLabel->isVisible()) {
         QTimer::singleShot(0, this, &SpellCheck::placeLabel);
-    } else if (obj == mEdit->viewport() && event->type() == QEvent::ToolTip && !mFound.isEmpty()) {
+    } else if (event->type() == QEvent::ToolTip && !mFound.isEmpty() && obj == mEdit->viewport()) {
+        // The type comes first, as there are events until the editor is gone, and it has no viewport any more then
         const auto help = static_cast<QHelpEvent*>(event);
         const int i = foundAt(help->pos());
         if (i >= 0) {
