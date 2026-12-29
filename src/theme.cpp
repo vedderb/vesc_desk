@@ -124,9 +124,11 @@ void setLightWanted(bool light)
 void useOwnPlatformTheme()
 {
 #ifdef Q_OS_LINUX
-    // Otherwise all of GTK is loaded for colors that are not used here. That takes 20 MB and a fifth of the time to start.
+    // The desktop shows its own dialogs for files then. Without the second one all of GTK is loaded too, for colors that are
+    // not used here, which takes 20 MB and a fifth of the time to start.
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME")) {
-        qputenv("QT_QPA_PLATFORMTHEME", "gnome");
+        qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+        QGuiApplication::setDesktopSettingsAware(false);
     }
 #endif
 }
@@ -135,6 +137,7 @@ void useOwnPlatformTheme()
 static void addResources()
 {
     Q_INIT_RESOURCE(repowatch);
+    Q_INIT_RESOURCE(spelling);
 }
 
 void applyTheme(bool light)

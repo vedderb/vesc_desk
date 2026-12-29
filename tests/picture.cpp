@@ -21,6 +21,7 @@
 #include "askdialog.h"
 #include "diffview.h"
 #include "mainwindow.h"
+#include "pagetab.h"
 #include "searchdialog.h"
 #include "workspace.h"
 #include "temprepo.h"
@@ -131,5 +132,17 @@ int main(int argc, char *argv[])
     ask.show();
     QTest::qWait(200);
     ask.grab().save(to + u"ask.png"_s);
+
+    // A page and its text
+    kettle.write(u"doc/boiling.md"_s, "# How long it takes to boil\n\nThe kettle heats with **2 kW**. How fast the water gets warm depends "
+                 "on how much there is, see [the code](kettle.md).\n\n| Water | Time from 20 °C |\n|---|--:|\n| 0.5 l | 1 min 24 s |\n"
+                 "| 1.0 l | 2 min 48 s |\n\n> [!TIP]\n> Only boil what you need. Half the watr takes half the time.\n\n"
+                 "## In a script\n\nThis script switches it on, and off again at 80 °C:\n\n```clj\n; For green tea\n(def limit 80.0)\n\n"
+                 "(kettle-on true)\n(loopwhile (< (get-temp) limit)\n    (sleep 0.1))\n(kettle-on false)\n(print \"Ready\")\n```\n\n"
+                 "## To do\n\n- [x] Measure the power\n- [ ] Take the height above the sea into account\n");
+    PageTab *page = main.openPage(kettle.path + u"/doc/boiling.md"_s);
+    page->setMode(PageTab::Both);
+    QTest::qWait(500);
+    main.grab().save(to + u"page.png"_s);
     return 0;
 }

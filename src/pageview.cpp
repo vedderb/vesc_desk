@@ -1,0 +1,388 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#include "pageview.h"
+#include "config.h"
+#include "highlight.h"
+#include "theme.h"
+#include <QAbstractTextDocumentLayout>
+#include <QApplication>
+#include <QClipboard>
+#include <QContextMenuEvent>
+#include <QDir>
+#include <QFileInfo>
+#include <QHelpEvent>
+#include <QImageReader>
+#include <QMenu>
+#include <QPainter>
+#include <QRegularExpression>
+#include <QScrollBar>
+#include <QSettings>
+#include <QSvgRenderer>
+#include <QTextBlock>
+#include <QTextDocumentFragment>
+#include <QTextTable>
+#include <QToolTip>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+constexpr double textSize = 10.5;
+constexpr int widest = 840; // Longer lines are hard to read
+constexpr int margin = 16;
+constexpr int phoneHeight = 640; // Of pictures from phones, which have many pixels
+constexpr qint64 largestPicture = 50 * 1024 * 1024;
+const QString codeFont = u"Roboto Mono"_s;
+
+MarkdownLook look()
+{
+    const Colors &c = colors();
+    MarkdownLook look;
+    look.text = c.text;
+    look.title = c.title;
+    look.muted = c.muted;
+    look.link = c.info;
+    look.line = c.lineStrong;
+    look.codeBack = c.dark ? c.card : c.raised;
+    look.headBack = c.raised;
+    look.note = c.dark ? QColor(0x44, 0x93, 0xf8) : QColor(0x09, 0x69, 0xda);
+    look.tip = c.dark ? QColor(0x3f, 0xb9, 0x50) : QColor(0x1a, 0x7f, 0x37);
+    look.important = c.dark ? QColor(0xab, 0x7d, 0xf8) : QColor(0x82, 0x50, 0xdf);
+    look.warning = c.dark ? QColor(0xd2, 0x99, 0x22) : QColor(0x9a, 0x67, 0x00);
+    look.caution = c.dark ? QColor(0xf8, 0x51, 0x49) : QColor(0xcf, 0x22, 0x2e);
+    look.codeFont = codeFont;
+    look.size = textSize * PageView::zoom();
+    look.colorCode = [](const QString &code, const QString &language) {
+        // LispBM is often there without a name
+        const bool isLisp = language.isEmpty() && (code.startsWith(u'(') || code.startsWith(u';'));
+        return coloredHtml(code, isLisp ? Language::Lisp : languageOf(language));
+    };
+    return look;
+}
+
+// The drawings of the VESC documentation have the colors of its dark theme
+QByteArray inTheme(QByteArray svg)
+{
+    if (!colors().dark && svg.contains("#26282c") && svg.contains("#e4e4e4")) {
+        for (const auto &[dark, light] : {std::pair("#26282c", "#f3f4f6"), {"#34373d", "#ffffff"}, {"#70757f", "#9aa0a8"},
+                                          {"#e4e4e4", "#202124"}, {"#a8adb5", "#5f6368"}, {"#d9b44a", "#b78a10"}}) {
+            svg.replace(dark, light);
+        }
+    }
+    return svg.replace("Roboto, Arial, sans-serif", "Roboto"); // Qt only takes one font there
+}
+
+} // namespace
+
+PageView::PageView(QWidget *parent) : QTextBrowser(parent)
+{
+    setOpenLinks(false);
+    setAcceptDrops(false); // They go to the window
+    setFrameShape(QFrame::NoFrame);
+    document()->setDocumentMargin(margin);
+    document()->setIndentWidth(26);
+    connect(this, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
+        emit linkClicked(url, QApplication::keyboardModifiers() & Qt::ControlModifier);
+    });
+}
+
+double PageView::zoom()
+{
+    return qBound(0.5, QSettings(settingsFile(), QSettings::IniFormat).value("pageZoom"_L1, 1.0).toDouble(), 3.0);
+}
+
+void PageView::setZoom(double zoom)
+{
+    QSettings(settingsFile(), QSettings::IniFormat).setValue("pageZoom"_L1, qBound(0.5, zoom, 3.0));
+}
+
+void PageView::setPage(const QString &text, const QString &folder)
+{
+    mFolder = folder;
+    mPage = renderMarkdown(text, look());
+    placeText();
+
+    static const QRegularExpression pictures(u"<img src=\"picture:(\\d+)\">"_s);
+    QString html;
+    qsizetype pos = 0;
+    for (auto it = pictures.globalMatchView(mPage.html); it.hasNext();) {
+        const QRegularExpressionMatch match = it.next();
+        const int index = match.capturedView(1).toInt();
+        html += QStringView(mPage.html).sliced(pos, match.capturedStart() - pos);
+        const QSize size = sizeOf(index);
+        const QString &alt = mPage.pictures[index].alt;
+        html += size.isEmpty() ? u"<i>[%1]</i>"_s.arg((alt.isEmpty() ? mPage.pictures[index].address : alt).toHtmlEscaped())
+                               : u"<img src=\"picture:%1\" width=\"%2\" height=\"%3\">"_s.arg(index).arg(size.width()).arg(size.height());
+        pos = match.capturedEnd();
+    }
+    html += QStringView(mPage.html).sliced(pos);
+    mPage.html.clear();
+
+    mPicturePositions.clear();
+    const bool blocked = blockSignals(true); // Not every step of it is a place that somebody scrolled to
+    setHtml(html);
+    blockSignals(blocked);
+
+    mPlaces.clear();
+    mAnchors.clear();
+    mPicturePositions = QList<int>(mPage.pictures.size(), -1);
+    for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextCharFormat format = it.fragment().charFormat();
+            if (format.isImageFormat()) {
+                const int index = QUrl(format.toImageFormat().name()).path().toInt();
+                if (index < mPicturePositions.size()) {
+                    mPicturePositions[index] = it.fragment().position();
+                }
+            }
+            const QStringList names = format.anchorNames();
+            for (const QString &name : names) {
+                if (name.startsWith("line:"_L1)) {
+                    const int line = QStringView(name).sliced(5).toInt();
+                    if (mPlaces.isEmpty() || line > mPlaces.last().line) {
+                        mPlaces.append({line, block.position()});
+                    }
+                } else if (!mAnchors.contains(name)) {
+                    mAnchors.insert(name, block.position());
+                }
+            }
+        }
+    }
+    placePictures(); // The scroll bar can take some of the width now
+}
+
+double PageView::yOf(int position) const
+{
+    return document()->documentLayout()->blockBoundingRect(document()->findBlock(position)).top();
+}
+
+double PageView::topLine() const
+{
+    // The last block that starts above the top, and how far it is from there to the next one
+    const double top = verticalScrollBar()->value() + margin;
+    const auto next = std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return yOf(place.position) <= top; });
+    if (next == mPlaces.cbegin()) {
+        return 1;
+    }
+    const auto last = next - 1;
+    if (next == mPlaces.cend()) {
+        return last->line;
+    }
+    const double start = yOf(last->position);
+    return last->line + (next->line - last->line) * (top - start) / qMax(1.0, yOf(next->position) - start);
+}
+
+void PageView::showLine(double line)
+{
+    document()->size(); // All of it has its place then, and the scroll bar its range
+    const auto next = std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return place.line <= line; });
+    if (next == mPlaces.cbegin()) {
+        verticalScrollBar()->setValue(0);
+        return;
+    }
+    const auto last = next - 1;
+    double y = yOf(last->position);
+    if (next != mPlaces.cend()) {
+        y += (yOf(next->position) - y) * (line - last->line) / (next->line - last->line);
+    }
+    verticalScrollBar()->setValue(qRound(y) - margin);
+}
+
+bool PageView::showAnchor(const QString &name)
+{
+    const auto position = mAnchors.constFind(name);
+    if (position == mAnchors.cend()) {
+        return false;
+    }
+    document()->size();
+    verticalScrollBar()->setValue(qRound(yOf(*position)) - margin);
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pictures
+// ---------------------------------------------------------------------------------------------------------------------
+
+const PageView::Picture &PageView::picture(const QString &address)
+{
+    const QString path = QDir(mFolder).absoluteFilePath(QUrl::fromPercentEncoding(address.section(u'#', 0, 0).section(u'?', 0, 0).toUtf8()));
+    Picture &picture = mPictures[path];
+    const QFileInfo info(path);
+    if (picture.time == info.lastModified() || !info.isFile() || info.size() > largestPicture) {
+        return picture;
+    }
+    picture = {info.lastModified(), {}, {}, {}};
+    if (info.suffix().toLower().startsWith("svg"_L1)) {
+        QFile file(path);
+        if (file.open(QIODevice::ReadOnly)) {
+            picture.svg = file.readAll();
+            picture.size = QSvgRenderer(picture.svg).defaultSize();
+        }
+    } else {
+        QImageReader reader(path);
+        reader.setAutoTransform(true);
+        picture.image = reader.read();
+        picture.size = picture.image.size();
+    }
+    return picture;
+}
+
+QSize PageView::sizeOf(int index)
+{
+    const MarkdownPage::Picture &wanted = mPage.pictures[index];
+    const Picture &file = picture(wanted.address);
+    if (file.size.isEmpty()) {
+        return QSize();
+    }
+    // Drawings are sharp when they are larger too, but the text in them should not look out of place
+    int width = wanted.width > 0 ? wanted.width : file.svg.isEmpty() ? file.size.width() : file.size.width() * 5 / 4;
+    const double shape = double(file.size.height()) / file.size.width();
+    if (wanted.width == 0 && file.svg.isEmpty() && shape > 1.5 && shape < 2.5) {
+        width = qMin(width, qRound(phoneHeight / shape));
+    }
+    width = qBound(1, width, qMax(50, viewport()->width() - 2 * margin));
+    return QSize(width, qMax(1, qRound(width * shape)));
+}
+
+QImage PageView::drawn(int index)
+{
+    const Picture &file = picture(mPage.pictures[index].address);
+    const QSize size = sizeOf(index);
+    if (size.isEmpty()) {
+        return QImage();
+    }
+    const QSize pixels = size * devicePixelRatioF();
+    if (file.svg.isEmpty() && !file.image.hasAlphaChannel()) {
+        return file.image.width() <= pixels.width() ? file.image : file.image.scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
+    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
+    // What is dark on nothing would not be seen, and most pictures are made for white paper
+    image.fill(file.svg.isEmpty() && colors().dark ? Qt::white : Qt::transparent);
+    QPainter painter(&image);
+    if (file.svg.isEmpty()) {
+        painter.drawImage(0, 0, file.image.scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    } else {
+        QSvgRenderer(inTheme(file.svg)).render(&painter);
+    }
+    return image;
+}
+
+QVariant PageView::loadResource(int type, const QUrl &url)
+{
+    // Nothing else is loaded, also not what HTML in the page asks for
+    const int index = url.path().toInt();
+    return type == QTextDocument::ImageResource && url.scheme() == "picture"_L1 && index < mPage.pictures.size() ? drawn(index) : QVariant();
+}
+
+void PageView::placeText()
+{
+    const int side = qMax(0, (width() - verticalScrollBar()->sizeHint().width() - qRound(widest * zoom())) / 2);
+    if (viewportMargins().left() != side) {
+        setViewportMargins(side, 0, side, 0);
+    }
+}
+
+void PageView::placePictures()
+{
+    QTextCursor cursor(document());
+    cursor.beginEditBlock();
+    for (int i = 0; i < mPicturePositions.size(); i++) {
+        if (mPicturePositions[i] < 0) {
+            continue;
+        }
+        cursor.setPosition(mPicturePositions[i]);
+        cursor.setPosition(mPicturePositions[i] + 1, QTextCursor::KeepAnchor);
+        QTextImageFormat format = cursor.charFormat().toImageFormat();
+        const QSize size = sizeOf(i);
+        if (format.isValid() && !size.isEmpty() && size.width() != qRound(format.width())) {
+            document()->addResource(QTextDocument::ImageResource, QUrl(format.name()), drawn(i));
+            format.setWidth(size.width());
+            format.setHeight(size.height());
+            cursor.setCharFormat(format);
+        }
+    }
+    cursor.endEditBlock();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------------------------------------------------
+
+void PageView::resizeEvent(QResizeEvent *event)
+{
+    const double line = topLine();
+    const bool blocked = blockSignals(true);
+    placeText();
+    placePictures();
+    QTextBrowser::resizeEvent(event);
+    if (line > 1 && event->size().width() != event->oldSize().width()) {
+        showLine(line);
+    }
+    blockSignals(blocked);
+}
+
+void PageView::wheelEvent(QWheelEvent *event)
+{
+    if (event->modifiers() & Qt::ControlModifier) {
+        emit zoomWanted(event->angleDelta().y() > 0 ? 1 : -1);
+        event->accept();
+        return;
+    }
+    QTextBrowser::wheelEvent(event);
+}
+
+void PageView::mouseReleaseEvent(QMouseEvent *event)
+{
+    const QString link = anchorAt(event->position().toPoint());
+    if (event->button() == Qt::MiddleButton && !link.isEmpty()) {
+        emit linkClicked(QUrl(link), true);
+        return;
+    }
+    QTextBrowser::mouseReleaseEvent(event);
+}
+
+bool PageView::event(QEvent *event)
+{
+    if (event->type() == QEvent::ToolTip) {
+        const auto *help = static_cast<QHelpEvent *>(event);
+        const QString link = anchorAt(viewport()->mapFrom(this, help->pos()));
+        link.isEmpty() ? QToolTip::hideText() : QToolTip::showText(help->globalPos(), link.toHtmlEscaped(), this);
+        return true;
+    }
+    return QTextBrowser::event(event);
+}
+
+void PageView::contextMenuEvent(QContextMenuEvent *event)
+{
+    QMenu *menu = createStandardContextMenu(event->pos());
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    QTextCursor cursor = cursorForPosition(event->pos());
+    const QTextTable *table = cursor.currentTable();
+    if (table && table->rows() == 1 && table->columns() == 1 && cursor.charFormat().fontFamilies().toStringList().contains(codeFont)) {
+        const QTextTableCell cell = table->cellAt(0, 0);
+        cursor.setPosition(cell.firstPosition());
+        cursor.setPosition(cell.lastPosition(), QTextCursor::KeepAnchor);
+        const QString code = cursor.selection().toPlainText();
+        auto *copy = new QAction(tr("Copy Code"), menu);
+        connect(copy, &QAction::triggered, this, [code]() { QApplication::clipboard()->setText(code); });
+        menu->insertAction(menu->actions().value(0), copy);
+    }
+    menu->popup(event->globalPos());
+}

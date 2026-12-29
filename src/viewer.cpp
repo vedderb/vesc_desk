@@ -22,8 +22,11 @@
 #include "comments.h"
 #include "diffview.h"
 #include "theme.h"
+#include "placelabel.h"
+#include "reposet.h"
 #include <QCheckBox>
 #include <QDir>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QKeyEvent>
@@ -54,47 +57,6 @@ QIcon colorIcon(const QColor &color)
     painter.setBrush(color);
     painter.drawRoundedRect(4, 4, 24, 24, 6, 6);
     return pixmap;
-}
-
-void PlaceLabel::setPlace(const QColor &color, const QString &repo, const QString &file, const QString &rest)
-{
-    mColor = color;
-    mRepo = repo;
-    mFile = file;
-    mRest = rest;
-    setText(repo + u"  "_s + file + u"  "_s + rest);
-    update();
-}
-
-void PlaceLabel::paintEvent(QPaintEvent *)
-{
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    QFont strong = font();
-    strong.setWeight(QFont::Medium);
-    const QFontMetrics metrics(strong);
-    const int space = metrics.horizontalAdvance(u' ');
-    QRect rect = this->rect();
-    if (mColor.isValid()) {
-        const int chip = metrics.height() * 2 / 3;
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(mColor);
-        painter.drawRoundedRect(QRectF(rect.left(), rect.center().y() - chip / 2.0 + 0.5, chip, chip), 3, 3);
-        rect.setLeft(rect.left() + chip + 2 * space);
-    }
-    auto draw = [&](const QString &text, const QColor &color, const QFont &with, Qt::TextElideMode mode) {
-        const QFontMetrics fm(with);
-        const QString shown = fm.elidedText(text, mode, rect.width());
-        painter.setFont(with);
-        painter.setPen(color);
-        painter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter, shown);
-        rect.setLeft(rect.left() + fm.horizontalAdvance(shown) + 2 * space);
-    };
-    draw(mRepo, colors().title, strong, Qt::ElideMiddle);
-    draw(mFile, colors().accentText, strong, Qt::ElideLeft);
-    if (rect.width() > 8 * space) {
-        draw(mRest, colors().muted, font(), Qt::ElideRight);
-    }
 }
 
 Viewer::Viewer(QWidget *parent) : QWidget(parent)
@@ -128,12 +90,13 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mForward = makeArrow(Qt::RightArrow, tr("Forward (Alt+Right)"));
 
     mPlace = new PlaceLabel;
-    mPlace->setObjectName(u"place"_s);
-    mPlace->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    mPlace->setTextFormat(Qt::PlainText);
     mWholeFile = new QCheckBox(tr("Whole File"));
     mWholeFile->setToolTip(tr("The file as it is and not only its changes, with a green line at what is new or changed (Ctrl+D)"));
     mWholeFile->setFocusPolicy(Qt::NoFocus);
+    mPage = new QPushButton(tr("Page"));
+    mPage->setToolTip(tr("Opens this Markdown file in a tab, to read it as a page or to edit it"));
+    mPage->setFocusPolicy(Qt::NoFocus);
+    connect(mPage, &QPushButton::clicked, this, [this]() { emit pageWanted(current().repo->path() + u'/' + current().path); });
     mBase = new QPushButton;
     mBase->setToolTip(tr("What is shown: only what is not committed, or everything since the branch that this one is compared with"));
     mBase->setFocusPolicy(Qt::NoFocus);
@@ -166,6 +129,8 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     bar->addWidget(mForward);
     bar->addSpacing(3);
     bar->addWidget(mPlace, 1);
+    bar->addWidget(mPage);
+    bar->addSpacing(3);
     bar->addWidget(mWholeFile);
     bar->addSpacing(3);
     bar->addWidget(mBase);
@@ -529,19 +494,22 @@ void Viewer::updateHeader()
     mForward->setEnabled(canGoForward());
     mWholeFile->setVisible(repo && !location.path.isEmpty());
     mWholeFile->setChecked(location.wholeFile);
+    mPage->setVisible(repo && live && isMarkdown(location.path) && QFileInfo::exists(repo->path() + u'/' + location.path));
     mBase->setVisible(live && !location.wholeFile);
     if (!repo) {
-        mPlace->setPlace(QColor(), QString(), QString(), tr("Select a repository or a file to see its changes"));
+        PlaceLabel::Place none;
+        none.rest = tr("Select a repository or a file to see its changes");
+        mPlace->setPlace(none);
         return;
     }
 
     const QString commit = live ? QString() : tr("commit %1").arg(location.commit.left(12));
     const QString place = repo->place();
-    mPlace->setPlace(repo->color(), repo->name(), !location.path.isEmpty() ? location.path : live ? tr("All changes") : commit,
-                     (live || location.path.isEmpty() ? QString() : commit + u" · "_s)
-                     + (place.startsWith(repo->name() + u" · "_s) ? place.mid(repo->name().size() + 3) : place));
-    mPlace->setToolTip(QDir::toNativeSeparators(repo->path() + (location.path.isEmpty() ? QString() : u'/' + location.path))
-                       + u'\n' + place);
+    const bool hasFile = !location.path.isEmpty();
+    mPlace->setPlace({repo->color(), repo->name(), hasFile ? location.path : live ? tr("All changes") : commit, repo->path(),
+                      (live || !hasFile ? QString() : commit + u" · "_s)
+                      + (place.startsWith(repo->name() + u" · "_s) ? place.mid(repo->name().size() + 3) : place),
+                      repo->path() + (hasFile ? u'/' + location.path : QString())});
 
     const QString base = !repo->wantedBase().isEmpty() ? repo->wantedBase() : repo->state().base;
     mBase->setText(!repo->wholeBranch() ? tr("Uncommitted") : base.isEmpty() ? tr("Select Base…") : tr("Since %1").arg(base));

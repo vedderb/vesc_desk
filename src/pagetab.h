@@ -1,0 +1,142 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#ifndef PAGETAB_H
+#define PAGETAB_H
+
+#include "tab.h"
+#include <QFileSystemWatcher>
+#include <QSettings>
+#include <QTimer>
+
+class MarkdownEdit;
+class PageView;
+class PlaceLabel;
+class QButtonGroup;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QPushButton;
+class QSplitter;
+class QToolButton;
+
+// A Markdown file to read and to edit. This is the only place where the program writes a file that is not its own, and only
+// when the user saves it. What is not saved is in the state of the tab, so that it is still there after a restart.
+class PageTab : public Tab
+{
+    Q_OBJECT
+
+public:
+    enum Mode { Read, Both, Edit };
+
+    explicit PageTab(const QString &stateFile, QWidget *parent = nullptr);
+    ~PageTab() override;
+
+    // The state of a new tab for the page
+    static QString newState(const QString &page);
+    static QString pageIn(const QString &stateFile); // Nothing when it is one with repositories
+
+    QString file() const override { return mSettings.fileName(); }
+    QString title() const override;
+    QString place() const override { return mPath; }
+    void saveAll() override;
+    void refresh() override { check(); }
+    void colorsChanged() override;
+    bool mayClose() override;
+
+    const QString &path() const { return mPath; }
+    void go(const QString &path, const QString &anchor); // To another page, in the same tab
+    void showAnchor(const QString &anchor);
+
+    Mode mode() const { return mMode; }
+    void setMode(Mode mode);
+    bool isChanged() const;
+    bool save();
+
+    PageView *view() const { return mView; }
+    MarkdownEdit *edit() const { return mEdit; }
+
+signals:
+    void linkWanted(const QString &path, const QString &anchor, bool newTab);
+    void closeWanted();
+
+private:
+    // Where the user was, for going back
+    struct Visit {
+        QString path;
+        double line = 1;
+    };
+
+    void makeBar();
+    void makeMenu();
+    void load(const QString &path);
+    void loaded(const QByteArray &data); // What is on the disk now
+    void check(); // Whether it was changed there
+    void watch();
+    void render();
+    void update();
+    void showOutline();
+    void showPlace(); // The heading of what is in view
+    void follow(const QUrl &url, bool newTab);
+    void visit(int step);
+    void showBar(const QString &text, const QString &load = QString(), const QString &keep = QString());
+    void zoom(int step);
+    void startFind();
+    void find(bool backward);
+    double line() const;
+    void showLine(double line);
+
+    QSettings mSettings;
+    QString mPath;
+    QByteArray mDisk; // The file when it was read or saved
+    QString mCannotEdit; // Why, or nothing when it can be edited
+    bool mMissing = false;
+    Mode mMode = Read;
+    QList<Visit> mVisits;
+    int mVisit = 0;
+    bool mSyncing = false;
+    bool mLoading = false;
+    double mRenderMs = 0;
+
+    QToolButton *mBack;
+    QToolButton *mForward;
+    QToolButton *mOutlineButton;
+    PlaceLabel *mPlace;
+    QPushButton *mOpenSet;
+    QWidget *mTools;
+    QButtonGroup *mModes;
+    QPushButton *mSave;
+    QWidget *mChangedBar;
+    QLabel *mChangedText;
+    QPushButton *mLoadIt;
+    QPushButton *mKeepMine;
+    QSplitter *mSplitter;
+    QListWidget *mOutline;
+    MarkdownEdit *mEdit;
+    PageView *mView;
+    QWidget *mFindBar;
+    QLineEdit *mFindText;
+
+    QFileSystemWatcher mWatcher;
+    QTimer mCheckTimer;
+    QTimer mRenderTimer;
+    QTimer mSaveTimer; // Of the state
+};
+
+#endif // PAGETAB_H

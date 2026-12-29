@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(RepoWatch LANGUAGES CXX) # There are no version numbers, see cmake/buildversion.cmake
+project(RepoWatch LANGUAGES C CXX) # There are no version numbers, see cmake/buildversion.cmake
 string(TOLOWER ${PROJECT_NAME} PROGRAM)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Network Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Network Svg Widgets)
 
 # The commit and its date can change without a change of the files here, so they are looked up in each build
 add_custom_target(buildversion
@@ -19,7 +19,21 @@ add_custom_target(buildversion
     COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR} -DOUTPUT=${CMAKE_BINARY_DIR}/version.cpp
             -P ${CMAKE_SOURCE_DIR}/cmake/buildversion.cmake)
 
+# After VESC Tool, which can take over what is made better here
+add_library(spelling OBJECT spelling/spelling.cpp spelling/spelling.h spelling/spellcheck.cpp spelling/spellcheck.h)
+target_include_directories(spelling PRIVATE src)
+target_link_libraries(spelling PRIVATE Qt6::Widgets)
+target_compile_definitions(spelling PRIVATE APP_NAME="${PROJECT_NAME}")
+
 add_library(core STATIC
+    $<TARGET_OBJECTS:spelling> spelling/spelling.qrc
+    markdown/md4c/md4c.c markdown/md4c/md4c.h
+    markdown/markdown.cpp markdown/markdown.h
+    src/tab.h
+    src/placelabel.cpp src/placelabel.h
+    src/pagetab.cpp src/pagetab.h
+    src/pageview.cpp src/pageview.h
+    src/markdownedit.cpp src/markdownedit.h
     src/git.cpp src/git.h
     src/diff.cpp src/diff.h
     src/highlight.cpp src/highlight.h
@@ -48,7 +62,7 @@ add_library(core STATIC
 add_dependencies(core buildversion)
 set_source_files_properties(${CMAKE_BINARY_DIR}/version.cpp PROPERTIES SKIP_AUTOMOC ON)
 target_include_directories(core PUBLIC src)
-target_link_libraries(core PUBLIC Qt6::Network Qt6::Widgets)
+target_link_libraries(core PUBLIC Qt6::Network Qt6::Svg Qt6::Widgets)
 target_compile_definitions(core PUBLIC APP_NAME="${PROJECT_NAME}" QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 target_compile_options(core PUBLIC $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
@@ -70,6 +84,8 @@ if(UNIX AND NOT APPLE)
     set_target_properties(${PROGRAM} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
     target_link_options(${PROGRAM} PRIVATE -Wl,--disable-new-dtags)
     install(FILES LICENSE DESTINATION share/doc/repowatch)
+    install(FILES markdown/md4c/LICENSE.md DESTINATION share/doc/repowatch RENAME LICENSE-md4c.md)
+    install(FILES spelling/COPYRIGHT DESTINATION share/doc/repowatch RENAME LICENSE-words)
     install(FILES res/repowatch.desktop DESTINATION share/applications)
     install(FILES res/repowatch.png DESTINATION share/icons/hicolor/256x256/apps)
 endif()
@@ -79,7 +95,7 @@ if(BUILD_TESTING)
     enable_testing()
     file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/run) # The windows of the tests are not those of the user
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    foreach(test git highlight actionlog search reposet live window agents)
+    foreach(test git highlight actionlog search reposet live window page agents)
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
         target_link_libraries(test_${test} PRIVATE core Qt6::Test)
         set(names ${test})

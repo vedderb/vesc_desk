@@ -20,6 +20,7 @@
 #include "agentclient.h"
 #include "agentserver.h"
 #include "mainwindow.h"
+#include "reposet.h"
 #include "theme.h"
 #include "version.h"
 #include <QApplication>
@@ -84,7 +85,7 @@ int main(int argc, char *argv[])
     const QStringList arguments = QApplication::arguments().mid(1);
     for (const QString &argument : arguments) {
         const QFileInfo info(argument);
-        const bool isFile = info.isFile() && (argument.endsWith(".md"_L1, Qt::CaseInsensitive) || argument.endsWith(".repowatch"_L1));
+        const bool isFile = info.isFile() && (isMarkdown(argument) || argument.endsWith(".repowatch"_L1));
         if (!isFile && !info.isDir()) {
             fprintf(stderr, "%s is not a folder, a .md file or a .repowatch file. See --help.\n", qPrintable(argument));
             return 1;

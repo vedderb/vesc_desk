@@ -135,6 +135,7 @@ QString helpText(const QString &program)
   %1                    Go on where it was, with the same tabs and everything in them
   %1 <folder>...        Open the repositories in these folders in a tab
   %1 <file>.md          Open a set of repositories, which a Markdown file describes, in a tab
+  %1 <page>.md          Open any other Markdown file as a page, for the user to read or edit
   %1 <file>.repowatch   Open a tab that was saved
 
 A set of repositories is a Markdown file with one list item for each, which starts with a link to its folder. The folder is

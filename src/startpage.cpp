@@ -118,7 +118,7 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     add->setProperty("primary", true);
     auto *folder = addWay(tr("Open Working Folder…"), tr("The folder with your projects. Repository sets in it are listed below."),
                           tr("Looks for them in this folder and three levels down"));
-    auto *open = addWay(tr("Open File…"), tr("A repository set (.md) or a tab that you saved (.repowatch)."),
+    auto *open = addWay(tr("Open File…"), tr("A Markdown page to read or edit, a repository set (.md) or a tab that you saved (.repowatch)."),
                         tr("Opens in its own tab"));
     auto *sets = new QLabel(tr("Recent and nearby"));
     sets->setObjectName(u"startTitle"_s);

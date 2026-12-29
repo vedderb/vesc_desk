@@ -34,25 +34,8 @@ class QCheckBox;
 class QLineEdit;
 class QPushButton;
 class QTabBar;
+class PlaceLabel;
 class QToolButton;
-
-// Which repository and file is shown, in one row. When there is little space the end of the path stays there.
-class PlaceLabel : public QLabel
-{
-    Q_OBJECT
-
-public:
-    using QLabel::QLabel;
-    void setPlace(const QColor &color, const QString &repo, const QString &file, const QString &rest);
-
-protected:
-    void paintEvent(QPaintEvent *event) override;
-    QSize minimumSizeHint() const override { return {60, QLabel::minimumSizeHint().height()}; }
-
-private:
-    QColor mColor;
-    QString mRepo, mFile, mRest;
-};
 
 // The right side of the window: tabs, what is shown and where it is from. Keeps it up to date.
 class Viewer : public QWidget
@@ -115,6 +98,7 @@ signals:
     void historyChanged();
     void userMoved();
     void askClicked();
+    void pageWanted(const QString &file); // To read or edit a Markdown file
     void compareChanged(); // Of the repository
     void commentsChanged();
     void sessionChanged(); // Something in it that the others do not tell
@@ -136,6 +120,7 @@ private:
     PlaceLabel *mPlace;
     QToolButton *mBack;
     QToolButton *mForward;
+    QPushButton *mPage;
     QCheckBox *mWholeFile;
     QPushButton *mBase;
     DiffView *mView;

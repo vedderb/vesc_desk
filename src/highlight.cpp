@@ -18,6 +18,7 @@
     */
 
 #include "highlight.h"
+#include "theme.h"
 #include <QFileInfo>
 #include <QHash>
 #include <QSet>
@@ -364,14 +365,14 @@ Language languageOf(const QString &path)
                 map.insert(name, language);
             }
         };
-        add(u"c cc cpp cxx h hh hpp hxx ino inl ipp m mm java cs go rs glsl vert frag"_s, Language::Cpp);
-        add(u"js mjs cjs ts tsx jsx qml"_s, Language::JavaScript);
-        add(u"py pyw pyi"_s, Language::Python);
-        add(u"sh bash zsh bashrc profile dockerfile containerfile"_s, Language::Shell);
+        add(u"c cc cpp cxx h hh hpp hxx ino inl ipp m mm java cs go rs glsl vert frag c++ csharp java rust"_s, Language::Cpp);
+        add(u"js mjs cjs ts tsx jsx qml javascript typescript"_s, Language::JavaScript);
+        add(u"py pyw pyi python"_s, Language::Python);
+        add(u"sh bash zsh bashrc profile dockerfile containerfile shell console"_s, Language::Shell);
         add(u"cmake cmakelists.txt pro pri prf qrc.in yml yaml toml ini cfg conf desktop makefile mk mak gitignore "
             u"gitattributes ld service properties"_s, Language::Config);
         add(u"json jsonc"_s, Language::Json);
-        add(u"lisp lbm lsp el scm"_s, Language::Lisp);
+        add(u"lisp lbm lsp el scm clj clojure scheme lispbm"_s, Language::Lisp);
         add(u"md markdown"_s, Language::Markdown);
         add(u"xml html htm xhtml svg ui qrc ts.xml xsd xsl plist"_s, Language::Xml);
         return map;
@@ -379,6 +380,29 @@ Language languageOf(const QString &path)
     const QString name = path.section(u'/', -1).toLower();
     const Language byName = languages.value(name);
     return byName != Language::None ? byName : languages.value(name.section(u'.', -1));
+}
+
+QString coloredHtml(const QString &code, Language language)
+{
+    QString html;
+    quint8 state = 0;
+    const QList<QStringView> lines = QStringView(code).split(u'\n');
+    for (qsizetype i = 0; i < lines.size(); i++) {
+        // Later parts can be on earlier ones
+        QList<StyledPart> parts;
+        state = highlightLine(language, lines[i], state, &parts);
+        QList<int> styles(lines[i].size(), -1);
+        for (const StyledPart &part : std::as_const(parts)) {
+            std::fill_n(styles.begin() + part.start, part.length, int(part.style));
+        }
+        for (qsizetype start = 0, end = 0; start < lines[i].size(); start = end) {
+            end = std::find_if(styles.cbegin() + start, styles.cend(), [&](int style) { return style != styles[start]; }) - styles.cbegin();
+            const QString part = lines[i].sliced(start, end - start).toString().toHtmlEscaped();
+            html += styles[start] < 0 ? part : u"<span style=\"color:%1\">%2</span>"_s.arg(styleColor(Style(styles[start]), colors().dark).name(), part);
+        }
+        html += i + 1 < lines.size() ? u"\n"_s : QString();
+    }
+    return html;
 }
 
 quint8 highlightLine(Language language, QStringView text, quint8 state, QList<StyledPart> *parts)

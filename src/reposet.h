@@ -38,6 +38,7 @@ struct RepoSet {
     QList<Entry> repos;
 };
 
+bool isMarkdown(const QString &file); // By its name
 RepoSet readRepoSet(const QString &file);
 
 // Adds the repositories that are not in the file yet, and makes it when it is not there. The rest of it stays as it is.

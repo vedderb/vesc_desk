@@ -21,6 +21,7 @@
 #include "actionlog.h"
 #include "agentclient.h"
 #include "config.h"
+#include "pagetab.h"
 #include "reposet.h"
 #include "startpage.h"
 #include "theme.h"
@@ -141,9 +142,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mProgramTime(QFil
     const QString front = saved.value("currentTab"_L1).toString();
     for (const QString &file : files) {
         if (QFileInfo::exists(file)) {
-            Workspace *workspace = addTab(file);
+            Tab *tab = addTab(file);
             if (file == front) {
-                setCurrent(workspace);
+                setCurrent(tab);
             }
         }
     }
@@ -155,7 +156,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mProgramTime(QFil
 MainWindow::~MainWindow()
 {
     mLoading = true; // The tabs stay in the settings
-    qDeleteAll(mWorkspaces);
+    qDeleteAll(mOpen);
 }
 
 void MainWindow::makeMenu()
@@ -178,14 +179,14 @@ void MainWindow::makeMenu()
     separator->setSeparator(true);
     mActions.append(separator);
 #ifdef Q_OS_LINUX
-    add(tr("Add to the Application Menu"), QKeySequence(), [this]() { addToMenu(); });
+    add(tr("Add to the Application Menu…"), QKeySequence(), [this]() { addToMenu(); });
 #endif
     QAction *light = add(tr("Light Colors"), QKeySequence(), [this](bool on) {
         setLightWanted(on);
         applyTheme(on);
-        for (Workspace *workspace : std::as_const(mWorkspaces)) {
-            workspace->colorsChanged();
-            updateTab(workspace);
+        for (Tab *tab : std::as_const(mOpen)) {
+            tab->colorsChanged();
+            updateTab(tab);
         }
     });
     light->setCheckable(true);
@@ -195,35 +196,50 @@ void MainWindow::makeMenu()
 
     connect(mMenu, &QMenu::aboutToShow, this, [this]() {
         mMenu->clear();
-        if (const Workspace *workspace = current()) {
-            mMenu->addActions(workspace->menuActions());
+        if (const Tab *tab = currentTab()) {
+            mMenu->addActions(tab->menuActions());
             mMenu->addSeparator();
         }
         mMenu->addActions(mActions);
     });
 }
 
-Workspace *MainWindow::current() const
+Tab *MainWindow::currentTab() const
 {
-    const int index = mTabs->currentIndex() - 1;
-    return index >= 0 && index < mWorkspaces.size() ? mWorkspaces[index] : nullptr;
+    return mOpen.value(mTabs->currentIndex() - 1);
 }
 
-void MainWindow::setCurrent(Workspace *workspace)
+Workspace *MainWindow::current() const
 {
-    mTabs->setCurrentIndex(int(mWorkspaces.indexOf(workspace)) + 1);
+    return qobject_cast<Workspace *>(currentTab());
+}
+
+QList<Workspace *> MainWindow::workspaces() const
+{
+    QList<Workspace *> list;
+    for (Tab *tab : mOpen) {
+        if (auto *workspace = qobject_cast<Workspace *>(tab)) {
+            list.append(workspace);
+        }
+    }
+    return list;
+}
+
+void MainWindow::setCurrent(Tab *tab)
+{
+    mTabs->setCurrentIndex(int(mOpen.indexOf(tab)) + 1);
 }
 
 Workspace *MainWindow::workspaceFor(const QString &id, const QString &folder) const
 {
-    QList<Workspace *> list = mWorkspaces;
+    QList<Workspace *> list = workspaces();
     if (Workspace *first = current()) {
         list.removeOne(first);
         list.prepend(first);
     }
     for (Workspace *workspace : std::as_const(list)) {
         if (!id.isEmpty()) {
-            if (tabIdFor(workspace->stateFile()) == id) {
+            if (tabIdFor(workspace->file()) == id) {
                 return workspace;
             }
             continue;
@@ -237,73 +253,88 @@ Workspace *MainWindow::workspaceFor(const QString &id, const QString &folder) co
     return id.isEmpty() ? list.value(0) : nullptr;
 }
 
-Workspace *MainWindow::addTab(const QString &stateFile)
+Tab *MainWindow::addTab(const QString &stateFile)
 {
-    auto *workspace = new Workspace(stateFile);
-    mWorkspaces.append(workspace);
-    mPages->addWidget(workspace);
+    Tab *tab = nullptr;
+    if (PageTab::pageIn(stateFile).isEmpty()) {
+        tab = new Workspace(stateFile);
+    } else {
+        auto *page = new PageTab(stateFile);
+        connect(page, &PageTab::linkWanted, this, [this, page](const QString &file, const QString &anchor, bool newTab) {
+            openLink(page, file, anchor, newTab);
+        });
+        connect(page, &PageTab::closeWanted, this, [this, page]() { closeTab(int(mOpen.indexOf(page)) + 1); });
+        tab = page;
+    }
+    mOpen.append(tab);
+    mPages->addWidget(tab);
     mTabs->addTab(QString());
-    updateTab(workspace);
-    connect(workspace, &Workspace::titleChanged, this, [this, workspace]() { updateTab(workspace); });
-    connect(workspace, &Workspace::attention, this, [this, workspace](bool places) {
+    updateTab(tab);
+    connect(tab, &Tab::titleChanged, this, [this, tab]() { updateTab(tab); });
+    connect(tab, &Tab::openWanted, this, &MainWindow::openFile);
+    connect(tab, &Tab::pageWanted, this, &MainWindow::openPage);
+    connect(tab, &Tab::attention, this, [this, tab](bool places) {
         // The user can be busy in another tab, and otherwise this is what they asked an agent for
         if (places && !isActiveWindow()) {
-            setCurrent(workspace);
-        } else if (workspace != current()) {
-            mMarked.insert(workspace);
-            updateTab(workspace);
+            setCurrent(tab);
+        } else if (tab != currentTab()) {
+            mMarked.insert(tab);
+            updateTab(tab);
         }
         if (!isActiveWindow()) {
             QApplication::alert(this);
         }
     });
     saveTabs();
-    return workspace;
+    return tab;
 }
 
-void MainWindow::updateTab(Workspace *workspace)
+void MainWindow::updateTab(Tab *tab)
 {
-    const int index = int(mWorkspaces.indexOf(workspace)) + 1;
+    const int index = int(mOpen.indexOf(tab)) + 1;
     if (index == 0) {
         return;
     }
-    const bool marked = mMarked.contains(workspace);
-    mTabs->setTabText(index, (marked ? u"● "_s : QString()) + workspace->title().replace(u'&', "&&"_L1));
+    const bool marked = mMarked.contains(tab);
+    mTabs->setTabText(index, (marked ? u"● "_s : QString()) + tab->title().replace(u'&', "&&"_L1));
     mTabs->setTabTextColor(index, marked ? colors().noteLine : QColor());
-    mTabs->setTabToolTip(index, marked ? tr("An agent has something for you here") : QDir::toNativeSeparators(workspace->place()));
-    if (workspace == current()) {
-        setWindowTitle(workspace->title() + u" – "_s + QStringLiteral(APP_NAME));
+    mTabs->setTabToolTip(index, marked ? tr("An agent has something for you here") : QDir::toNativeSeparators(tab->place()));
+    if (tab == currentTab()) {
+        setWindowTitle(tab->title() + u" – "_s + QStringLiteral(APP_NAME));
     }
 }
 
 void MainWindow::tabChanged()
 {
-    Workspace *workspace = current();
-    mPages->setCurrentWidget(workspace ? static_cast<QWidget *>(workspace) : mStart);
-    if (workspace) {
-        mMarked.remove(workspace);
-        updateTab(workspace);
+    Tab *tab = currentTab();
+    mPages->setCurrentWidget(tab ? static_cast<QWidget *>(tab) : mStart);
+    if (tab) {
+        mMarked.remove(tab);
+        updateTab(tab);
     } else {
         setWindowTitle(QStringLiteral(APP_NAME));
         mStart->find();
     }
     if (!mLoading) {
-        ActionLog::add(u"tab"_s, {{u"title"_s, workspace ? workspace->title() : u"Home"_s}});
+        ActionLog::add(u"tab"_s, {{u"title"_s, tab ? tab->title() : u"Home"_s}});
     }
     saveTabs();
 }
 
 void MainWindow::closeTab(int index)
 {
-    if (index < 1 || index > mWorkspaces.size()) {
+    if (index < 1 || index > mOpen.size() || !mOpen[index - 1]->mayClose()) {
         return;
     }
-    Workspace *workspace = mWorkspaces.takeAt(index - 1);
-    mMarked.remove(workspace);
-    workspace->saveAll();
-    mPages->removeWidget(workspace);
+    Tab *tab = mOpen.takeAt(index - 1);
+    mMarked.remove(tab);
+    tab->saveAll();
+    if (qobject_cast<PageTab *>(tab)) {
+        QFile::remove(tab->file()); // Pages are opened from their file, and repositories also from Home
+    }
+    mPages->removeWidget(tab);
     mTabs->removeTab(index);
-    delete workspace;
+    tab->deleteLater(); // It can be what asked for this
     tabChanged();
 }
 
@@ -322,10 +353,9 @@ void MainWindow::open(const QStringList &paths)
 void MainWindow::openFolders(const QStringList &folders, bool offerMore)
 {
     const QString file = stateFileFor(folders.join(u'+'));
-    const auto found = std::find_if(mWorkspaces.cbegin(), mWorkspaces.cend(), [&](const Workspace *one) {
-        return one->stateFile() == file;
-    });
-    Workspace *workspace = found != mWorkspaces.cend() ? *found : nullptr;
+    const QList<Workspace *> all = workspaces();
+    const auto found = std::find_if(all.cbegin(), all.cend(), [&](const Workspace *one) { return one->file() == file; });
+    Workspace *workspace = found != all.cend() ? *found : nullptr;
     if (!workspace) {
         QStringList names;
         for (const QString &folder : folders) {
@@ -334,7 +364,7 @@ void MainWindow::openFolders(const QStringList &folders, bool offerMore)
         QSettings state(file, QSettings::IniFormat);
         state.setValue("title"_L1, names.join(", "_L1));
         state.sync();
-        workspace = addTab(file);
+        workspace = qobject_cast<Workspace *>(addTab(file));
     }
     setCurrent(workspace);
     if (workspace->model()->repos().isEmpty()) {
@@ -344,15 +374,15 @@ void MainWindow::openFolders(const QStringList &folders, bool offerMore)
 
 void MainWindow::openFile(const QString &path)
 {
-    const bool isSet = path.endsWith(".md"_L1, Qt::CaseInsensitive);
+    const bool isSet = isMarkdown(path);
     if (isSet && readRepoSet(path).repos.isEmpty()) {
-        QMessageBox::information(this, tr("Open"), tr("There are no repositories in %1. Each one is a list item with a link to "
-                                 "its folder, such as\n\n- [firmware](../firmware): What it is").arg(QFileInfo(path).fileName()));
+        openPage(path);
         return;
     }
     const QString file = stateFileFor(path);
-    for (Workspace *workspace : std::as_const(mWorkspaces)) {
-        if (workspace->stateFile() == file) {
+    const QList<Workspace *> all = workspaces();
+    for (Workspace *workspace : all) {
+        if (workspace->file() == file) {
             setCurrent(workspace);
             workspace->readSet(true);
             return;
@@ -364,6 +394,31 @@ void MainWindow::openFile(const QString &path)
         state.setValue("openAll"_L1, true);
     }
     setCurrent(addTab(file));
+}
+
+PageTab *MainWindow::openPage(const QString &file)
+{
+    const QString path = QFileInfo(file).absoluteFilePath();
+    for (Tab *tab : std::as_const(mOpen)) {
+        auto *page = qobject_cast<PageTab *>(tab);
+        if (page && page->path() == path) {
+            setCurrent(page);
+            return page;
+        }
+    }
+    Tab *tab = addTab(PageTab::newState(path));
+    setCurrent(tab);
+    return qobject_cast<PageTab *>(tab);
+}
+
+// In the same tab as in a browser, and never the same page in two of them
+void MainWindow::openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab)
+{
+    const bool isOpen = std::any_of(mOpen.cbegin(), mOpen.cend(), [&](Tab *tab) {
+        const auto *page = qobject_cast<PageTab *>(tab);
+        return page && page->path() == file;
+    });
+    newTab || isOpen ? openPage(file)->showAnchor(anchor) : from->go(file, anchor);
 }
 
 void MainWindow::chooseFolder()
@@ -378,7 +433,7 @@ void MainWindow::chooseFolder()
 void MainWindow::chooseFile()
 {
     const QString file = QFileDialog::getOpenFileName(this, tr("Open"), settings().value("lastFolder"_L1).toString(),
-                                                      tr("Repository sets and saved tabs (*.md *.repowatch)"));
+                                                      tr("Markdown and saved tabs (*.md *.markdown *.repowatch)"));
     if (!file.isEmpty()) {
         settings().setValue("lastFolder"_L1, QFileInfo(file).path());
         openFile(file);
@@ -391,12 +446,12 @@ void MainWindow::saveTabs()
         return;
     }
     QStringList files;
-    for (const Workspace *workspace : std::as_const(mWorkspaces)) {
-        files.append(workspace->stateFile());
+    for (const Tab *tab : std::as_const(mOpen)) {
+        files.append(tab->file());
     }
     QSettings saved(settingsFile(), QSettings::IniFormat);
     saved.setValue("tabs"_L1, files);
-    saved.setValue("currentTab"_L1, current() ? current()->stateFile() : QString());
+    saved.setValue("currentTab"_L1, currentTab() ? currentTab()->file() : QString());
 }
 
 void MainWindow::saveGeometrySoon()
@@ -425,11 +480,21 @@ void MainWindow::addToMenu()
         program.replace(u'%', "%%"_L1);
         file.write(u"[Desktop Entry]\nType=Application\nName=%1\nComment=Shows the changes in git repositories while they "
                    "are made\nExec=\"%2\" %F\nIcon=%3\nTerminal=false\nCategories=Development;RevisionControl;\n"
-                   "StartupWMClass=repowatch\n"_s.arg(QStringLiteral(APP_NAME), program, icon).toUtf8());
+                   "StartupWMClass=repowatch\nMimeType=text/markdown;\n"_s.arg(QStringLiteral(APP_NAME), program, icon).toUtf8());
         ok = file.flush();
     }
-    QMessageBox::information(this, tr("Application Menu"), ok ? tr("%1 is in the application menu now. Do this again if you "
-                             "move the program.").arg(QStringLiteral(APP_NAME)) : tr("%1 could not be written.").arg(path));
+    if (!ok) {
+        QMessageBox::warning(this, tr("Application Menu"), tr("%1 could not be written.").arg(path));
+        return;
+    }
+    QProcess::execute(u"update-desktop-database"_s, {QFileInfo(path).path()}); // Not every desktop has or needs it
+    const auto answer = QMessageBox::question(this, tr("Application Menu"), tr("%1 is in the application menu now. Do this again if "
+        "you move the program.\n\nShould Markdown files open with it from now on, such as from the file manager?")
+        .arg(QStringLiteral(APP_NAME)));
+    if (answer == QMessageBox::Yes && QProcess::execute(u"xdg-mime"_s, {u"default"_s, u"repowatch.desktop"_s, u"text/markdown"_s}) != 0) {
+        QMessageBox::warning(this, tr("Markdown"), tr("That did not work here. You can choose it in the file manager, where you "
+                             "select with which program a file opens."));
+    }
 }
 
 void MainWindow::bringForward()
@@ -461,7 +526,7 @@ void MainWindow::restart()
         return;
     }
     mWantsRestart = true;
-    for (Workspace *workspace : std::as_const(mWorkspaces)) {
+    for (Workspace *workspace : workspaces()) {
         workspace->agents()->sayRestart();
     }
     close();
@@ -471,15 +536,15 @@ void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
     if (event->type() == QEvent::WindowStateChange) {
-        for (Workspace *workspace : std::as_const(mWorkspaces)) {
-            workspace->setPaused(isMinimized());
+        for (Tab *tab : std::as_const(mOpen)) {
+            tab->setPaused(isMinimized());
         }
     } else if (event->type() == QEvent::ActivationChange && isActiveWindow() && !mLoading
                && mSinceRefresh.elapsed() > refreshWhenActiveMs) {
         checkProgram();
         mSinceRefresh.start();
-        for (Workspace *workspace : std::as_const(mWorkspaces)) {
-            workspace->refresh();
+        for (Tab *tab : std::as_const(mOpen)) {
+            tab->refresh();
         }
     }
 }
@@ -499,8 +564,8 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     settings().setValue("geometry"_L1, saveGeometry());
-    for (Workspace *workspace : std::as_const(mWorkspaces)) {
-        workspace->saveAll();
+    for (Tab *tab : std::as_const(mOpen)) {
+        tab->saveAll();
     }
     QMainWindow::closeEvent(event);
 }
@@ -524,7 +589,7 @@ void MainWindow::dropEvent(QDropEvent *event)
     Workspace *workspace = current();
     for (const QUrl &url : urls) {
         const QFileInfo info(url.toLocalFile());
-        if (info.suffix() == "repowatch"_L1 || (info.suffix() == "md"_L1 && !readRepoSet(info.filePath()).repos.isEmpty())) {
+        if (info.suffix() == "repowatch"_L1 || (info.isFile() && isMarkdown(info.filePath()))) {
             openFile(info.filePath());
         } else {
             folders.append(info.isDir() ? info.filePath() : info.path());

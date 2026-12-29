@@ -55,6 +55,11 @@ QString toPath(const QString &link, const QDir &folder)
 
 } // namespace
 
+bool isMarkdown(const QString &file)
+{
+    return file.endsWith(".md"_L1, Qt::CaseInsensitive) || file.endsWith(".markdown"_L1, Qt::CaseInsensitive);
+}
+
 RepoSet readRepoSet(const QString &fileName)
 {
     RepoSet set;

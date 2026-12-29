@@ -29,10 +29,12 @@
 class QMenu;
 class QStackedWidget;
 class QTabBar;
+class PageTab;
 class StartPage;
+class Tab;
 class Workspace;
 
-// Home, and a tab for each set of repositories or folder that is open. Which ones are open is remembered, and a new window
+// Home, and a tab for each set of repositories, folder or page that is open. Which ones are open is remembered, and a new window
 // goes on in the tab that was in front.
 class MainWindow : public QMainWindow
 {
@@ -46,10 +48,12 @@ public:
     void open(const QStringList &paths);
     void openFolders(const QStringList &folders, bool offerMore = true); // Such as their other worktrees
     void openFile(const QString &file);
+    PageTab *openPage(const QString &file); // Also when it has a list of repositories
 
-    const QList<Workspace *> &workspaces() const { return mWorkspaces; }
-    Workspace *current() const; // None when Home is in front
-    void setCurrent(Workspace *workspace);
+    QList<Workspace *> workspaces() const; // The tabs with repositories
+    Workspace *current() const; // None when something else is in front
+    Tab *currentTab() const; // None when Home is
+    void setCurrent(Tab *tab);
     // The one that an agent means: with this ID, or else the one with the repository that it works in
     Workspace *workspaceFor(const QString &id, const QString &folder) const;
     void closeTab(int index);
@@ -67,9 +71,10 @@ protected:
 
 private:
     void makeMenu();
-    Workspace *addTab(const QString &stateFile);
+    Tab *addTab(const QString &stateFile);
+    void openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab);
     void tabChanged();
-    void updateTab(Workspace *workspace);
+    void updateTab(Tab *tab);
     void chooseFolder();
     void chooseFile();
     void addToMenu();
@@ -84,8 +89,8 @@ private:
     QMenu *mMenu;
     QList<QAction *> mActions; // Of the window, after those of the tab in the menu
     QWidget *mRestartBar;
-    QList<Workspace *> mWorkspaces;
-    QSet<Workspace *> mMarked; // Something happened in them
+    QList<Tab *> mOpen;
+    QSet<Tab *> mMarked; // Something happened in them
 
     QTimer mProgramTimer;
     QTimer mGeometryTimer;

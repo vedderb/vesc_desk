@@ -1,0 +1,86 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#ifndef PAGEVIEW_H
+#define PAGEVIEW_H
+
+#include "../markdown/markdown.h"
+#include <QDateTime>
+#include <QHash>
+#include <QTextBrowser>
+
+// Shows Markdown as a page to read. It knows which line of the text is where, so that it can be next to an editor.
+class PageView : public QTextBrowser
+{
+    Q_OBJECT
+
+public:
+    explicit PageView(QWidget *parent = nullptr);
+
+    void setPage(const QString &text, const QString &folder); // Links and pictures are relative to the folder
+    const QList<MarkdownPage::Heading> &headings() const { return mPage.headings; }
+
+    double topLine() const;
+    void showLine(double line);
+    bool showAnchor(const QString &name);
+
+    static double zoom();
+    static void setZoom(double zoom);
+
+signals:
+    void linkClicked(const QUrl &url, bool newTab);
+    void zoomWanted(int step);
+
+protected:
+    void contextMenuEvent(QContextMenuEvent *event) override;
+    bool event(QEvent *event) override;
+    QVariant loadResource(int type, const QUrl &url) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+
+private:
+    // The files are only read again when they were changed
+    struct Picture {
+        QDateTime time;
+        QImage image;
+        QByteArray svg;
+        QSize size;
+    };
+    struct Place {
+        int line;
+        int position;
+    };
+
+    const Picture &picture(const QString &address);
+    QSize sizeOf(int index); // As it is shown
+    QImage drawn(int index);
+    void placeText(); // In the middle when there is a lot of room
+    void placePictures();
+    double yOf(int position) const;
+
+    MarkdownPage mPage;
+    QString mFolder;
+    QList<Place> mPlaces;
+    QHash<QString, int> mAnchors;
+    QList<int> mPicturePositions;
+    QHash<QString, Picture> mPictures;
+};
+
+#endif // PAGEVIEW_H

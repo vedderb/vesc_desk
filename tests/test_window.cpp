@@ -20,6 +20,7 @@
 #include "diffview.h"
 #include "config.h"
 #include "mainwindow.h"
+#include "placelabel.h"
 #include "temprepo.h"
 #include "workspace.h"
 #include <QAbstractButton>
@@ -246,7 +247,12 @@ private slots:
         QCOMPARE(tabs->count(), 2);
         QCOMPARE(tabs->tabText(0), u"a.cpp · first"_s);
         QCOMPARE(tabs->tabText(1), u"a.cpp · second"_s);
-        QVERIFY(window.findChild<QLabel *>(u"place"_s)->text().contains(u"second  src/a.cpp  worktree of first · branch work"_s));
+        const PlaceLabel::Place &place = window.findChild<PlaceLabel *>()->place();
+        QCOMPARE(place.repo, u"second"_s);
+        QCOMPARE(place.file, u"src/a.cpp"_s);
+        QCOMPARE(place.folder, two->path());
+        QCOMPARE(place.rest, u"worktree of first · branch work"_s);
+        QCOMPARE(place.path, two->path() + u"/src/a.cpp"_s);
 
         // The tab that is not kept is used again, and back goes to the place in the file
         const int top = view->verticalScrollBar()->value();
@@ -405,7 +411,7 @@ private slots:
             QCOMPARE(tabs->tabText(1), u"first, second"_s);
             QCOMPARE(window.workspaceFor(QString(), c.path + u"/sub"_s), window.workspaces()[1]);
             QCOMPARE(window.workspaceFor(QString(), u"/"_s), both);
-            QCOMPARE(window.workspaceFor(tabIdFor(both->stateFile()), c.path), both);
+            QCOMPARE(window.workspaceFor(tabIdFor(both->file()), c.path), both);
             QVERIFY(!window.workspaceFor(u"nothere"_s, c.path));
             window.resize(760, 500);
             QTest::qWait(1300);

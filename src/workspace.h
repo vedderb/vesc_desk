@@ -22,6 +22,7 @@
 
 #include "agents.h"
 #include "repomodel.h"
+#include "tab.h"
 #include "viewer.h"
 #include <QSettings>
 #include <QThreadPool>
@@ -37,7 +38,7 @@ class QTreeView;
 
 // A tab of the window: some repositories with everything that is open for them. All of it is in the state file, which is
 // written all the time, so that the next one goes on where this one was.
-class Workspace : public QWidget
+class Workspace : public Tab
 {
     Q_OBJECT
 
@@ -60,19 +61,14 @@ public:
     void showPlaces(const QString &title, const QList<Location> &places);
     void clearPlaces();
 
-    QString stateFile() const { return mSettings.fileName(); }
-    QString title() const;
-    QString place() const; // The file or the folder that this is for
+    QString file() const override { return mSettings.fileName(); }
+    QString title() const override;
+    QString place() const override; // The file or the folder that this is for
     void readSet(bool all); // The file with the repositories, and also those that the user removed when it is opened by name
-    const QList<QAction *> &menuActions() const { return mMenuActions; }
-    void saveAll();
-    void setPaused(bool paused);
-    void refresh();
-    void colorsChanged();
-
-signals:
-    void titleChanged();
-    void attention(bool places); // An agent shows places, or asks for something
+    void saveAll() override;
+    void setPaused(bool paused) override;
+    void refresh() override;
+    void colorsChanged() override;
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -124,7 +120,6 @@ private:
     QSplitter *mSplitter;
     QTreeView *mTree;
     QCheckBox *mFollow;
-    QList<QAction *> mMenuActions;
     Viewer *mViewer;
 
     Agents *mAgents;

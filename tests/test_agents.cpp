@@ -93,7 +93,7 @@ private slots:
         start();
         mMain->open({mRepo->path});
         mWindow = mMain->current();
-        mSettings = mWindow->stateFile();
+        mSettings = mWindow->file();
         QTRY_VERIFY(shown().contains(u"retry"_s));
     }
     void cleanupTestCase() { mMain.reset(); }

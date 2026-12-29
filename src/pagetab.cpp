@@ -1,0 +1,809 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#include "pagetab.h"
+#include "../spelling/spellcheck.h"
+#include "config.h"
+#include "markdownedit.h"
+#include "pageview.h"
+#include "placelabel.h"
+#include "reposet.h"
+#include "theme.h"
+#include <QApplication>
+#include <QButtonGroup>
+#include <QDesktopServices>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QMimeDatabase>
+#include <QPushButton>
+#include <QSaveFile>
+#include <QScrollBar>
+#include <QShortcut>
+#include <QSplitter>
+#include <QStyle>
+#include <QToolButton>
+#include <QUrl>
+#include <QUuid>
+#include <QVBoxLayout>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+constexpr int checkMs = 150; // Programs write files in several steps
+constexpr int saveMs = 1000;
+constexpr qint64 largestFile = 20 * 1024 * 1024;
+const QByteArray byteOrderMark("\xef\xbb\xbf");
+
+bool hasWindowsLines(const QByteArray &data)
+{
+    const qsizetype end = data.indexOf('\n');
+    return end > 0 && data[end - 1] == '\r';
+}
+
+QString decoded(const QByteArray &data)
+{
+    QString text = QString::fromUtf8(data.startsWith(byteOrderMark) ? data.sliced(byteOrderMark.size()) : data);
+    return hasWindowsLines(data) ? text.replace("\r\n"_L1, "\n"_L1) : text;
+}
+
+// The text as the file was, with its kind of lines
+QByteArray encoded(QString text, const QByteArray &before)
+{
+    if (hasWindowsLines(before)) {
+        text.replace(u'\n', "\r\n"_L1);
+    }
+    return (before.startsWith(byteOrderMark) ? byteOrderMark : QByteArray()) + text.toUtf8();
+}
+
+bool readFile(const QString &path, QByteArray *data)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > largestFile) {
+        return false;
+    }
+    *data = file.readAll();
+    return file.error() == QFileDevice::NoError;
+}
+
+} // namespace
+
+QString PageTab::newState(const QString &page)
+{
+    const QString file = u"%1/tabs/page-%2.repowatch"_s.arg(configFolder(), QUuid::createUuid().toString(QUuid::Id128).left(12));
+    QSettings(file, QSettings::IniFormat).setValue("page"_L1, QFileInfo(page).absoluteFilePath());
+    return file;
+}
+
+QString PageTab::pageIn(const QString &stateFile)
+{
+    return QSettings(stateFile, QSettings::IniFormat).value("page"_L1).toString();
+}
+
+PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSettings(stateFile, QSettings::IniFormat)
+{
+    setObjectName(u"page"_s);
+    setAttribute(Qt::WA_StyledBackground);
+
+    mOutline = new QListWidget;
+    mOutline->setObjectName(u"outline"_s);
+    mOutline->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    mOutline->setTextElideMode(Qt::ElideRight);
+    mOutline->setFocusPolicy(Qt::NoFocus);
+    mEdit = new MarkdownEdit;
+    mView = new PageView;
+    mSplitter = new QSplitter;
+    mSplitter->setHandleWidth(2);
+    mSplitter->setChildrenCollapsible(false);
+    mSplitter->addWidget(mOutline);
+    mSplitter->addWidget(mEdit);
+    mSplitter->addWidget(mView);
+    mSplitter->setStretchFactor(0, 0);
+    mSplitter->setStretchFactor(1, 1);
+    mSplitter->setStretchFactor(2, 1);
+    mSplitter->setSizes({200, 500, 500});
+
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    makeBar();
+    layout->addWidget(mChangedBar);
+    layout->addWidget(mSplitter, 1);
+    layout->addWidget(mFindBar);
+    makeMenu();
+
+    connect(mView, &PageView::linkClicked, this, &PageTab::follow);
+    connect(mView, &PageView::zoomWanted, this, &PageTab::zoom);
+    connect(mEdit, &MarkdownEdit::zoomWanted, this, &PageTab::zoom);
+    connect(mOutline, &QListWidget::itemClicked, this, [this](const QListWidgetItem *item) { showLine(item->data(Qt::UserRole).toInt()); });
+    connect(mEdit, &QPlainTextEdit::textChanged, this, [this]() {
+        if (!mLoading) {
+            // Large pages take longer, and typing should not have to wait for them
+            mRenderTimer.start(qBound(120, int(mRenderMs * 3), 2000));
+            mSaveTimer.start();
+        }
+    });
+    connect(mEdit->document(), &QTextDocument::modificationChanged, this, &PageTab::update);
+    // Both show the same place, no matter which one is scrolled
+    connect(mEdit->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
+        if (!mSyncing && mMode == Both) {
+            mSyncing = true;
+            mView->showLine(mEdit->topLine());
+            mSyncing = false;
+        }
+        showPlace();
+    });
+    connect(mView->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
+        if (!mSyncing && mMode == Both) {
+            mSyncing = true;
+            mEdit->showLine(mView->topLine());
+            mSyncing = false;
+        }
+        showPlace();
+    });
+
+    mCheckTimer.setSingleShot(true);
+    mCheckTimer.setInterval(checkMs);
+    connect(&mCheckTimer, &QTimer::timeout, this, &PageTab::check);
+    connect(&mWatcher, &QFileSystemWatcher::fileChanged, &mCheckTimer, qOverload<>(&QTimer::start));
+    connect(&mWatcher, &QFileSystemWatcher::directoryChanged, &mCheckTimer, qOverload<>(&QTimer::start));
+    mRenderTimer.setSingleShot(true);
+    connect(&mRenderTimer, &QTimer::timeout, this, &PageTab::render);
+    mSaveTimer.setSingleShot(true);
+    mSaveTimer.setInterval(saveMs);
+    connect(&mSaveTimer, &QTimer::timeout, this, &PageTab::saveAll);
+
+    // As it was
+    const QStringList paths = mSettings.value("visits"_L1).toStringList();
+    const QStringList lines = mSettings.value("lines"_L1).toStringList();
+    for (qsizetype i = 0; i < paths.size() && i < lines.size(); i++) {
+        mVisits.append({paths[i], lines[i].toDouble()});
+    }
+    mVisit = qBound(0, mSettings.value("visit"_L1).toInt(), qMax(0, int(mVisits.size()) - 1));
+    if (mVisits.isEmpty()) {
+        mVisits.append({mSettings.value("page"_L1).toString()});
+    }
+    const double line = mSettings.value("line"_L1, 1).toDouble();
+    mSplitter->restoreState(mSettings.value("splitter"_L1).toByteArray());
+    mOutlineButton->setChecked(mSettings.value("outline"_L1, true).toBool());
+    load(mSettings.value("page"_L1).toString());
+    if (mSettings.contains("text"_L1) && mCannotEdit.isEmpty()) {
+        // It was not saved, and the file can be another one by now
+        const QByteArray disk = mDisk;
+        mDisk = mSettings.value("before"_L1).toByteArray();
+        mEdit->changeText(mSettings.value("text"_L1).toString());
+        mEdit->document()->setModified(true);
+        render();
+        if (disk != mDisk) {
+            check();
+        }
+    }
+    setMode(Mode(qBound(int(Read), mSettings.value("mode"_L1).toInt(), int(Edit))));
+    QTimer::singleShot(0, this, [this, line]() { showLine(line); }); // It has its size then
+}
+
+PageTab::~PageTab()
+{
+    mLoading = true;
+}
+
+void PageTab::makeBar()
+{
+    auto makeArrow = [](Qt::ArrowType arrow, const QString &tip) {
+        auto *button = new QToolButton;
+        button->setArrowType(arrow);
+        button->setAutoRaise(true);
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setToolTip(tip);
+        return button;
+    };
+    mBack = makeArrow(Qt::LeftArrow, tr("Back (Alt+Left)"));
+    mForward = makeArrow(Qt::RightArrow, tr("Forward (Alt+Right)"));
+    connect(mBack, &QToolButton::clicked, this, [this]() { visit(-1); });
+    connect(mForward, &QToolButton::clicked, this, [this]() { visit(1); });
+
+    mOutlineButton = new QToolButton;
+    mOutlineButton->setText(tr("Contents"));
+    mOutlineButton->setCheckable(true);
+    mOutlineButton->setFocusPolicy(Qt::NoFocus);
+    mOutlineButton->setToolTip(tr("The headings of the page, to go to one of them"));
+    connect(mOutlineButton, &QToolButton::toggled, this, [this]() { showOutline(); mSaveTimer.start(); });
+
+    mPlace = new PlaceLabel;
+
+    mOpenSet = new QPushButton(tr("Open Repositories"));
+    mOpenSet->setToolTip(tr("This page lists repositories. Opens them together in a tab, to see their changes"));
+    mOpenSet->setFocusPolicy(Qt::NoFocus);
+    connect(mOpenSet, &QPushButton::clicked, this, [this]() { emit openWanted(mPath); });
+
+    mTools = new QWidget;
+    auto *tools = new QHBoxLayout(mTools);
+    tools->setContentsMargins(0, 0, 0, 0);
+    tools->setSpacing(1);
+    auto addTool = [&](const QString &text, const QString &tip, auto function) {
+        auto *button = new QToolButton;
+        button->setText(text);
+        button->setToolTip(tip);
+        button->setFocusPolicy(Qt::NoFocus);
+        connect(button, &QToolButton::clicked, this, function);
+        tools->addWidget(button);
+        return button;
+    };
+    QFont font = this->font();
+    font.setBold(true);
+    addTool(tr("B"), tr("Bold (Ctrl+B)"), [this]() { mEdit->mark(u"**"_s); })->setFont(font);
+    font.setBold(false);
+    font.setItalic(true);
+    addTool(tr("I"), tr("Italic (Ctrl+I)"), [this]() { mEdit->mark(u"*"_s); })->setFont(font);
+    addTool(u"<>"_s, tr("Code (Ctrl+`)"), [this]() { mEdit->mark(u"`"_s); });
+    addTool(tr("Link"), tr("Link (Ctrl+K). An address that is pasted on selected text makes a link too"), [this]() { mEdit->makeLink(); });
+
+    auto *modes = new QWidget;
+    modes->setObjectName(u"modes"_s);
+    auto *modeLayout = new QHBoxLayout(modes);
+    modeLayout->setContentsMargins(0, 0, 0, 0);
+    modeLayout->setSpacing(0);
+    mModes = new QButtonGroup(this);
+    const QList<std::pair<QString, QString>> names{{tr("Read"), tr("The page (Ctrl+E changes between this and editing)")},
+                                                   {tr("Both"), tr("The text and the page next to each other")},
+                                                   {tr("Edit"), tr("Only the text")}};
+    for (int i = 0; i < names.size(); i++) {
+        auto *button = new QToolButton;
+        button->setText(names[i].first);
+        button->setToolTip(names[i].second);
+        button->setCheckable(true);
+        button->setFocusPolicy(Qt::NoFocus);
+        mModes->addButton(button, i);
+        modeLayout->addWidget(button);
+    }
+    connect(mModes, &QButtonGroup::idClicked, this, [this](int id) { setMode(Mode(id)); });
+
+    mSave = new QPushButton(tr("Save"));
+    mSave->setToolTip(tr("Writes the file (Ctrl+S). What is not saved is still here after a restart"));
+    mSave->setFocusPolicy(Qt::NoFocus);
+    connect(mSave, &QPushButton::clicked, this, &PageTab::save);
+
+    auto *bar = new QHBoxLayout;
+    bar->setContentsMargins(3, 2, 4, 2);
+    bar->setSpacing(3);
+    bar->addWidget(mBack);
+    bar->addWidget(mForward);
+    bar->addWidget(mOutlineButton);
+    bar->addSpacing(3);
+    bar->addWidget(mPlace, 1);
+    bar->addWidget(mOpenSet);
+    bar->addWidget(mTools);
+    bar->addSpacing(3);
+    bar->addWidget(modes);
+    bar->addWidget(mSave);
+    static_cast<QVBoxLayout *>(layout())->addLayout(bar);
+
+    mChangedBar = new QWidget;
+    mChangedBar->setObjectName(u"asked"_s);
+    mChangedBar->setAttribute(Qt::WA_StyledBackground);
+    auto *changed = new QHBoxLayout(mChangedBar);
+    changed->setContentsMargins(8, 2, 4, 2);
+    mChangedText = new QLabel;
+    mChangedText->setWordWrap(true);
+    mLoadIt = new QPushButton;
+    mKeepMine = new QPushButton;
+    changed->addWidget(mChangedText, 1);
+    changed->addWidget(mLoadIt);
+    changed->addWidget(mKeepMine);
+    mChangedBar->hide();
+    connect(mLoadIt, &QPushButton::clicked, this, [this]() {
+        QByteArray data;
+        if (readFile(mPath, &data)) {
+            loaded(data);
+        }
+    });
+    connect(mKeepMine, &QPushButton::clicked, this, [this]() {
+        readFile(mPath, &mDisk); // Saving writes over this one then
+        mChangedBar->hide();
+        saveAll();
+    });
+
+    mFindBar = new QWidget;
+    auto *findLayout = new QHBoxLayout(mFindBar);
+    findLayout->setContentsMargins(4, 2, 4, 2);
+    mFindText = new QLineEdit;
+    mFindText->setPlaceholderText(tr("Find"));
+    mFindText->setClearButtonEnabled(true);
+    auto *previous = makeArrow(Qt::UpArrow, tr("Previous (Shift+Enter)"));
+    auto *next = makeArrow(Qt::DownArrow, tr("Next (Enter)"));
+    findLayout->addWidget(mFindText);
+    findLayout->addWidget(previous);
+    findLayout->addWidget(next);
+    mFindBar->hide();
+    connect(previous, &QToolButton::clicked, this, [this]() { find(true); });
+    connect(next, &QToolButton::clicked, this, [this]() { find(false); });
+    connect(mFindText, &QLineEdit::returnPressed, this, [this]() {
+        find(QApplication::keyboardModifiers() & Qt::ShiftModifier);
+    });
+    auto *escape = new QShortcut(Qt::Key_Escape, mFindBar);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escape, &QShortcut::activated, this, [this]() {
+        mFindBar->hide();
+        (mMode == Read ? static_cast<QWidget *>(mView) : mEdit)->setFocus();
+    });
+}
+
+void PageTab::makeMenu()
+{
+    addMenuAction(tr("Save"), QKeySequence::Save, [this]() { save(); });
+    addMenuAction(tr("Read or Edit"), Qt::CTRL | Qt::Key_E, [this]() {
+        setMode(mMode == Read ? Mode(mSettings.value("lastEdit"_L1, int(Both)).toInt()) : Read);
+    });
+    addMenuAction(tr("Find in Text"), QKeySequence::Find, [this]() { startFind(); });
+    addMenuAction(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { visit(-1); });
+    addMenuAction(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { visit(1); });
+    addMenuAction(tr("Close Page"), Qt::CTRL | Qt::Key_W, [this]() { emit closeWanted(); });
+    addMenuSeparator();
+    auto addEdit = [this](const QString &text, const QKeySequence &keys, auto function) {
+        addMenuAction(text, keys, [this, function]() {
+            if (mMode != Read && mCannotEdit.isEmpty()) {
+                function();
+            }
+        });
+    };
+    addEdit(tr("Bold"), Qt::CTRL | Qt::Key_B, [this]() { mEdit->mark(u"**"_s); });
+    addEdit(tr("Italic"), Qt::CTRL | Qt::Key_I, [this]() { mEdit->mark(u"*"_s); });
+    addEdit(tr("Code"), Qt::CTRL | Qt::Key_QuoteLeft, [this]() { mEdit->mark(u"`"_s); });
+    addEdit(tr("Link"), Qt::CTRL | Qt::Key_K, [this]() { mEdit->makeLink(); });
+    addEdit(tr("Check Spelling"), Qt::Key_F7, [this]() { mEdit->spelling()->start(); });
+    QAction *typed = addMenuAction(tr("Check Spelling While Typing"), QKeySequence(), [](bool on) {
+        Spelling::setMode(on ? Spelling::WithDictionary : Spelling::NoCheck);
+    });
+    typed->setCheckable(true);
+    typed->setChecked(Spelling::mode() != Spelling::NoCheck);
+    addMenuSeparator();
+    addMenuAction(tr("Larger Text"), QKeySequence::ZoomIn, [this]() { zoom(1); });
+    addMenuAction(tr("Smaller Text"), QKeySequence::ZoomOut, [this]() { zoom(-1); });
+    addMenuAction(tr("Normal Text Size"), Qt::CTRL | Qt::Key_0, [this]() { zoom(0); });
+}
+
+QString PageTab::title() const
+{
+    return QFileInfo(mPath).fileName() + (isChanged() ? u" *"_s : QString());
+}
+
+bool PageTab::isChanged() const
+{
+    return mEdit->document()->isModified();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The file
+// ---------------------------------------------------------------------------------------------------------------------
+
+void PageTab::load(const QString &path)
+{
+    mLoading = true;
+    mPath = path;
+    mChangedBar->hide();
+    QByteArray data;
+    mMissing = !readFile(mPath, &data);
+    mDisk = data;
+    const QString text = decoded(data);
+    mEdit->setPlainText(text);
+    // The editor and the way back to bytes can not keep everything, and nothing is changed that the user did not change
+    mCannotEdit = mMissing ? tr("%1 can not be read.").arg(QDir::toNativeSeparators(mPath))
+                  : encoded(mEdit->text(), data) != data ? tr("This file is not UTF-8, or its lines end in different ways. It can be "
+                                                               "read here, but not edited.") : QString();
+    mEdit->setReadOnly(!mCannotEdit.isEmpty());
+    mLoading = false;
+    mEdit->document()->setModified(false);
+    if (!mCannotEdit.isEmpty()) {
+        showBar(mCannotEdit);
+    }
+    watch();
+    render();
+    update();
+}
+
+void PageTab::loaded(const QByteArray &data)
+{
+    const QString text = decoded(data);
+    if (!mCannotEdit.isEmpty() || encoded(text, data) != data) {
+        const double before = line();
+        load(mPath);
+        showLine(before);
+        return;
+    }
+    mLoading = true;
+    mDisk = data;
+    mMissing = false;
+    mEdit->changeText(text);
+    mLoading = false;
+    mEdit->document()->setModified(false);
+    mChangedBar->hide();
+    render();
+    mSaveTimer.start();
+}
+
+void PageTab::watch()
+{
+    const QStringList before = mWatcher.files() + mWatcher.directories();
+    const QStringList wanted{mPath, QFileInfo(mPath).path()}; // Many programs write a new file and rename it
+    for (const QString &path : before) {
+        if (!wanted.contains(path)) {
+            mWatcher.removePath(path);
+        }
+    }
+    for (const QString &path : wanted) {
+        if (!before.contains(path) && QFileInfo::exists(path)) {
+            mWatcher.addPath(path);
+        }
+    }
+}
+
+void PageTab::check()
+{
+    watch();
+    QByteArray data;
+    if (!readFile(mPath, &data)) {
+        if (!mMissing) {
+            mMissing = true;
+            showBar(tr("The file is not there any more. Save writes it again."));
+            update();
+        }
+        return;
+    }
+    if (data == mDisk) {
+        if (mMissing) {
+            mMissing = false;
+            mChangedBar->hide();
+            update();
+        }
+        return;
+    }
+    if (!isChanged() || decoded(data) == mEdit->text()) {
+        loaded(data);
+    } else {
+        showBar(tr("Another program changed this file, and you have changes that are not saved."), tr("Load the File"), tr("Keep Mine"));
+    }
+}
+
+bool PageTab::save()
+{
+    if (!mCannotEdit.isEmpty() || (!isChanged() && !mMissing)) {
+        return true;
+    }
+    QByteArray now;
+    if (readFile(mPath, &now) && now != mDisk && decoded(now) != mEdit->text()) {
+        check(); // The user chooses first
+        return false;
+    }
+    const QByteArray data = encoded(mEdit->text(), mDisk);
+    QSaveFile file(mPath);
+    file.setDirectWriteFallback(true); // When only the file can be written, and not its folder
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+        QMessageBox::warning(this, tr("Save"), tr("%1 could not be saved: %2").arg(QDir::toNativeSeparators(mPath), file.errorString()));
+        return false;
+    }
+    mDisk = data;
+    mMissing = false;
+    mChangedBar->hide();
+    mEdit->document()->setModified(false);
+    update();
+    saveAll();
+    watch();
+    return true;
+}
+
+bool PageTab::mayClose()
+{
+    if (!isChanged()) {
+        return true;
+    }
+    const auto answer = QMessageBox::question(this, tr("Close"), tr("Save the changes in %1?").arg(QFileInfo(mPath).fileName()),
+                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    return answer == QMessageBox::Discard || (answer == QMessageBox::Save && save());
+}
+
+void PageTab::saveAll()
+{
+    mSaveTimer.stop();
+    mVisits[mVisit].line = line();
+    QStringList paths, lines;
+    for (const Visit &visit : std::as_const(mVisits)) {
+        paths.append(visit.path);
+        lines.append(QString::number(visit.line));
+    }
+    mSettings.setValue("page"_L1, mPath);
+    mSettings.setValue("line"_L1, line());
+    mSettings.setValue("mode"_L1, int(mMode));
+    mSettings.setValue("splitter"_L1, mSplitter->saveState());
+    mSettings.setValue("outline"_L1, mOutlineButton->isChecked());
+    mSettings.setValue("visits"_L1, paths);
+    mSettings.setValue("lines"_L1, lines);
+    mSettings.setValue("visit"_L1, mVisit);
+    if (isChanged()) {
+        mSettings.setValue("text"_L1, mEdit->text());
+        mSettings.setValue("before"_L1, mDisk);
+    } else {
+        mSettings.remove("text"_L1);
+        mSettings.remove("before"_L1);
+    }
+    mSettings.sync();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The page
+// ---------------------------------------------------------------------------------------------------------------------
+
+void PageTab::render()
+{
+    QElapsedTimer timer;
+    timer.start();
+    mRenderTimer.stop();
+    const double before = mView->topLine();
+    mSyncing = true;
+    if (mMode != Edit) {
+        mView->setPage(mEdit->text(), QFileInfo(mPath).path());
+        mView->showLine(mMode == Both ? mEdit->topLine() : before);
+    }
+    mSyncing = false;
+    mRenderMs = double(timer.elapsed());
+    showOutline();
+}
+
+void PageTab::update()
+{
+    const QFileInfo info(mPath);
+    mPlace->setPlace({QColor(), QString(), info.fileName(), info.path(), QString(), mPath});
+    mBack->setEnabled(mVisit > 0);
+    mForward->setEnabled(mVisit + 1 < mVisits.size());
+    mOpenSet->setVisible(!readRepoSet(mPath).repos.isEmpty());
+    mTools->setVisible(mMode != Read && mCannotEdit.isEmpty());
+    const bool canSave = mCannotEdit.isEmpty() && (isChanged() || mMissing);
+    mSave->setVisible(mMode != Read || canSave);
+    mSave->setEnabled(canSave);
+    mSave->setProperty("primary", canSave);
+    mSave->style()->unpolish(mSave);
+    mSave->style()->polish(mSave);
+    emit titleChanged();
+}
+
+void PageTab::setMode(Mode mode)
+{
+    const double before = line();
+    mMode = mode;
+    mModes->button(mode)->setChecked(true);
+    mEdit->setVisible(mode != Read);
+    mView->setVisible(mode != Edit);
+    if (mode != Read) {
+        mSettings.setValue("lastEdit"_L1, int(mode));
+        mLoading = true; // Colors are not a change of the text
+        mEdit->start();
+        mLoading = false;
+        if (mCannotEdit.isEmpty() && Spelling::mode() != Spelling::NoCheck) {
+            mEdit->spelling()->startSilent();
+        }
+        mEdit->setFocus();
+    } else {
+        mView->setFocus();
+    }
+    render();
+    update();
+    mSaveTimer.start();
+    QTimer::singleShot(0, this, [this, before]() { showLine(before); }); // They have another size then
+}
+
+double PageTab::line() const
+{
+    return mMode == Read ? mView->topLine() : mEdit->topLine();
+}
+
+void PageTab::showLine(double line)
+{
+    mSyncing = true;
+    mEdit->showLine(line);
+    if (mMode != Edit) {
+        mView->showLine(line);
+    }
+    mSyncing = false;
+    showPlace();
+}
+
+void PageTab::showOutline()
+{
+    const auto &headings = mView->headings();
+    const bool show = mOutlineButton->isChecked() && headings.size() > 1 && mMode != Edit;
+    mOutlineButton->setEnabled(headings.size() > 1 && mMode != Edit);
+    mOutline->setVisible(show);
+    if (!show) {
+        return;
+    }
+    const auto top = std::min_element(headings.cbegin(), headings.cend(), [](const auto &a, const auto &b) { return a.level < b.level; });
+    // Only what is different, so that it does not flicker while the page is edited
+    while (mOutline->count() > headings.size()) {
+        delete mOutline->takeItem(mOutline->count() - 1);
+    }
+    for (int i = 0; i < headings.size(); i++) {
+        if (i == mOutline->count()) {
+            mOutline->addItem(QString());
+        }
+        QListWidgetItem *item = mOutline->item(i);
+        item->setText(QString((headings[i].level - top->level) * 3, u' ') + headings[i].text);
+        item->setToolTip(headings[i].text);
+        item->setData(Qt::UserRole, headings[i].line);
+    }
+    showPlace();
+}
+
+void PageTab::showPlace()
+{
+    if (mOutline->isHidden()) {
+        return;
+    }
+    const double top = line() + 0.5;
+    int row = 0;
+    while (row + 1 < mOutline->count() && mOutline->item(row + 1)->data(Qt::UserRole).toInt() <= top) {
+        row++;
+    }
+    mOutline->setCurrentRow(row);
+}
+
+void PageTab::colorsChanged()
+{
+    mLoading = true;
+    mEdit->colorsChanged();
+    mLoading = false;
+    render();
+    update();
+}
+
+void PageTab::zoom(int step)
+{
+    PageView::setZoom(step == 0 ? 1 : PageView::zoom() + step * 0.1);
+    const double before = line();
+    render();
+    showLine(before);
+}
+
+void PageTab::showBar(const QString &text, const QString &load, const QString &keep)
+{
+    mChangedText->setText(text);
+    mLoadIt->setText(load);
+    mLoadIt->setVisible(!load.isEmpty());
+    mKeepMine->setText(keep);
+    mKeepMine->setVisible(!keep.isEmpty());
+    mChangedBar->show();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Going somewhere
+// ---------------------------------------------------------------------------------------------------------------------
+
+void PageTab::follow(const QUrl &url, bool newTab)
+{
+    const QString scheme = url.scheme().toLower();
+    if (scheme == "http"_L1 || scheme == "https"_L1 || scheme == "mailto"_L1) {
+        QDesktopServices::openUrl(url);
+        return;
+    }
+    if (!scheme.isEmpty() && scheme != "file"_L1) {
+        return;
+    }
+    const QString relative = url.isLocalFile() ? url.toLocalFile() : url.path(QUrl::FullyDecoded);
+    const QString anchor = url.fragment(QUrl::FullyDecoded);
+    if (relative.isEmpty()) {
+        newTab ? emit linkWanted(mPath, anchor, true) : showAnchor(anchor);
+        return;
+    }
+    const QFileInfo info(QDir::cleanPath(QFileInfo(mPath).dir().absoluteFilePath(relative)));
+    if (isMarkdown(info.filePath()) && info.isFile()) {
+        emit linkWanted(info.filePath(), anchor, newTab || isChanged());
+        return;
+    }
+    if (!info.exists()) {
+        showBar(tr("There is no %1.").arg(QDir::toNativeSeparators(info.filePath())));
+        return;
+    }
+    // Other files only when they can not run, as the page can be from anybody
+    const QString type = info.isDir() ? QString() : QMimeDatabase().mimeTypeForFile(info).name();
+    const bool harmless = type.startsWith("image/"_L1) || type == "application/pdf"_L1 || type == "text/plain"_L1;
+    QDesktopServices::openUrl(QUrl::fromLocalFile(info.isDir() || harmless ? info.filePath() : info.path()));
+}
+
+void PageTab::go(const QString &path, const QString &anchor)
+{
+    mVisits[mVisit].line = line();
+    mVisits.resize(mVisit + 1);
+    mVisits.append({path});
+    mVisit++;
+    load(path);
+    anchor.isEmpty() || !mView->showAnchor(anchor) ? showLine(1) : showPlace();
+    saveAll();
+}
+
+void PageTab::showAnchor(const QString &anchor)
+{
+    if (anchor.isEmpty()) {
+        return;
+    }
+    const double before = line();
+    if (mView->showAnchor(anchor)) {
+        mVisits[mVisit].line = before;
+        mVisits.resize(mVisit + 1);
+        mVisits.append({mPath});
+        mVisit++;
+        update();
+    }
+}
+
+void PageTab::visit(int step)
+{
+    if (mVisit + step < 0 || mVisit + step >= mVisits.size() || (mVisits[mVisit + step].path != mPath && !mayClose())) {
+        return;
+    }
+    mVisits[mVisit].line = line();
+    mVisit += step;
+    const Visit target = mVisits[mVisit];
+    if (target.path != mPath) {
+        load(target.path);
+    }
+    showLine(target.line);
+    update();
+    saveAll();
+}
+
+void PageTab::startFind()
+{
+    const QString selected = (mMode == Read ? mView->textCursor() : mEdit->textCursor()).selectedText();
+    if (!selected.isEmpty() && !selected.contains(QChar::ParagraphSeparator)) {
+        mFindText->setText(selected);
+    }
+    mFindBar->show();
+    mFindText->setFocus();
+    mFindText->selectAll();
+}
+
+void PageTab::find(bool backward)
+{
+    const QString text = mFindText->text();
+    if (text.isEmpty()) {
+        return;
+    }
+    const QTextDocument::FindFlags flags = backward ? QTextDocument::FindBackward : QTextDocument::FindFlags();
+    auto findIn = [&](auto *where) {
+        if (where->find(text, flags)) {
+            return true;
+        }
+        // Go on from the other end
+        const QTextCursor before = where->textCursor();
+        where->moveCursor(backward ? QTextCursor::End : QTextCursor::Start);
+        if (where->find(text, flags)) {
+            return true;
+        }
+        where->setTextCursor(before);
+        return false;
+    };
+    const bool found = mMode == Read ? findIn(mView) : findIn(mEdit);
+    mFindText->setProperty("missing", !found);
+    mFindText->style()->unpolish(mFindText);
+    mFindText->style()->polish(mFindText);
+}

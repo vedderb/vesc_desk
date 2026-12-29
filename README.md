@@ -2,7 +2,7 @@
 
 Shows what changes in several git repositories and worktrees while it happens, for example when coding agents work in them.
 You see each change as it is made, search in all repositories at once, comment on lines and send the comments to an agent.
-It only reads and never changes a repository.
+It never stages, commits or fetches anything. It also shows and edits Markdown, which is the only thing that it writes.
 
 ![The changes of two worktrees](doc/window.png)
 
@@ -29,6 +29,9 @@ as soon as you select or scroll something. **Since main** shows everything since
 committed. Click it to only see what is not committed or to choose another base. **Whole File** shows the file as it is, with
 marks at what changed.
 
+**Where it is.** The row above the text has the folder of what you see. Click it to open that folder, or right-click it to copy
+the path.
+
 **Files** that you click share one tab. Double-click or Ctrl+K keeps it open. Alt+Left goes back to where you were, also into
 another repository.
 
@@ -47,6 +50,21 @@ else is.
 | Alt+Right | The same line in another worktree |
 | Enter, Ctrl+Enter | Open it, or open it in a tab that stays |
 | Shift+Enter | Keep all of them in a list, and step through it with Alt+Down |
+
+**Markdown** opens as a page in a tab of its own: from **Open File** on Home, by dropping it on the window, with
+`repowatch page.md`, and with **Page** above a file in a repository. It looks as on GitHub, with tables, task lists, notes and
+the colors of code, also of LispBM. Links between pages stay in the tab, and Alt+Left goes back. Ctrl+click opens another tab.
+Pictures are only shown when they are on this computer, so that nobody is told what you read.
+
+**Both** and **Edit** show the text of the page, and the page is up to date while you type. The spelling is checked in English a
+moment after you stop typing. Right-click a word that is underlined to correct it or to add it to your dictionary. Nothing is
+written before **Save** (Ctrl+S), but what is not saved is still there after a restart. When another program changes the file it
+is loaded again, and you are asked first when you changed it too.
+
+To open Markdown from the file manager, choose **Add to the Application Menu** in the menu on Linux and answer yes to the question
+about it. On Windows choose RepoWatch with **Open with** for a `.md` file.
+
+![A page and its text](doc/page.png)
 
 **Comments.** Select lines, or drag over the line numbers, and choose **Comment** or press Ctrl+M. The comments are collected at
 the left, from as many files and repositories as you want, and stay at their lines when the file changes. **Send** gives all of
@@ -85,8 +103,9 @@ Everything else is for the reader. Build the firmware before the app.
 - The text after the link says what it is.
 - The first heading is the name of the tab. Other text, and links that are not at the start of a list item, are ignored.
 
-Open it with `repowatch kettle.md`, from Home or by dropping it on the window. Home lists the sets that you opened before and
-those around the working folder. **Save as Repository Set** in the menu makes one of the repositories in a tab.
+Open the set with `repowatch kettle.md`, from Home or by dropping it on the window. Home lists the sets that you opened before and
+those around the working folder. **Save as Repository Set** in the menu makes one of the repositories in a tab, and
+**Edit** opens it as a page.
 
 ## For agents
 
@@ -117,7 +136,7 @@ repowatch wait                   Ends when the user sends something, and prints 
 To improve the search of RepoWatch itself, start with `repowatch log`.
 
 The commands talk to the window over a local socket that only the same user can open. They can change what the window shows, but
-not files or repositories, and they can not run anything.
+not files or repositories, and they can not run anything. `repowatch page.md` opens a page for the user to read.
 
 ## Build it
 
@@ -144,9 +163,13 @@ on other systems, it checks every three seconds. Nothing is done while the windo
 git is run so that it does not lock or write the index. Besides `GIT_OPTIONAL_LOCKS=0` that takes `diff.autoRefreshIndex=false`,
 as `git diff` otherwise writes the index anyway.
 
+Markdown is read by [md4c](https://github.com/mity/md4c), which follows CommonMark and GitHub. `markdown/` makes pages of it, and
+`spelling/` is the spelling check of VESC Tool. They need little or nothing of the rest, so that VESC Tool can use what is made better here.
+
 Very long diffs are cut: 50 000 lines for one file, 2000 for each file when all are shown, and the 2000 files that changed last.
 
 ## License
 
-GPL version 3 or later, see [LICENSE](LICENSE). The fonts Roboto and Roboto Mono are under the Apache License 2.0, and Qt under the
-LGPL version 3.
+GPL version 3 or later, see [LICENSE](LICENSE). The fonts Roboto and Roboto Mono are under the Apache License 2.0, md4c is
+under the MIT license, and Qt under the LGPL version 3. The words for the spelling check are from SCOWL, see
+[COPYRIGHT](spelling/COPYRIGHT).

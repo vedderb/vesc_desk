@@ -84,7 +84,16 @@ QAbstractScrollArea::corner { background: transparent; }
 QSplitter::handle { background: @line; }
 QSplitter::handle:hover { background: @accent; }
 
-#page { background: @page; }
+#page, #page QTextBrowser { background: @page; }
+#page QTextBrowser { color: @text; border: none; selection-background-color: @selection; selection-color: white; }
+#page QPlainTextEdit { background: @well; }
+#outline { background: @frame; color: @muted; }
+#outline::item { padding: 1px 6px; border-left: 2px solid transparent; }
+#outline::item:selected { background: @card; color: @title; border-left: 2px solid @accent; }
+#modes QToolButton { background: @card; border: 1px solid @line; border-radius: 0px; padding: 0px 8px; }
+#modes QToolButton:hover { background: @raised; }
+#page QToolButton:checked { background: @accentDim; color: @accentText; }
+#modes QToolButton:checked { background: @accentDim; color: @accentText; border-color: @accent; }
 #asked, #newer { background: @accentDim; }
 #placesTitle { background: @noteLine; color: #19181c; font-weight: 500; padding: 2px 8px; }
 #commentsTitle { background: @card; color: @title; font-weight: 500; padding: 2px 8px; }

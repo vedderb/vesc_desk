@@ -102,7 +102,7 @@ Location readLocation(const QSettings &settings, const QList<Repo *> &repos)
 }
 
 Workspace::Workspace(const QString &stateFile, QWidget *parent)
-    : QWidget(parent), mSettings(stateFile, QSettings::IniFormat)
+    : Tab(parent), mSettings(stateFile, QSettings::IniFormat)
 {
     mStatePool.setMaxThreadCount(2);
     mStatePool.setExpiryTimeout(5000);
@@ -254,6 +254,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         emit attention(false);
     });
     connect(mViewer, &Viewer::askClicked, this, &Workspace::ask);
+    connect(mViewer, &Viewer::pageWanted, this, &Tab::pageWanted);
 
     connect(mViewer, &Viewer::commentsChanged, this, [this]() {
         mCommentPanel->setComments(mViewer->comments());
@@ -289,47 +290,34 @@ Workspace::~Workspace()
 
 void Workspace::makeMenu()
 {
-    auto add = [this](const QString &text, const QKeySequence &keys, auto function) {
-        auto *action = new QAction(text, this);
-        action->setShortcut(keys);
-        connect(action, &QAction::triggered, this, [text]() { ActionLog::add(u"command"_s, {{u"name"_s, text}}); });
-        connect(action, &QAction::triggered, this, function);
-        addAction(action); // The shortcut also works when the menu is closed, but only while this is the tab in front
-        mMenuActions.append(action);
-    };
-    auto addSeparator = [this]() {
-        auto *separator = new QAction(this);
-        separator->setSeparator(true);
-        mMenuActions.append(separator);
-    };
-    add(tr("Search Everywhere…"), Qt::CTRL | Qt::Key_P, [this]() { search(); });
-    add(tr("Find in Text"), QKeySequence::Find, [this]() { mViewer->startFind(); });
-    add(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { mViewer->goBack(); });
-    add(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { mViewer->goForward(); });
-    addSeparator();
-    add(tr("Next Changed File"), Qt::CTRL | Qt::Key_Down, [this]() { changeFile(1); });
-    add(tr("Previous Changed File"), Qt::CTRL | Qt::Key_Up, [this]() { changeFile(-1); });
-    add(tr("Changes or Whole File"), Qt::CTRL | Qt::Key_D, [this]() { mViewer->toggleWholeFile(); });
-    add(tr("Follow"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
-    addSeparator();
-    add(tr("Keep File Open"), Qt::CTRL | Qt::Key_K, [this]() { mViewer->open(mViewer->current(), Viewer::Keep); });
-    add(tr("Next File Tab"), Qt::CTRL | Qt::Key_Tab, [this]() { mViewer->changeTab(1); });
-    add(tr("Previous File Tab"), Qt::CTRL | Qt::SHIFT | Qt::Key_Tab, [this]() { mViewer->changeTab(-1); });
-    add(tr("Close File Tab"), Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
-    addSeparator();
-    add(tr("Comment on Selected Lines"), Qt::CTRL | Qt::Key_M, [this]() { mViewer->startComment(); });
-    add(tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
-    add(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { changePlace(1); });
-    add(tr("Previous Place"), Qt::ALT | Qt::Key_Up, [this]() { changePlace(-1); });
-    add(tr("Back to Where You Were"), Qt::ALT | Qt::Key_Home, [this]() { leavePlaces(); });
-    addSeparator();
-    add(tr("Save as Repository Set…"), QKeySequence(), [this]() { saveSet(); });
+    addMenuAction(tr("Search Everywhere…"), Qt::CTRL | Qt::Key_P, [this]() { search(); });
+    addMenuAction(tr("Find in Text"), QKeySequence::Find, [this]() { mViewer->startFind(); });
+    addMenuAction(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { mViewer->goBack(); });
+    addMenuAction(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { mViewer->goForward(); });
+    addMenuSeparator();
+    addMenuAction(tr("Next Changed File"), Qt::CTRL | Qt::Key_Down, [this]() { changeFile(1); });
+    addMenuAction(tr("Previous Changed File"), Qt::CTRL | Qt::Key_Up, [this]() { changeFile(-1); });
+    addMenuAction(tr("Changes or Whole File"), Qt::CTRL | Qt::Key_D, [this]() { mViewer->toggleWholeFile(); });
+    addMenuAction(tr("Follow"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
+    addMenuSeparator();
+    addMenuAction(tr("Keep File Open"), Qt::CTRL | Qt::Key_K, [this]() { mViewer->open(mViewer->current(), Viewer::Keep); });
+    addMenuAction(tr("Next File Tab"), Qt::CTRL | Qt::Key_Tab, [this]() { mViewer->changeTab(1); });
+    addMenuAction(tr("Previous File Tab"), Qt::CTRL | Qt::SHIFT | Qt::Key_Tab, [this]() { mViewer->changeTab(-1); });
+    addMenuAction(tr("Close File Tab"), Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
+    addMenuSeparator();
+    addMenuAction(tr("Comment on Selected Lines"), Qt::CTRL | Qt::Key_M, [this]() { mViewer->startComment(); });
+    addMenuAction(tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
+    addMenuAction(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { changePlace(1); });
+    addMenuAction(tr("Previous Place"), Qt::ALT | Qt::Key_Up, [this]() { changePlace(-1); });
+    addMenuAction(tr("Back to Where You Were"), Qt::ALT | Qt::Key_Home, [this]() { leavePlaces(); });
+    addMenuSeparator();
+    addMenuAction(tr("Save as Repository Set…"), QKeySequence(), [this]() { saveSet(); });
     if (mSettings.contains("set"_L1)) {
-        add(tr("Edit %1").arg(QFileInfo(mSettings.value("set"_L1).toString()).fileName()), QKeySequence(), [this]() {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(mSetFile));
+        addMenuAction(tr("Edit %1").arg(QFileInfo(mSettings.value("set"_L1).toString()).fileName()), QKeySequence(), [this]() {
+            emit pageWanted(mSetFile);
         });
     }
-    add(tr("Save a Copy of This Tab…"), QKeySequence(), [this]() { saveCopy(); });
+    addMenuAction(tr("Save a Copy of This Tab…"), QKeySequence(), [this]() { saveCopy(); });
     for (int i = 0; i < 9; i++) {
         auto *shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key(Qt::Key_1 + i)), this);
         connect(shortcut, &QShortcut::activated, this, [this, i]() {
@@ -704,7 +692,7 @@ void Workspace::saveAll()
 void Workspace::closeEvent(QCloseEvent *event)
 {
     saveAll();
-    QWidget::closeEvent(event);
+    Tab::closeEvent(event);
 }
 
 void Workspace::setPaused(bool paused)
@@ -736,7 +724,7 @@ QString Workspace::title() const
 
 QString Workspace::place() const
 {
-    return !mSetFile.isEmpty() ? mSetFile : mModel.repos().isEmpty() ? stateFile() : mModel.repos()[0]->path();
+    return !mSetFile.isEmpty() ? mSetFile : mModel.repos().isEmpty() ? file() : mModel.repos()[0]->path();
 }
 
 void Workspace::saveCopy()
@@ -1092,6 +1080,9 @@ void Workspace::showContextMenu(const QPoint &pos)
         const QString path = repo->path() + u'/' + file->path;
         const Location location{repo, file->path};
         menu->addAction(tr("Open in a New Tab"), this, [this, location]() { mViewer->open(location, Viewer::Keep); });
+        if (isMarkdown(path) && QFileInfo::exists(path)) {
+            menu->addAction(tr("Open as Page"), this, [this, path]() { emit pageWanted(path); });
+        }
         QAction *open = menu->addAction(tr("Open File"), this, [path]() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(path));
         });
@@ -1104,6 +1095,9 @@ void Workspace::showContextMenu(const QPoint &pos)
         QPointer<Repo> guarded(repo);
         menu->addAction(tr("Open Folder"), this, [path = repo->path()]() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        });
+        menu->addAction(tr("Copy Path"), this, [path = repo->path()]() {
+            QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path));
         });
         menu->addAction(tr("Add Other Worktrees…"), this, [this, path = repo->path()]() { addFolders({path}); });
         menu->addSeparator();

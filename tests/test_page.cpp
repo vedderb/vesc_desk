@@ -1,0 +1,409 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#include "../spelling/spellcheck.h"
+#include "config.h"
+#include "mainwindow.h"
+#include "markdownedit.h"
+#include "pagetab.h"
+#include "pageview.h"
+#include "placelabel.h"
+#include "temprepo.h"
+#include "theme.h"
+#include "workspace.h"
+#include <QDir>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QTest>
+#include <QTextBlock>
+#include <QTextTable>
+
+using namespace Qt::StringLiterals;
+
+class TestPage : public QObject
+{
+    Q_OBJECT
+
+    static void write(const QString &path, const QByteArray &data)
+    {
+        QDir().mkpath(QFileInfo(path).path());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(data);
+    }
+
+    static QByteArray read(const QString &path)
+    {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+
+    static QPushButton *button(const QWidget *parent, const QString &text)
+    {
+        const auto all = parent->findChildren<QPushButton *>();
+        for (QPushButton *one : all) {
+            if (one->text() == text && !one->isHidden()) {
+                return one;
+            }
+        }
+        return nullptr;
+    }
+
+    static void answer(QMessageBox::StandardButton button)
+    {
+        QTimer::singleShot(100, qApp, [button]() {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            box->button(button)->click();
+        });
+    }
+
+private slots:
+    void initTestCase() { applyTheme(false); }
+
+    void render()
+    {
+        MarkdownLook look;
+        look.colorCode = [](const QString &code, const QString &language) { return u"{%1|%2}"_s.arg(language, code.toHtmlEscaped()); };
+        const MarkdownPage page = renderMarkdown(
+            u"---\ntitle: Kettle\nkeywords: tea, heat\n---\n\n# Heat & time\n\nText with `a<b`, **bold** and [a link](other.md#x).\n\n"
+            "| A | B |\n|:-:|--:|\n| 1 | 2 |\n\n- [ ] Open\n- [x] Done\n\n```clj\n(print \"<1>\")\n```\n\n## Heat & time\n\n"
+            "> [!WARNING]\n> It is hot\n\n> Only said\n\n![Drawing](img/a.svg) ![Badge](https://example.com/b.svg)\n\n"
+            "<img src=./b.png width=40>\n\n<script>alert(1)</script>\n\n<table><tr><td>\n\n**In HTML**\n\n</td></tr></table>\n"_s, look);
+        QVERIFY(!page.html.contains("keywords"_L1));
+        QCOMPARE(page.headings.size(), 2);
+        QCOMPARE(page.headings[0].text, u"Heat & time"_s);
+        QCOMPARE(page.headings[0].anchor, u"heat--time"_s);
+        QCOMPARE(page.headings[0].line, 6);
+        QCOMPARE(page.headings[1].anchor, u"heat--time-1"_s);
+        QCOMPARE(page.headings[1].line, 21);
+        for (const QLatin1StringView html :
+             {"<code>a&lt;b</code>"_L1, "<b>bold</b>"_L1, "<a href=\"other.md#x\">a link</a>"_L1, "<th align=\"center\">"_L1,
+              "<td align=\"right\">"_L1, "<li class=\"unchecked\">"_L1, "<li class=\"checked\">"_L1, "{clj|(print &quot;&lt;1&gt;&quot;)}"_L1,
+              "<td class=\"quote warning\">"_L1, "<b class=\"warning\">Warning</b></p><p>It is hot"_L1, "<td class=\"quote\"><p>"_L1,
+              "<a href=\"https://example.com/b.svg\">Badge</a>"_L1, "In HTML</b>"_L1}) {
+            QVERIFY2(page.html.contains(html), html.data());
+        }
+        QVERIFY(!page.html.contains("alert"_L1));
+        QCOMPARE(page.pictures.size(), 2);
+        QCOMPARE(page.pictures[0].address, u"img/a.svg"_s);
+        QCOMPARE(page.pictures[1].address, u"./b.png"_s);
+        QCOMPARE(page.pictures[1].width, 40);
+        // What is not a title stays
+        QVERIFY(renderMarkdown(u"---\nIt is a line.\n---\n"_s, look).html.contains("It is a line."_L1));
+        renderMarkdown(QString(), look);
+    }
+
+    void view()
+    {
+        TempHome home;
+        const QTemporaryDir dir;
+        QImage image(3000, 1000, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(dir.path() + u"/red.png"_s));
+        QString text = u"# First\n\n![](red.png)\n\n"_s;
+        for (int i = 0; i < 60; i++) {
+            text += u"Paragraph %1.\n\n"_s.arg(i);
+        }
+        text += u"## Last\n\n```c\nint a;\nint b;\n```\n\n![Not there](none.png)\n"_s;
+        PageView view;
+        view.resize(500, 300);
+        view.show();
+        view.setPage(text, dir.path());
+        QVERIFY(view.toPlainText().contains("[Not there]"_L1));
+        QCOMPARE(view.horizontalScrollBar()->maximum(), 0);
+        for (const int line : {1, 40, 80}) {
+            view.showLine(line);
+            QVERIFY2(qAbs(view.topLine() - line) < 1.5, qPrintable(QString::number(view.topLine())));
+        }
+        QVERIFY(view.showAnchor(u"last"_s));
+        const double before = view.topLine();
+        view.resize(700, 300);
+        QVERIFY(qAbs(view.topLine() - before) < 2);
+        QCOMPARE(view.horizontalScrollBar()->maximum(), 0);
+        QVERIFY(!view.showAnchor(u"nowhere"_s));
+    }
+
+    void opens()
+    {
+        TempHome home;
+        const QTemporaryDir dir;
+        TempRepo repo;
+        const QString page = dir.path() + u"/doc/page.md"_s, set = dir.path() + u"/set.md"_s;
+        write(page, "# Page\n\n[Next](sub/next%20one.md#second) and [back up](#page) and [none](gone.md)\n");
+        write(dir.path() + u"/doc/sub/next one.md"_s, "# Next\n\ntext\n\n## Second\n\ntext\n");
+        write(set, "# Set\n\n- [one](" + repo.path.toUtf8() + "): It\n");
+        MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        window.open({page});
+        auto *tab = qobject_cast<PageTab *>(window.currentTab());
+        QVERIFY(tab);
+        QVERIFY(!window.current());
+        QCOMPARE(tab->title(), u"page.md"_s);
+        QCOMPARE(tab->mode(), PageTab::Read);
+        window.open({page});
+        QCOMPARE(window.currentTab(), tab);
+        const auto *place = tab->findChild<PlaceLabel *>();
+        QCOMPARE(place->place().path, page);
+        QCOMPARE(place->folderToOpen(), dir.path() + u"/doc"_s);
+
+        // Links stay in the tab, and there is a way back
+        emit tab->view()->linkClicked(QUrl(u"sub/next%20one.md#second"_s), false);
+        QCOMPARE(window.currentTab(), tab);
+        QCOMPARE(tab->title(), u"next one.md"_s);
+        QTest::keyClick(tab, Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(tab->title(), u"page.md"_s);
+        QTest::keyClick(tab, Qt::Key_Right, Qt::AltModifier);
+        QCOMPARE(tab->title(), u"next one.md"_s);
+        QTest::keyClick(tab, Qt::Key_Left, Qt::AltModifier);
+        emit tab->view()->linkClicked(QUrl(u"gone.md"_s), false);
+        QCOMPARE(tab->title(), u"page.md"_s);
+        emit tab->view()->linkClicked(QUrl(u"sub/next%20one.md"_s), true);
+        QVERIFY(window.currentTab() != tab);
+        QCOMPARE(window.currentTab()->title(), u"next one.md"_s);
+        // It is open already, so there is no second one
+        window.setCurrent(tab);
+        emit tab->view()->linkClicked(QUrl(u"sub/next%20one.md"_s), false);
+        QVERIFY(window.currentTab() != tab);
+        QCOMPARE(tab->title(), u"page.md"_s);
+
+        // A set is opened as repositories, and is also a page
+        window.open({set});
+        QVERIFY(window.current());
+        const PageTab *setPage = window.openPage(set);
+        QVERIFY(setPage);
+        QPushButton *repositories = button(setPage, u"Open Repositories"_s);
+        QVERIFY(repositories);
+        repositories->click();
+        QVERIFY(window.current());
+        QCOMPARE(window.workspaces().size(), 1);
+    }
+
+    void saves()
+    {
+        TempHome home;
+        const QTemporaryDir dir;
+        const QString path = dir.path() + u"/page.md"_s;
+        const QByteArray before = "\xef\xbb\xbf# Page\r\n\r\nA\xc2\xa0" "b \xc3\xa5\r\n";
+        write(path, before);
+        MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        PageTab *tab = window.openPage(path);
+        QCOMPARE(tab->edit()->text(), u"# Page\n\nA\u00a0b å\n"_s);
+        tab->setMode(PageTab::Both);
+        QVERIFY(!tab->isChanged());
+        QVERIFY(tab->save());
+        QCOMPARE(read(path), before);
+        tab->edit()->moveCursor(QTextCursor::End);
+        QTest::keyClicks(tab->edit(), u"More"_s);
+        QVERIFY(tab->isChanged());
+        QCOMPARE(tab->title(), u"page.md *"_s);
+        QCOMPARE(read(path), before);
+        QTRY_VERIFY(tab->view()->toPlainText().contains("More"_L1));
+        QTest::keyClick(tab->edit(), Qt::Key_S, Qt::ControlModifier);
+        QVERIFY(!tab->isChanged());
+        QCOMPARE(read(path), before + "More");
+        QTest::qWait(400);
+        QVERIFY(!button(tab, u"Keep Mine"_s));
+
+        // Closing asks when something would be lost
+        QTest::keyClicks(tab->edit(), u"!"_s);
+        answer(QMessageBox::Cancel);
+        window.closeTab(1);
+        QCOMPARE(window.currentTab(), tab);
+        answer(QMessageBox::Discard);
+        const QString state = tab->file();
+        window.closeTab(1);
+        QVERIFY(!window.currentTab());
+        QCOMPARE(read(path), before + "More");
+        QVERIFY(!QFile::exists(state));
+
+        // Nothing is changed in what it can not write as it was
+        for (const QByteArray &data : {QByteArray("caf\xe9\n"), QByteArray("a\r\nb\n"), QByteArray("a\nb\r\n"), QByteArray("a\rb\n")}) {
+            const QString other = dir.path() + u"/other.md"_s;
+            write(other, data);
+            PageTab *page = window.openPage(other);
+            page->setMode(PageTab::Edit);
+            QVERIFY(page->edit()->isReadOnly());
+            QVERIFY(page->save());
+            QCOMPARE(read(other), data);
+            window.closeTab(1);
+        }
+    }
+
+    void changedByOthers()
+    {
+        TempHome home;
+        const QTemporaryDir dir;
+        const QString path = dir.path() + u"/page.md"_s;
+        write(path, "One\n\nTwo\n");
+        MainWindow window;
+        window.show();
+        PageTab *tab = window.openPage(path);
+        write(path, "One\n\nTwo\n\nThree\n");
+        QTRY_VERIFY(tab->view()->toPlainText().contains("Three"_L1));
+        QVERIFY(!tab->isChanged());
+
+        // With changes on both sides the user chooses
+        tab->setMode(PageTab::Both);
+        QTest::keyClicks(tab->edit(), u"Mine "_s);
+        write(path, "Theirs\n");
+        QTRY_VERIFY(button(tab, u"Keep Mine"_s));
+        QVERIFY(!tab->save());
+        QCOMPARE(read(path), "Theirs\n");
+        button(tab, u"Keep Mine"_s)->click();
+        QVERIFY(tab->save());
+        QCOMPARE(read(path), "Mine One\n\nTwo\n\nThree\n");
+        QTest::keyClicks(tab->edit(), u"More "_s);
+        write(path, "Theirs\n");
+        QTRY_VERIFY(button(tab, u"Load the File"_s));
+        button(tab, u"Load the File"_s)->click();
+        QCOMPARE(tab->edit()->text(), u"Theirs\n"_s);
+        QVERIFY(!tab->isChanged());
+
+        QFile::remove(path);
+        QTRY_VERIFY(!tab->findChild<QWidget *>(u"asked"_s)->isHidden());
+        QVERIFY(tab->save());
+        QCOMPARE(read(path), "Theirs\n");
+    }
+
+    void remembers()
+    {
+        TempHome home;
+        const QTemporaryDir dir;
+        const QString path = dir.path() + u"/page.md"_s;
+        write(path, "# One\n\nText\n");
+        {
+            MainWindow window;
+            window.show();
+            PageTab *tab = window.openPage(path);
+            tab->setMode(PageTab::Edit);
+            QTest::keyClicks(tab->edit(), u"New "_s);
+            window.close();
+        }
+        QCOMPARE(read(path), "# One\n\nText\n");
+        {
+            MainWindow window;
+            window.show();
+            auto *tab = qobject_cast<PageTab *>(window.currentTab());
+            QVERIFY(tab);
+            QCOMPARE(tab->mode(), PageTab::Edit);
+            QCOMPARE(tab->edit()->text(), u"New # One\n\nText\n"_s);
+            QVERIFY(tab->isChanged());
+            window.close();
+        }
+        // The file was changed while the window was closed
+        write(path, "# Other\n");
+        MainWindow window;
+        window.show();
+        auto *tab = qobject_cast<PageTab *>(window.currentTab());
+        QCOMPARE(tab->edit()->text(), u"New # One\n\nText\n"_s);
+        QVERIFY(button(tab, u"Keep Mine"_s));
+        QCOMPARE(read(path), "# Other\n");
+    }
+
+    void edits()
+    {
+        MarkdownEdit edit;
+        edit.show();
+        edit.start();
+        edit.setPlainText(u"1. One"_s);
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QTest::keyClicks(&edit, u"Two"_s);
+        QCOMPARE(edit.text(), u"1. One\n2. Two"_s);
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QCOMPARE(edit.text(), u"1. One\n2. Two\n"_s);
+        edit.setPlainText(u"- [x] Done"_s);
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QCOMPARE(edit.text(), u"- [x] Done\n- [ ] "_s);
+        QTest::keyClick(&edit, Qt::Key_Tab);
+        QCOMPARE(edit.text(), u"- [x] Done\n  - [ ] "_s);
+        QTest::keyClick(&edit, Qt::Key_Backtab);
+        QCOMPARE(edit.text(), u"- [x] Done\n- [ ] "_s);
+
+        edit.setPlainText(u"a word here"_s);
+        QTextCursor cursor = edit.textCursor();
+        cursor.setPosition(4);
+        edit.setTextCursor(cursor);
+        edit.mark(u"**"_s);
+        QCOMPARE(edit.text(), u"a **word** here"_s);
+        edit.mark(u"**"_s);
+        QCOMPARE(edit.text(), u"a word here"_s);
+        edit.makeLink();
+        QCOMPARE(edit.text(), u"a [word]() here"_s);
+
+        // Only what is different is changed
+        edit.setPlainText(u"one\ntwo\nthree"_s);
+        cursor.setPosition(9);
+        edit.setTextCursor(cursor);
+        edit.changeText(u"one\n2\nthree"_s);
+        QCOMPARE(edit.text(), u"one\n2\nthree"_s);
+        QCOMPARE(edit.textCursor().position(), 7);
+        edit.undo();
+        QCOMPARE(edit.text(), u"one\ntwo\nthree"_s);
+
+        // LispBM code has its colors
+        edit.setPlainText(u"text define\n```clj\n(define a 1)\n```\ndefine"_s);
+        auto isColored = [&](int line, const QString &word) {
+            const QTextBlock block = edit.document()->findBlockByNumber(line);
+            const auto formats = block.layout()->formats();
+            return std::any_of(formats.cbegin(), formats.cend(), [&](const QTextLayout::FormatRange &range) {
+                return block.text().mid(range.start, range.length) == word;
+            });
+        };
+        QTRY_VERIFY(isColored(2, u"define"_s));
+        QVERIFY(!isColored(0, u"define"_s));
+        QVERIFY(!isColored(4, u"define"_s));
+    }
+
+    void spelling()
+    {
+        TempHome home; // The words that are added are the user's
+        MarkdownEdit edit;
+        edit.show();
+        edit.setPlainText(u"The batery is conected here.\n\n    vesion\n\nThe `vesion` and the vesion of it are here."_s);
+        edit.start();
+        edit.spelling()->startSilent();
+        QCOMPARE(edit.spelling()->markers().size(), 2);
+        QCOMPARE(edit.extraSelections().size(), 2);
+        QCOMPARE(edit.extraSelections()[0].cursor.selectedText(), u"batery"_s);
+        QMenu menu;
+        edit.spelling()->addToMenu(&menu, edit.cursorRect(edit.extraSelections()[0].cursor).center() - QPoint(8, 0));
+        const auto actions = menu.actions();
+        const auto action = [&](const QString &text) {
+            const auto found = std::find_if(actions.cbegin(), actions.cend(), [&](const QAction *one) { return one->text() == text; });
+            return found == actions.cend() ? nullptr : *found;
+        };
+        QVERIFY(action(u"Add \"batery\" to the Dictionary"_s));
+        QVERIFY(action(u"Replace with \"battery\""_s));
+        action(u"Replace with \"battery\""_s)->trigger();
+        QVERIFY(edit.text().startsWith("The battery is"_L1));
+        QCOMPARE(edit.spelling()->markers().size(), 1);
+    }
+};
+
+QTEST_MAIN(TestPage)
+#include "test_page.moc"

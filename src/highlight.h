@@ -37,10 +37,12 @@ struct StyledPart {
     Style style;
 };
 
-Language languageOf(const QString &path);
+Language languageOf(const QString &path); // Or of a name such as cpp
 
 // Returns the state for the next line. The first line has state 0.
 quint8 highlightLine(Language language, QStringView line, quint8 state, QList<StyledPart> *parts = nullptr);
+
+QString coloredHtml(const QString &code, Language language);
 
 // The state of the first line of some lines from the middle of a file, as far as that can be seen from them
 quint8 guessState(Language language, const QList<QStringView> &lines);
