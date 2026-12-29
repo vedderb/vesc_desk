@@ -119,6 +119,7 @@ CommentPanel::CommentPanel(QWidget *parent) : QWidget(parent)
     mTitle->setObjectName(u"commentsTitle"_s);
     mList = new QListWidget;
     mList->setObjectName(u"comments"_s);
+    mList->setIconSize(QSize(10, 10));
     mList->setWordWrap(true);
     mList->setToolTip(tr("Click to go there, double-click to edit, right-click to remove"));
     mList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

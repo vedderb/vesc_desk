@@ -45,6 +45,7 @@ AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &plac
     mWish->setPlaceholderText(tr("What do you want?"));
     mWish->setTabChangesFocus(true);
     mList = new QListWidget;
+    mList->setIconSize(QSize(10, 10));
     mTo = new QComboBox;
     mTo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     mSend = new QPushButton(tr("Send"));

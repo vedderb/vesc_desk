@@ -158,7 +158,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     auto *leftBar = new QHBoxLayout;
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(0);
-    leftBar->setContentsMargins(3, 2, 4, 2);
+    leftBar->setContentsMargins(4, 2, 4, 2);
     leftBar->setSpacing(4);
     leftBar->addWidget(add);
     leftBar->addStretch();
@@ -354,6 +354,7 @@ QWidget *Workspace::makePlacesPanel()
     mPlacesTitle->setObjectName(u"placesTitle"_s);
     mPlacesList = new QListWidget;
     mPlacesList->setObjectName(u"places"_s);
+    mPlacesList->setIconSize(QSize(10, 10));
     mPlacesList->setFrameShape(QFrame::NoFrame);
     mPlacesList->setWordWrap(true);
     mPlacesList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

@@ -21,6 +21,7 @@
 #include "actionlog.h"
 #include "agentclient.h"
 #include "repomodel.h"
+#include "theme.h"
 #include <QCheckBox>
 #include <QDir>
 #include <QFileDialog>
@@ -29,13 +30,63 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
+#include <QPainter>
 #include <QPushButton>
+#include <QStyledItemDelegate>
 #include <QStyle>
 
 using namespace Qt::StringLiterals;
 
 namespace {
 constexpr int maxWidth = 760;
+
+// One line as in the other lists: what it is, where, and at the right how many repositories and when it changed
+class SetDelegate : public QStyledItemDelegate
+{
+public:
+    explicit SetDelegate(const QList<RepoSetFile> *sets, QObject *parent) : QStyledItemDelegate(parent), mSets(sets) {}
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
+    {
+        return {200, option.fontMetrics.height() + 11};
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        if (index.row() >= mSets->size()) {
+            return;
+        }
+        const RepoSetFile &set = (*mSets)[index.row()];
+        const Colors &c = colors();
+        const bool hovered = option.state & QStyle::State_MouseOver;
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(hovered ? c.accentDim : c.card);
+        painter->drawRoundedRect(option.rect.adjusted(0, 0, 0, -3), 6, 6);
+
+        QRect rect = option.rect.adjusted(10, 0, -10, -3);
+        const int space = 2 * option.fontMetrics.horizontalAdvance(u' ');
+        auto draw = [&](const QFont &font, const QColor &color, const QString &text, Qt::AlignmentFlag side) {
+            painter->setFont(font);
+            painter->setPen(color);
+            const QString shown = QFontMetrics(font).elidedText(text, Qt::ElideMiddle, rect.width());
+            painter->drawText(rect, side | Qt::AlignVCenter, shown);
+            const int width = QFontMetrics(font).horizontalAdvance(shown) + space;
+            side == Qt::AlignLeft ? rect.setLeft(rect.left() + width) : rect.setRight(rect.right() - width);
+        };
+        draw(option.font, c.muted, (set.repos == 1 ? QObject::tr("1 repository") : QObject::tr("%1 repositories").arg(set.repos))
+             + u"  "_s + ageText(set.changed), Qt::AlignRight);
+        QFont bold = option.font;
+        bold.setWeight(QFont::Medium);
+        draw(bold, c.title, set.title, Qt::AlignLeft);
+        draw(option.font, c.muted, QDir::toNativeSeparators(set.where), Qt::AlignLeft);
+        painter->restore();
+    }
+
+private:
+    const QList<RepoSetFile> *mSets;
+};
 }
 
 StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPath()), mCancel(std::make_shared<std::atomic_bool>(false))
@@ -78,23 +129,27 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     mText->setWordWrap(true);
     mList = new QListWidget;
     mList->setObjectName(u"sets"_s);
+    mList->setItemDelegate(new SetDelegate(&mSets, mList));
     mList->setMouseTracking(true);
     mList->setCursor(Qt::PointingHandCursor);
     mList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
     mLog = new QCheckBox(tr("Keep a log"));
     mLog->setChecked(ActionLog::isEnabled());
+    auto *logHint = new QLabel(tr("What you search for and open, to improve RepoWatch. It stays on this computer."));
+    logHint->setObjectName(u"hint"_s);
+    logHint->setWordWrap(true);
     mLogSize = new QLabel;
     mLogSize->setObjectName(u"hint"_s);
-    mLogSize->setWordWrap(true);
     mClearLogs = new QPushButton(tr("Clear Logs"));
     mClearLogs->setToolTip(tr("Delete all logs"));
     auto *logBar = new QHBoxLayout;
     logBar->setSpacing(10);
     logBar->addWidget(mLog);
-    logBar->addWidget(mLogSize, 1);
+    logBar->addWidget(logHint, 1);
+    logBar->addWidget(mLogSize);
     logBar->addWidget(mClearLogs);
-    for (QWidget *widget : {static_cast<QWidget *>(mLog), static_cast<QWidget *>(mLogSize)}) {
+    for (QWidget *widget : {static_cast<QWidget *>(mLog), static_cast<QWidget *>(logHint), static_cast<QWidget *>(mLogSize)}) {
         widget->setToolTip(tr("What you search for, open and use, with one file for each time that RepoWatch runs. An agent can read "
                               "them to improve the search. They are only in %1").arg(QDir::toNativeSeparators(ActionLog::folder())));
     }
@@ -157,8 +212,7 @@ void StartPage::setFolder(const QString &folder)
 void StartPage::showLogSize()
 {
     const ActionLog::Size size = ActionLog::size();
-    mLogSize->setText(tr("What you search for and open, to improve RepoWatch. It stays on this computer. ")
-                      + (size.count == 1 ? tr("1 log, %1") : tr("%1 logs, %2").arg(size.count)).arg(QLocale().formattedDataSize(size.bytes)));
+    mLogSize->setText((size.count == 1 ? tr("1 log, %1") : tr("%1 logs, %2").arg(size.count)).arg(QLocale().formattedDataSize(size.bytes)));
     mClearLogs->setEnabled(size.count > 0);
 }
 
@@ -177,10 +231,7 @@ void StartPage::show(const QList<RepoSetFile> &sets)
     mSets = sets;
     mList->clear();
     for (const RepoSetFile &set : sets) {
-        auto *item = new QListWidgetItem(set.title + u"  –  "_s
-                                         + (set.repos == 1 ? tr("1 repository") : tr("%1 repositories").arg(set.repos))
-                                         + tr(", changed %1").arg(ageText(set.changed)) + u'\n'
-                                         + QDir::toNativeSeparators(set.where), mList);
+        auto *item = new QListWidgetItem(set.title, mList);
         item->setToolTip(tr("Opens in its own tab, as it was the last time"));
     }
     const QString folder = QDir::toNativeSeparators(mFolder);

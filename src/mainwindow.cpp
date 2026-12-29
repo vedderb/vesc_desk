@@ -108,7 +108,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mProgramTime(QFil
     auto *central = new QWidget;
     auto *layout = new QVBoxLayout(central);
     auto *bar = new QHBoxLayout;
-    bar->setContentsMargins(3, 0, 0, 0);
+    bar->setContentsMargins(4, 0, 0, 0);
     bar->setSpacing(4);
     bar->addWidget(menu);
     bar->addWidget(mTabs, 1);
