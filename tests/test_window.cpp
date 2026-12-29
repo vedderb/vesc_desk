@@ -1,3 +1,22 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #include "diffview.h"
 #include "mainwindow.h"
 #include "temprepo.h"
@@ -364,6 +383,55 @@ private slots:
         QCOMPARE(window.model()->repos()[0]->wholeBranch(), false);
         QCOMPARE(window.model()->repos()[1]->wantedBase(), u"some/branch"_s);
         QVERIFY(!window.follow());
+    }
+
+    // Also without closing it, as the program can end in other ways
+    void goesOn()
+    {
+        TempRepo a(u"first"_s);
+        a.write(u"long.txt"_s, numbered(1, 400));
+        a.commit("Long");
+        a.write(u"long.txt"_s, numbered(1, 400) + "new\n");
+        a.write(u"b.txt"_s, "b\n");
+        QTemporaryDir dir;
+        const QString settings = dir.filePath(u"settings.ini"_s);
+        const QString copy = dir.filePath(u"copy.ini"_s);
+        int top = 0;
+        {
+            MainWindow window(settings);
+            window.show();
+            Repo *repo = window.addRepo(a.path);
+            QTRY_VERIFY(repo->hasState());
+            window.setFollow(false);
+            Viewer *viewer = window.viewer();
+            viewer->open({repo}, Viewer::Keep);
+            viewer->open({repo, u"b.txt"_s});
+            Location place{repo, u"long.txt"_s, true};
+            place.firstLine = place.lastLine = 200;
+            place.note = u"Here; it, \"is\""_s;
+            window.showPlaces(u"Claude"_s, {place, {repo, u"b.txt"_s}});
+            QTRY_VERIFY(viewer->view()->toPlainText().contains(u"line 300"_s));
+            viewer->view()->verticalScrollBar()->setValue(150);
+            top = viewer->view()->verticalScrollBar()->value();
+            QVERIFY(top > 0);
+            QTest::qWait(1300);
+            QVERIFY(QFile::copy(settings, copy));
+        }
+        MainWindow window(copy);
+        window.show();
+        Viewer *viewer = window.viewer();
+        QCOMPARE(viewer->openTabs().size(), 2);
+        QCOMPARE(viewer->keptTabs().size(), 1);
+        QCOMPARE(viewer->current().path, u"long.txt"_s);
+        QCOMPARE(viewer->current().note, u"Here; it, \"is\""_s);
+        QTRY_VERIFY(viewer->view()->toPlainText().contains(u"line 300"_s));
+        QCOMPARE(viewer->view()->verticalScrollBar()->value(), top);
+        QVERIFY(viewer->canGoBack());
+        viewer->goBack();
+        QCOMPARE(viewer->current().path, u"b.txt"_s);
+        viewer->goBack();
+        QCOMPARE(viewer->current().path, QString());
+        QCOMPARE(window.findChildren<QListWidget *>().first()->count(), 2);
     }
 };
 

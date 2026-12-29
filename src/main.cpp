@@ -1,47 +1,71 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #include "agentclient.h"
 #include "mainwindow.h"
+#include "version.h"
 #include <QApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QIcon>
-#include <QPainter>
+#include <QProcess>
+#include <QSettings>
 #include <cstdio>
+#include <memory>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 using namespace Qt::StringLiterals;
 
-static QIcon makeIcon()
+#ifdef Q_OS_WIN
+// A program with a window has no output on Windows. Take the one of the console that it was started from, unless the
+// output goes to a file or another program.
+static void useConsole()
 {
-    QPixmap pixmap(128, 128);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0x2b, 0x35, 0x42));
-    painter.drawRoundedRect(4, 4, 120, 120, 22, 22);
-    const QColor green(0x5f, 0xc9, 0x78), red(0xf0, 0x75, 0x6e), gray(0x8a, 0x97, 0xa6);
-    const struct { int width; QColor color; } rows[] = {{60, gray}, {84, red}, {74, green}, {88, green}, {48, gray}};
-    for (int i = 0; i < 5; i++) {
-        painter.setBrush(rows[i].color);
-        painter.drawRoundedRect(20, 22 + 18 * i, rows[i].width, 11, 4, 4);
+    if (!GetStdHandle(STD_OUTPUT_HANDLE) && AttachConsole(ATTACH_PARENT_PROCESS)) {
+        FILE *file;
+        freopen_s(&file, "CONOUT$", "w", stdout);
+        freopen_s(&file, "CONOUT$", "w", stderr);
     }
-    return pixmap;
 }
+#endif
 
 int main(int argc, char *argv[])
 {
     QCoreApplication::setApplicationName(QStringLiteral(APP_NAME));
-    QCoreApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
 
     // The commands do not need a display
     if (argc > 1) {
         const QString first = QString::fromLocal8Bit(argv[1]);
         const bool help = first == "help"_L1 || first == "--help"_L1 || first == "-h"_L1;
+#ifdef Q_OS_WIN
+        useConsole();
+#endif
         if (help || first == "--version"_L1 || isAgentCommand(first)) {
             QCoreApplication app(argc, argv);
             if (help) {
                 fputs(helpText(u"repowatch"_s).toUtf8().constData(), stdout);
                 return 0;
             } else if (first == "--version"_L1) {
-                printf(APP_NAME " " APP_VERSION "\n");
+                printf("%s %s\n", APP_NAME, buildVersion());
                 return 0;
             }
             return runAgentCommand(QCoreApplication::arguments().mid(1));
@@ -49,8 +73,10 @@ int main(int argc, char *argv[])
     }
 
     QApplication app(argc, argv);
-    QApplication::setWindowIcon(makeIcon());
+    QApplication::setWindowIcon(QIcon(u":/repowatch.png"_s));
+    QApplication::setDesktopFileName(u"repowatch"_s);
     QString settings;
+    QString set;
     QStringList folders;
     const QStringList arguments = QApplication::arguments();
     for (qsizetype i = 1; i < arguments.size(); i++) {
@@ -59,18 +85,39 @@ int main(int argc, char *argv[])
         } else if (arguments[i].startsWith(u'-')) {
             fprintf(stderr, "%s is not known. See --help.\n", qPrintable(arguments[i]));
             return 1;
+        } else if (arguments[i].endsWith(".repowatch"_L1) && QFileInfo(arguments[i]).isFile()) {
+            settings = QFileInfo(arguments[i]).absoluteFilePath();
+        } else if (arguments[i].endsWith(".md"_L1, Qt::CaseInsensitive) && QFileInfo(arguments[i]).isFile()) {
+            set = QFileInfo(arguments[i]).absoluteFilePath();
+            settings = MainWindow::settingsForSet(set);
+        } else if (!QFileInfo(arguments[i]).isDir()) {
+            fprintf(stderr, "%s is not a folder, a .md file or a .repowatch file. See --help.\n", qPrintable(arguments[i]));
+            return 1;
         } else {
             folders.append(QDir::current().absoluteFilePath(arguments[i]));
         }
     }
-    if (activateOther(windowIdFor(settings), folders)) {
+    if (activateOther(windowIdFor(settings), folders, !set.isEmpty())) {
         return 0;
     }
-
-    MainWindow window(settings);
-    window.show();
-    if (!folders.isEmpty()) {
-        window.addFolders(folders, false);
+    if (!set.isEmpty()) {
+        QSettings file(settings, QSettings::IniFormat);
+        file.setValue("set"_L1, set);
+        file.setValue("openAll"_L1, true);
     }
-    return QApplication::exec();
+
+    auto window = std::make_unique<MainWindow>(settings);
+    window->show();
+    if (!folders.isEmpty()) {
+        window->addFolders(folders, false);
+    }
+    const int code = QApplication::exec();
+    const bool restart = window->wantsRestart();
+    const QStringList restartArguments = window->restartArguments();
+    window.reset(); // Everything is saved and the new one can have the socket
+    if (restart && !QProcess::startDetached(programPath(), restartArguments)) {
+        fprintf(stderr, "%s could not be started\n", qPrintable(programPath()));
+        return 1;
+    }
+    return code;
 }

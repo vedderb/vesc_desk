@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RepoWatch
+Comment=Shows the changes in git repositories while they are made
+Exec=repowatch %F
+Icon=repowatch
+Terminal=false
+Categories=Development;RevisionControl;
+StartupWMClass=repowatch

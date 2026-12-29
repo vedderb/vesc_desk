@@ -1,3 +1,22 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #ifndef DIFF_H
 #define DIFF_H
 
@@ -30,13 +49,13 @@ struct DiffRequest {
     QList<FileChange> files;
     bool withHeaders = false; // A line with the name before each file. The files are then in the order of their names.
 
-    QString file; // Only this one, needed for the next two
+    QString file = {}; // Only this one, needed for the next two
     bool wholeFile = false; // The file as it is and not its changes
-    QString commit; // The changes or the file in this commit, and not those that are there now
+    QString commit = {}; // The changes or the file in this commit, and not those that are there now
 
     int firstLine = 0; // The range to point out, with the numbers of the new file
     int lastLine = 0;
-    QString note; // Shown above the range
+    QString note = {}; // Shown above the range
 };
 
 // Reads what is asked for. Waits for git.

@@ -1,7 +1,28 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #include "mainwindow.h"
 #include "agentclient.h"
 #include "askdialog.h"
 #include "filesearch.h"
+#include "reposet.h"
+#include "version.h"
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -22,10 +43,12 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPointer>
+#include <QProcess>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
@@ -36,13 +59,48 @@ using namespace Qt::StringLiterals;
 namespace {
 constexpr int followMs = 1500;
 constexpr int refreshWhenActiveMs = 10000;
+constexpr int saveMs = 1000;
+constexpr int maxSavedHistory = 50;
+
+void writeLocation(QSettings &settings, const Location &location)
+{
+    settings.setValue("repository"_L1, location.repo ? location.repo->path() : QString());
+    settings.setValue("file"_L1, location.path);
+    settings.setValue("wholeFile"_L1, location.wholeFile);
+    settings.setValue("commit"_L1, location.commit);
+    settings.setValue("firstLine"_L1, location.firstLine);
+    settings.setValue("lastLine"_L1, location.lastLine);
+    settings.setValue("note"_L1, location.note);
+    settings.setValue("top"_L1, location.top);
+}
+
+// Without a repository when it is not in the list any more
+Location readLocation(const QSettings &settings, const QList<Repo *> &repos)
+{
+    Location location;
+    const QString path = settings.value("repository"_L1).toString();
+    for (Repo *repo : repos) {
+        if (repo->path() == path) {
+            location.repo = repo;
+        }
+    }
+    location.path = settings.value("file"_L1).toString();
+    location.wholeFile = settings.value("wholeFile"_L1).toBool();
+    location.commit = settings.value("commit"_L1).toString();
+    location.firstLine = settings.value("firstLine"_L1).toInt();
+    location.lastLine = settings.value("lastLine"_L1).toInt();
+    location.note = settings.value("note"_L1).toString();
+    location.top = settings.value("top"_L1, -1).toInt();
+    return location;
+}
 }
 
 MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     : QMainWindow(parent),
       mSettings(settingsFile.isEmpty() ? QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral(APP_NAME),
                                                    QStringLiteral(APP_NAME)).fileName() : settingsFile,
-                QSettings::IniFormat)
+                QSettings::IniFormat),
+      mSettingsFile(settingsFile), mProgramTime(QFileInfo(programPath()).lastModified())
 {
     mStatePool.setMaxThreadCount(2);
     mStatePool.setExpiryTimeout(5000);
@@ -98,6 +156,18 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     askedLayout->addWidget(refuse);
     mAskedBar->hide();
 
+    mRestartBar = new QWidget;
+    auto *restartLayout = new QHBoxLayout(mRestartBar);
+    restartLayout->setContentsMargins(8, 4, 8, 4);
+    auto *newer = new QLabel(tr("There is a newer %1").arg(QStringLiteral(APP_NAME)));
+    newer->setToolTip(tr("The program was built or downloaded again since this window was opened"));
+    auto *restartButton = new QPushButton(tr("Restart"));
+    restartButton->setToolTip(tr("Everything that is open is there again after it"));
+    restartLayout->addWidget(newer, 1);
+    restartLayout->addWidget(restartButton);
+    mRestartBar->hide();
+    connect(restartButton, &QPushButton::clicked, this, &MainWindow::restart);
+
     auto *left = new QWidget;
     auto *leftLayout = new QVBoxLayout(left);
     auto *leftBar = new QHBoxLayout;
@@ -112,6 +182,7 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     leftBar->addWidget(mFollow);
     leftLayout->addLayout(leftBar);
     leftLayout->addWidget(mAskedBar);
+    leftLayout->addWidget(mRestartBar);
     leftLayout->addWidget(mTree, 3);
     leftLayout->addWidget(makePlacesPanel(), 1);
     leftLayout->addWidget(mAgentStatus);
@@ -143,6 +214,9 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     });
     connect(mViewer, &Viewer::userMoved, this, &MainWindow::userMoved);
     connect(mViewer, &Viewer::currentChanged, this, &MainWindow::selectCurrent);
+    connect(mViewer, &Viewer::currentChanged, this, &MainWindow::saveSoon);
+    connect(mViewer, &Viewer::sessionChanged, this, &MainWindow::saveSoon);
+    connect(mSplitter, &QSplitter::splitterMoved, this, &MainWindow::saveSoon);
     connect(mViewer, &Viewer::compareChanged, this, &MainWindow::save);
     connect(mTree, &QTreeView::pressed, this, &MainWindow::userMoved);
     connect(mTree->verticalScrollBar(), &QScrollBar::actionTriggered, this, &MainWindow::userMoved);
@@ -167,7 +241,12 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     mAgeTimer.setInterval(20000);
     mAgeTimer.setTimerType(Qt::VeryCoarseTimer);
     connect(&mAgeTimer, &QTimer::timeout, mTree->viewport(), qOverload<>(&QWidget::update));
+    connect(&mAgeTimer, &QTimer::timeout, this, &MainWindow::checkProgram);
     mAgeTimer.start();
+
+    mSaveTimer.setSingleShot(true);
+    mSaveTimer.setInterval(saveMs);
+    connect(&mSaveTimer, &QTimer::timeout, this, &MainWindow::saveSession);
 
     mFollowTimer.setSingleShot(true);
     mFollowTimer.setInterval(followMs);
@@ -195,6 +274,8 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
 
     load();
     mLoading = false;
+    readSet(mSettings.value("openAll"_L1).toBool());
+    loadSession();
     updateAgents();
     mSinceRefresh.start();
 }
@@ -215,6 +296,11 @@ void MainWindow::makeMenu()
         addAction(action); // The shortcut also works when the menu is closed
         return action;
     };
+    mMenu->addAction(tr("Open…"), this, &MainWindow::chooseFile)
+        ->setToolTip(tr("A Markdown file with a set of repositories, or a window that was saved"));
+    mMenu->addAction(tr("Save the List as Markdown…"), this, &MainWindow::saveSet);
+    mMenu->addAction(tr("Save a Copy of This Window…"), this, &MainWindow::saveCopy);
+    mMenu->addSeparator();
     add(tr("Go to File or Repository…"), Qt::CTRL | Qt::Key_P, [this]() { searchFile(); });
     add(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { mViewer->goBack(); });
     add(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { mViewer->goForward(); });
@@ -237,6 +323,13 @@ void MainWindow::makeMenu()
     add(tr("Follow"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
     QAction *numbers = mMenu->addAction(tr("Repository 1 to 9 in the list\tCtrl+1 to 9"));
     numbers->setEnabled(false);
+    mMenu->addSeparator();
+#ifdef Q_OS_LINUX
+    mMenu->addAction(tr("Add to the Application Menu"), this, &MainWindow::addToMenu);
+#endif
+    mMenu->addAction(tr("Restart"), this, &MainWindow::restart);
+    QAction *version = mMenu->addAction(QStringLiteral(APP_NAME) + u' ' + QString::fromLatin1(buildVersion()));
+    version->setEnabled(false);
     for (int i = 0; i < 9; i++) {
         auto *shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key(Qt::Key_1 + i)), this);
         connect(shortcut, &QShortcut::activated, this, [this, i]() {
@@ -247,6 +340,32 @@ void MainWindow::makeMenu()
             }
         });
     }
+}
+
+// So that it can be started like other programs, also when it is an AppImage or was built here
+void MainWindow::addToMenu()
+{
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    const QString icon = data + u"/icons/hicolor/256x256/apps/repowatch.png"_s;
+    const QString path = data + u"/applications/repowatch.desktop"_s;
+    QDir().mkpath(QFileInfo(icon).path());
+    QDir().mkpath(QFileInfo(path).path());
+    QFile file(path);
+    bool ok = QGuiApplication::windowIcon().pixmap(256).save(icon) && file.open(QIODevice::WriteOnly);
+    if (ok) {
+        // The rules for quoting in these files
+        QString program = programPath();
+        for (const QChar c : u"\\\"`$"_s) {
+            program.replace(c, u"\\\\"_s + c);
+        }
+        program.replace(u'%', "%%"_L1);
+        file.write(u"[Desktop Entry]\nType=Application\nName=%1\nComment=Shows the changes in git repositories while they "
+                   "are made\nExec=\"%2\" %F\nIcon=%3\nTerminal=false\nCategories=Development;RevisionControl;\n"
+                   "StartupWMClass=repowatch\n"_s.arg(QStringLiteral(APP_NAME), program, icon).toUtf8());
+        ok = file.flush();
+    }
+    QMessageBox::information(this, tr("Application Menu"), ok ? tr("%1 is in the application menu now. Do this again if you "
+                             "move the program.").arg(QStringLiteral(APP_NAME)) : tr("%1 could not be written.").arg(path));
 }
 
 QWidget *MainWindow::makePlacesPanel()
@@ -302,6 +421,28 @@ QWidget *MainWindow::makePlacesPanel()
     return mPlacesPanel;
 }
 
+void MainWindow::fillPlaces(const QString &title, const QList<Location> &places)
+{
+    mPlaces.clear(); // Nothing is opened while the list changes
+    mPlacesList->clear();
+    for (const Location &place : places) {
+        QString text = u"%1. %2"_s.arg(mPlacesList->count() + 1)
+                       .arg(!place.path.isEmpty() ? place.path.section(u'/', -1)
+                            : place.commit.isEmpty() ? tr("All changes") : tr("Commit %1").arg(place.commit));
+        if (place.firstLine > 0) {
+            text += u":%1"_s.arg(place.firstLine);
+        }
+        text += u"  –  "_s + place.repo->name();
+        if (!place.note.isEmpty()) {
+            text += u'\n' + place.note;
+        }
+        mPlacesList->addItem(new QListWidgetItem(colorIcon(place.repo->color()), text));
+    }
+    mPlaces = places;
+    mPlacesTitle->setText(title);
+    mPlacesPanel->show();
+}
+
 void MainWindow::showPlaces(const QString &by, const QList<Location> &places)
 {
     // Remember where the user was, but not when that is a place from an agent too
@@ -314,24 +455,8 @@ void MainWindow::showPlaces(const QString &by, const QList<Location> &places)
         mFollowBefore = mFollow->isChecked();
     }
 
-    mPlaces.clear(); // Nothing is opened while the list changes
-    mPlacesList->clear();
-    for (const Location &place : places) {
-        QString text = u"%1. %2"_s.arg(mPlacesList->count() + 1)
-                       .arg(place.path.isEmpty() ? tr("All changes") : place.path.section(u'/', -1));
-        if (place.firstLine > 0) {
-            text += u":%1"_s.arg(place.firstLine);
-        }
-        text += u"  –  "_s + place.repo->name();
-        if (!place.note.isEmpty()) {
-            text += u'\n' + place.note;
-        }
-        mPlacesList->addItem(new QListWidgetItem(colorIcon(place.repo->color()), text));
-    }
-    mPlaces = places;
-    mPlacesTitle->setText(places.size() == 1 ? tr("%1 shows you a place").arg(by)
-                                             : tr("%1 shows you %2 places").arg(by).arg(places.size()));
-    mPlacesPanel->show();
+    fillPlaces(places.size() == 1 ? tr("%1 shows you a place").arg(by) : tr("%1 shows you %2 places").arg(by).arg(places.size()),
+               places);
     mPlacesList->setCurrentRow(0);
     // Tells that something happened without taking the focus from where the user is
     if (!isActiveWindow()) {
@@ -345,6 +470,7 @@ void MainWindow::clearPlaces()
     mPlacesList->clear();
     mPlacesPanel->hide();
     mBefore = Location();
+    saveSoon();
 }
 
 void MainWindow::changePlace(int step)
@@ -368,7 +494,11 @@ void MainWindow::leavePlaces()
 
 void MainWindow::ask()
 {
-    auto *dialog = new AskDialog(mAgents, mViewer, mPlaces, this);
+    auto *dialog = new AskDialog(mAgents, mViewer, mPlaces, mWish, this);
+    connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) {
+        mWish = wish;
+        saveSoon();
+    });
     dialog->show();
 }
 
@@ -446,18 +576,106 @@ void MainWindow::load()
             ->setColorIndex(mSettings.value("color"_L1, i).toInt());
     }
     mSettings.endArray();
-    const int tabs = mSettings.beginReadArray("tabs"_L1);
-    for (int i = 0; i < tabs; i++) {
-        mSettings.setArrayIndex(i);
-        const QString path = mSettings.value("repository"_L1).toString();
-        for (Repo *repo : mModel.repos()) {
-            if (repo->path() == path) {
-                mViewer->open({repo, mSettings.value("file"_L1).toString(), mSettings.value("wholeFile"_L1).toBool()},
-                              Viewer::Keep);
+}
+
+// What is open in the window. The repositories are in the list already.
+void MainWindow::loadSession()
+{
+    auto readList = [this](const QString &name, int &index, auto add) {
+        const int count = mSettings.beginReadArray(name);
+        const int wanted = index;
+        int used = 0;
+        for (int i = 0; i < count; i++) {
+            mSettings.setArrayIndex(i);
+            const Location location = readLocation(mSettings, mModel.repos());
+            if (location.repo) {
+                add(location);
+                used++;
+            }
+            if (i == wanted) {
+                index = used - 1;
             }
         }
+        mSettings.endArray();
+    };
+    Viewer::Session session;
+    session.current = mSettings.value("currentTab"_L1, 0).toInt();
+    readList(u"tabs"_s, session.current, [&](const Location &location) {
+        session.tabs.append({location, mSettings.value("kept"_L1, true).toBool()});
+    });
+    session.historyIndex = mSettings.value("historyIndex"_L1, -1).toInt();
+    readList(u"history"_s, session.historyIndex, [&](const Location &location) { session.history.append(location); });
+    session.findText = mSettings.value("find"_L1).toString();
+    session.findOpen = mSettings.value("findOpen"_L1).toBool();
+
+    QList<Location> places;
+    int row = mSettings.value("place"_L1, -1).toInt();
+    readList(u"places"_s, row, [&](const Location &location) { places.append(location); });
+    if (!places.isEmpty()) {
+        const QSignalBlocker blocker(mPlacesList); // The view is where the user was, which can be somewhere else
+        fillPlaces(mSettings.value("placesTitle"_L1).toString(), places);
+        mPlacesList->setCurrentRow(row);
+        mSettings.beginGroup("before"_L1);
+        mBefore = readLocation(mSettings, mModel.repos());
+        mSettings.endGroup();
+        mFollowBefore = mSettings.value("followBefore"_L1).toBool();
+    }
+    mWish = mSettings.value("wish"_L1).toString();
+    if (!session.tabs.isEmpty()) {
+        mViewer->restore(session);
+    }
+}
+
+// Now and then while something changes, and when the window is closed
+void MainWindow::saveSession()
+{
+    mSaveTimer.stop();
+    const Viewer::Session session = mViewer->session();
+    auto writeList = [this](const QString &name, const QList<Location> &list, qsizetype first = 0) {
+        mSettings.remove(name);
+        mSettings.beginWriteArray(name, int(list.size() - first));
+        for (qsizetype i = first; i < list.size(); i++) {
+            mSettings.setArrayIndex(int(i - first));
+            writeLocation(mSettings, list[i]);
+        }
+        mSettings.endArray();
+    };
+    mSettings.setValue("geometry"_L1, saveGeometry());
+    mSettings.setValue("splitter"_L1, mSplitter->saveState());
+
+    mSettings.remove("tabs"_L1);
+    mSettings.beginWriteArray("tabs"_L1, int(session.tabs.size()));
+    for (int i = 0; i < session.tabs.size(); i++) {
+        mSettings.setArrayIndex(i);
+        writeLocation(mSettings, session.tabs[i].location);
+        mSettings.setValue("kept"_L1, session.tabs[i].kept);
     }
     mSettings.endArray();
+    mSettings.setValue("currentTab"_L1, session.current);
+
+    const qsizetype first = std::clamp<qsizetype>(session.historyIndex - maxSavedHistory / 2, 0,
+                                                  std::max<qsizetype>(0, session.history.size() - maxSavedHistory));
+    writeList(u"history"_s, session.history, first);
+    mSettings.setValue("historyIndex"_L1, session.historyIndex - first);
+    mSettings.setValue("find"_L1, session.findText);
+    mSettings.setValue("findOpen"_L1, session.findOpen);
+
+    writeList(u"places"_s, mPlaces);
+    mSettings.setValue("place"_L1, mPlacesList->currentRow());
+    mSettings.setValue("placesTitle"_L1, mPlacesTitle->text());
+    mSettings.beginGroup("before"_L1);
+    writeLocation(mSettings, mBefore);
+    mSettings.endGroup();
+    mSettings.setValue("followBefore"_L1, mFollowBefore);
+    mSettings.setValue("wish"_L1, mWish);
+    mSettings.sync();
+}
+
+void MainWindow::saveSoon()
+{
+    if (!mLoading && !mSaveTimer.isActive()) {
+        mSaveTimer.start();
+    }
 }
 
 void MainWindow::save()
@@ -479,27 +697,166 @@ void MainWindow::save()
         mSettings.setValue("color"_L1, repo->colorIndex());
     }
     mSettings.endArray();
-    mSettings.remove("tabs"_L1);
-    mSettings.beginWriteArray("tabs"_L1);
-    int index = 0;
-    const QList<Location> tabs = mViewer->keptTabs();
-    for (const Location &location : tabs) {
-        if (location.commit.isEmpty()) {
-            mSettings.setArrayIndex(index++);
-            mSettings.setValue("repository"_L1, location.repo->path());
-            mSettings.setValue("file"_L1, location.path);
-            mSettings.setValue("wholeFile"_L1, location.wholeFile);
-        }
-    }
-    mSettings.endArray();
+    saveSoon();
+}
+
+void MainWindow::moveEvent(QMoveEvent *event)
+{
+    QMainWindow::moveEvent(event);
+    saveSoon();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    saveSoon();
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    mSettings.setValue("geometry"_L1, saveGeometry());
-    mSettings.setValue("splitter"_L1, mSplitter->saveState());
     save();
+    saveSession();
     QMainWindow::closeEvent(event);
+}
+
+void MainWindow::saveCopy()
+{
+    QString file = QFileDialog::getSaveFileName(this, tr("Save a Copy of This Window"), mSettings.value("lastFolder"_L1).toString(),
+                                                tr("%1 windows (*.repowatch)").arg(QStringLiteral(APP_NAME)));
+    if (file.isEmpty()) {
+        return;
+    }
+    file += file.endsWith(".repowatch"_L1) ? QString() : u".repowatch"_s;
+    save();
+    saveSession();
+    QFile::remove(file); // The dialog asked about it
+    QFile copy(mSettings.fileName());
+    if (!copy.copy(file)) {
+        QMessageBox::warning(this, tr("Save a Copy of This Window"), copy.errorString());
+    }
+}
+
+void MainWindow::saveSet()
+{
+    QString file = QFileDialog::getSaveFileName(this, tr("Save the List as Markdown"), !mSetFile.isEmpty() ? mSetFile
+                                                : mSettings.value("lastFolder"_L1).toString(), tr("Markdown (*.md)"), nullptr,
+                                                QFileDialog::DontConfirmOverwrite);
+    if (file.isEmpty()) {
+        return;
+    }
+    file += file.endsWith(".md"_L1, Qt::CaseInsensitive) ? QString() : u".md"_s;
+    if (QFileInfo::exists(file) && QMessageBox::question(this, tr("Save the List as Markdown"),
+            tr("%1 is there already. Add the repositories that are not in it? The rest of the file stays as it is.")
+            .arg(QFileInfo(file).fileName())) != QMessageBox::Yes) {
+        return;
+    }
+    QList<RepoSet::Entry> repos;
+    for (const Repo *repo : mModel.repos()) {
+        repos.append({repo->path(), repo->about()});
+    }
+    QString error;
+    if (!addToRepoSet(file, repos, &error)) {
+        QMessageBox::warning(this, tr("Save the List as Markdown"), error);
+    }
+}
+
+void MainWindow::chooseFile()
+{
+    const QString file = QFileDialog::getOpenFileName(this, tr("Open"), mSettings.value("lastFolder"_L1).toString(),
+                                                      tr("Sets of repositories and saved windows (*.md *.repowatch)"));
+    if (!file.isEmpty()) {
+        mSettings.setValue("lastFolder"_L1, QFileInfo(file).path());
+        openFile(file);
+    }
+}
+
+void MainWindow::openFile(const QString &file)
+{
+    if (file.endsWith(".md"_L1, Qt::CaseInsensitive) && readRepoSet(file).repos.isEmpty()) {
+        QMessageBox::information(this, tr("Open"), tr("There are no repositories in %1. Each one is a list item with a link to "
+                                 "its folder, such as\n\n- [firmware](../firmware): What it is").arg(QFileInfo(file).fileName()));
+        return;
+    }
+    // The other one brings its window forward when it is open already
+    if (!QProcess::startDetached(programPath(), {file})) {
+        QMessageBox::warning(this, tr("Open"), tr("%1 could not be started").arg(programPath()));
+    }
+}
+
+QString MainWindow::settingsForSet(const QString &file)
+{
+    const QString path = QFileInfo(file).absoluteFilePath();
+    const QString folder = QFileInfo(QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral(APP_NAME),
+                                               QStringLiteral(APP_NAME)).fileName()).path();
+    return u"%1/sets/%2-%3.repowatch"_s.arg(folder, QFileInfo(file).completeBaseName(), windowIdFor(path));
+}
+
+void MainWindow::readSet(bool all)
+{
+    mSetFile = mSettings.value("set"_L1).toString();
+    if (mSetFile.isEmpty()) {
+        return;
+    }
+    mSettings.remove("openAll"_L1);
+    if (!QFileInfo::exists(mSetFile)) {
+        setWindowTitle(QFileInfo(mSetFile).completeBaseName() + u" – "_s + QStringLiteral(APP_NAME));
+        return; // Go on with what was in it
+    }
+    const RepoSet set = readRepoSet(mSetFile);
+    setWindowTitle((set.title.isEmpty() ? QFileInfo(mSetFile).completeBaseName() : set.title) + u" – "_s + QStringLiteral(APP_NAME));
+
+    // What the user added to or removed from the list stays so. Only what is different in the file is done here.
+    const QStringList before = mSettings.value("setRepositories"_L1).toStringList();
+    QStringList now;
+    for (const RepoSet::Entry &entry : set.repos) {
+        const QString top = QFileInfo::exists(entry.path + "/.git"_L1) ? QFileInfo(entry.path).canonicalFilePath()
+                                                                       : findRepository(entry.path);
+        const QString path = top.isEmpty() ? entry.path : top; // The list then tells what is wrong with it
+        now.append(path);
+        auto is = [&](const Repo *repo) { return repo->path() == path; };
+        const auto &repos = mModel.repos();
+        const auto found = std::find_if(repos.cbegin(), repos.cend(), is);
+        if (found != repos.cend()) {
+            (*found)->setAbout(entry.about);
+        } else if (all || !before.contains(path)) {
+            addRepo(path)->setAbout(entry.about);
+        }
+    }
+    const QList<Repo *> repos = mModel.repos();
+    for (Repo *repo : repos) {
+        if (before.contains(repo->path()) && !now.contains(repo->path())) {
+            removeRepo(repo);
+        }
+    }
+    mSettings.setValue("setRepositories"_L1, now);
+}
+
+QStringList MainWindow::restartArguments() const
+{
+    return mSettingsFile.isEmpty() ? QStringList() : QStringList{u"--settings"_s, QFileInfo(mSettingsFile).absoluteFilePath()};
+}
+
+void MainWindow::checkProgram()
+{
+    // Not while it is still being written
+    const QDateTime time = QFileInfo(programPath()).lastModified();
+    if (time.isValid() && time != mProgramTime && time.secsTo(QDateTime::currentDateTime()) >= 2) {
+        mRestartBar->show();
+    }
+}
+
+void MainWindow::restart()
+{
+    // Do not close this one when the new one does not even start
+    QProcess test;
+    test.start(programPath(), {u"--version"_s});
+    if (!test.waitForFinished(5000) || test.exitStatus() != QProcess::NormalExit || test.exitCode() != 0) {
+        QMessageBox::warning(this, tr("Restart"), tr("%1 does not start now. Maybe it is still being built.").arg(programPath()));
+        return;
+    }
+    mWantsRestart = true;
+    mAgents->sayRestart();
+    close();
 }
 
 void MainWindow::changeEvent(QEvent *event)
@@ -512,6 +869,7 @@ void MainWindow::changeEvent(QEvent *event)
         isMinimized() ? mAgeTimer.stop() : mAgeTimer.start();
     } else if (event->type() == QEvent::ActivationChange && isActiveWindow() && !mLoading
                && mSinceRefresh.elapsed() > refreshWhenActiveMs) {
+        checkProgram();
         mSinceRefresh.start();
         for (Repo *repo : mModel.repos()) {
             repo->refresh();
@@ -532,13 +890,19 @@ void MainWindow::dropEvent(QDropEvent *event)
 {
     QStringList folders;
     const QList<QUrl> urls = event->mimeData()->urls();
-    for (const QUrl &url : urls) {
-        QFileInfo info(url.toLocalFile());
-        folders.append(info.isDir() ? info.filePath() : info.path());
-    }
     event->setDropAction(Qt::LinkAction);
     event->accept();
-    addFolders(folders);
+    for (const QUrl &url : urls) {
+        QFileInfo info(url.toLocalFile());
+        if (info.suffix() == "repowatch"_L1 || (info.suffix() == "md"_L1 && !readRepoSet(info.filePath()).repos.isEmpty())) {
+            openFile(info.filePath());
+        } else {
+            folders.append(info.isDir() ? info.filePath() : info.path());
+        }
+    }
+    if (!folders.isEmpty()) {
+        addFolders(folders);
+    }
 }
 
 Repo *MainWindow::addRepo(const QString &path, bool wholeBranch, const QString &base, bool expanded)

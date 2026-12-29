@@ -1,13 +1,34 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #include "agentclient.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QRegularExpression>
+#include <QThread>
 #include <cstdio>
 
 #ifdef Q_OS_UNIX
@@ -19,6 +40,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr int answerMs = 60000;
+constexpr int restartMs = 30000;
 
 void print(FILE *file, const QString &text)
 {
@@ -120,6 +142,9 @@ QString helpText(const QString &program)
 
   %1                    Open the window, or bring it forward when it is open
   %1 <folder>...        The same, and add the repositories to the list
+  %1 <file>.md          Open the set of repositories that a Markdown file describes, in a window of its own.
+                               Each one is a list item with a link to its folder: - [firmware](../firmware): What it is
+  %1 <file>.repowatch   Open a window that was saved
 
 Commands for agents. They change what the window shows, never a file or a repository. The user has to allow them with
 Agents in the window.
@@ -139,19 +164,19 @@ Agents in the window.
 
   --name <name>                Who you are, for the user to see, e.g. "Claude"
   --window <id>                Another window than the first one
-  --settings <file>            Open a window with its own settings
   --version
 )"_s.arg(program);
 }
 
-bool activateOther(const QString &window, const QStringList &folders)
+bool activateOther(const QString &window, const QStringList &folders, bool all)
 {
     QLocalSocket socket;
     socket.connectToServer(socketPath(window));
     if (!socket.waitForConnected(1000)) {
         return false;
     }
-    QJsonObject request{{u"command"_s, u"open"_s}, {u"folders"_s, QJsonArray::fromStringList(folders)}};
+    QJsonObject request{{u"command"_s, u"open"_s}, {u"folders"_s, QJsonArray::fromStringList(folders)},
+                        {u"all"_s, all}};
     // From the desktop that started this, so that the other one is allowed to take the focus
     for (const char *name : {"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"}) {
         request.insert(QString::fromLatin1(name), qEnvironmentVariable(name));
@@ -212,12 +237,24 @@ int runAgentCommand(const QStringList &arguments)
     }
 
     QLocalSocket socket;
-    socket.connectToServer(socketPath(window));
-    if (!socket.waitForConnected(3000)) {
-        return fail(connectError(socket.error(), window));
-    }
-    const QJsonObject answer = ask(socket, {{u"command"_s, command}, {u"name"_s, name}, {u"folder"_s, folder},
-                                            {u"places"_s, places}}, command == "wait"_L1 ? -1 : answerMs);
+    QJsonObject answer;
+    QElapsedTimer sinceRestart;
+    do {
+        socket.connectToServer(socketPath(window));
+        if (!socket.waitForConnected(3000)) {
+            if (sinceRestart.isValid() && sinceRestart.elapsed() < restartMs) {
+                QThread::msleep(200);
+                continue;
+            }
+            return fail(connectError(socket.error(), window));
+        }
+        answer = ask(socket, {{u"command"_s, command}, {u"name"_s, name}, {u"folder"_s, folder}, {u"places"_s, places}},
+                     command == "wait"_L1 ? -1 : answerMs);
+        if (answer.value("restart"_L1).toBool()) { // The window is there again in a moment
+            sinceRestart.start();
+            socket.abort();
+        }
+    } while (!answer.contains("ok"_L1) && sinceRestart.isValid() && sinceRestart.elapsed() < restartMs);
     if (answer.isEmpty()) {
         return fail(command == "wait"_L1 ? u"The window was closed"_s : u"The window does not answer"_s);
     }

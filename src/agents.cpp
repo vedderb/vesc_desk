@@ -1,3 +1,22 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #include "agents.h"
 #include "agentclient.h"
 #include "diffview.h"
@@ -161,6 +180,17 @@ void Agents::setAllowed(bool allowed)
     emit changed();
 }
 
+void Agents::sayRestart()
+{
+    const auto waiting = mWaiting;
+    mWaiting.clear();
+    for (const Waiting &one : waiting) {
+        one.socket->write("{\"restart\":true}\n");
+        one.socket->flush();
+        one.socket->disconnectFromServer();
+    }
+}
+
 bool Agents::send(const Waiting &to, const QString &text)
 {
     for (qsizetype i = 0; i < mWaiting.size(); i++) {
@@ -187,6 +217,9 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
         }
         mWindow->bringForward();
         const QStringList folders = request.value("folders"_L1).toVariant().toStringList();
+        if (request.value("all"_L1).toBool()) {
+            mWindow->readSet(true);
+        }
         if (!folders.isEmpty()) {
             mWindow->addFolders(folders, false);
         }
@@ -336,6 +369,7 @@ QString Agents::status() const
         const RepoState &state = repo->state();
         text += u"- %1, branch %2, %3 changed files%4\n"_s.arg(repo->path(), state.branch).arg(state.fileCount)
                 .arg(state.base.isEmpty() ? QString() : u" since "_s + state.base);
+        text += repo->about().isEmpty() ? QString() : u"  what it is: %1\n"_s.arg(repo->about());
     }
     return text;
 }

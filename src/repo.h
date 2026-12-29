@@ -1,3 +1,22 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #ifndef REPO_H
 #define REPO_H
 
@@ -25,6 +44,10 @@ public:
     bool hasState() const { return mHasState; }
     const FileChange *file(const QString &path) const;
     QString place() const; // Which repository, worktree and branch this is, in words
+
+    // What it is, from the file with the set of repositories
+    const QString &about() const { return mAbout; }
+    void setAbout(const QString &about) { mAbout = about; }
 
     // Each one has a color, so that files from different worktrees can be told apart everywhere
     int colorIndex() const { return mColorIndex; }
@@ -55,6 +78,7 @@ private:
     template <typename Work, typename Done> void runJob(Work work, Done done);
 
     QString mPath;
+    QString mAbout;
     bool mWholeBranch;
     QString mWantedBase;
     QThreadPool *mPool;

@@ -1,3 +1,22 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #ifndef VIEWER_H
 #define VIEWER_H
 
@@ -72,6 +91,22 @@ public:
     QList<Location> keptTabs() const;
     DiffView *view() const { return mView; }
 
+    struct Tab {
+        Location location;
+        bool kept = false;
+    };
+    // Everything that is open, to go on with it after a restart
+    struct Session {
+        QList<Tab> tabs;
+        int current = -1;
+        QList<Location> history;
+        int historyIndex = -1;
+        QString findText = {};
+        bool findOpen = false;
+    };
+    Session session() const;
+    void restore(const Session &session);
+
     void goBack();
     void goForward();
     bool canGoBack() const { return findHistory(-1) >= 0; }
@@ -91,13 +126,9 @@ signals:
     void userMoved();
     void askClicked();
     void compareChanged(); // Of the repository
+    void sessionChanged(); // Something in it that the others do not tell
 
 private:
-    struct Tab {
-        Location location;
-        bool kept = false;
-    };
-
     int findHistory(int step) const;
     void addToHistory(const Location &location, bool follow);
     void saveTop();

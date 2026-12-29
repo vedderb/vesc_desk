@@ -1,0 +1,116 @@
+# Builds and tests each push and pull request. A push to main that builds also replaces the packages of the release "latest".
+# The work is done by the scripts in scripts/, which can be run on any computer.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # So that a release is not left half done
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04 # The oldest system that the package runs on
+    timeout-minutes: 40
+    steps:
+      - name: Git, to get the commit and not only the files
+        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE" # It belongs to another user than in the container
+      - run: scripts/install_linux_tools.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /opt/Qt
+          key: qt-linux-${{ hashFiles('scripts/install_qt.sh') }}
+      - run: |
+          qt=$(scripts/install_qt.sh /opt/Qt)
+          echo "QT_DIR=$qt" >> "$GITHUB_ENV"
+      - run: scripts/build.sh --test
+      - run: scripts/package_linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: C:/Qt
+          key: qt-windows-${{ hashFiles('scripts/install_qt.sh') }}
+      - run: |
+          qt=$(scripts/install_qt.sh C:/Qt)
+          echo "QT_DIR=$qt" >> "$GITHUB_ENV"
+      - run: scripts/build.sh
+      - run: scripts/build.sh --test
+        continue-on-error: true # The tests were written on Linux
+      - run: scripts/package_windows.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CMAKE_OPTIONS: -DCMAKE_OSX_ARCHITECTURES=x86_64;arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Qt
+          key: qt-macos-${{ hashFiles('scripts/install_qt.sh') }}
+      - run: |
+          qt=$(scripts/install_qt.sh "$HOME/Qt")
+          echo "QT_DIR=$qt" >> "$GITHUB_ENV"
+      - run: scripts/build.sh
+      - run: scripts/build.sh --test
+        continue-on-error: true # The tests were written on Linux
+      - run: scripts/package_macos.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    # Linux has to work. The other two are left out of the release when they do not build.
+    if: ${{ !cancelled() && needs.linux.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - run: scripts/release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

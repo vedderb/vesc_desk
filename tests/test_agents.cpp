@@ -1,3 +1,22 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #include "agentclient.h"
 #include "askdialog.h"
 #include "diffview.h"
@@ -139,7 +158,7 @@ private slots:
         viewer->view()->setTextCursor(cursor);
 
         mWindow->agents()->setAllowed(false);
-        AskDialog copy(mWindow->agents(), viewer, {}, nullptr);
+        AskDialog copy(mWindow->agents(), viewer, {}, QString(), nullptr);
         copy.setAttribute(Qt::WA_DeleteOnClose, false);
         copy.findChild<QPlainTextEdit *>()->setPlainText(u"Make this faster"_s);
         copy.findChildren<QPushButton *>().last()->click();
@@ -167,7 +186,7 @@ private slots:
         waiting.start(u"sh"_s, {u"-c"_s, program(u"wait"_s)});
         QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
         QCOMPARE(mWindow->agents()->waiting()[0].name, u"Tester in tree"_s);
-        AskDialog ask(mWindow->agents(), viewer, {}, nullptr);
+        AskDialog ask(mWindow->agents(), viewer, {}, QString(), nullptr);
         ask.setAttribute(Qt::WA_DeleteOnClose, false);
         ask.findChild<QPlainTextEdit *>()->setPlainText(u"And å now?"_s);
         QCOMPARE(ask.findChild<QComboBox *>()->currentText(), u"Tester in tree"_s);
@@ -186,6 +205,17 @@ private slots:
         waiting.waitForFinished();
         waiting.start(QStringLiteral(PROGRAM), {u"wait"_s, u"--window"_s, windowIdFor(mSettings)});
         QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
+
+        // It comes back when the window was started again
+        mWindow->agents()->sayRestart();
+        mWindow->close();
+        mWindow.reset();
+        QTest::qWait(300);
+        mWindow = std::make_unique<MainWindow>(mSettings);
+        mWindow->show();
+        QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
+        QCOMPARE(waiting.state(), QProcess::Running);
+
         mWindow->agents()->setAllowed(false);
         QTRY_COMPARE(waiting.state(), QProcess::NotRunning);
         QCOMPARE(waiting.exitCode(), 1);
@@ -199,10 +229,12 @@ private slots:
         QVERIFY(output.err.contains(u"No RepoWatch window with the ID nothere is open"_s));
         QCOMPARE(QFile::permissions(socketPath(windowIdFor(mSettings))) & 0x0077, QFile::Permissions());
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        env.insert(u"XDG_RUNTIME_DIR"_s, u"/proc/1/fd"_s);
-        output = shell(program(u"status"_s), env);
-        QCOMPARE(output.code, 1);
-        QVERIFY2(output.err.contains(u"sandbox"_s), qPrintable(output.err));
+        if (!QFileInfo(u"/proc/1/fd"_s).isReadable()) { // Root can read everything
+            env.insert(u"XDG_RUNTIME_DIR"_s, u"/proc/1/fd"_s);
+            output = shell(program(u"status"_s), env);
+            QCOMPARE(output.code, 1);
+            QVERIFY2(output.err.contains(u"sandbox"_s), qPrintable(output.err));
+        }
 
         // Without a display too
         env = QProcessEnvironment::systemEnvironment();

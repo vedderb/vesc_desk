@@ -1,3 +1,22 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #include "askdialog.h"
 #include "diffview.h"
 #include <QClipboard>
@@ -14,7 +33,8 @@
 
 using namespace Qt::StringLiterals;
 
-AskDialog::AskDialog(Agents *agents, const Viewer *viewer, const QList<Location> &places, QWidget *parent)
+AskDialog::AskDialog(Agents *agents, const Viewer *viewer, const QList<Location> &places, const QString &wish,
+                     QWidget *parent)
     : QDialog(parent), mAgents(agents)
 {
     setAttribute(Qt::WA_DeleteOnClose);
@@ -83,6 +103,10 @@ AskDialog::AskDialog(Agents *agents, const Viewer *viewer, const QList<Location>
         }
     }
 
+    mWish->setPlainText(wish);
+    mWish->moveCursor(QTextCursor::End);
+    connect(mWish, &QPlainTextEdit::textChanged, this, [this]() { emit wishChanged(mWish->toPlainText()); });
+    connect(this, &QDialog::accepted, this, [this]() { emit wishChanged(QString()); });
     connect(mSend, &QPushButton::clicked, this, &AskDialog::send);
     connect(copy, &QPushButton::clicked, this, &AskDialog::copy);
     connect(agents, &Agents::changed, this, &AskDialog::updateWaiting);

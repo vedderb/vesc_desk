@@ -1,17 +1,23 @@
 cmake_minimum_required(VERSION 3.21)
 
-# The name of the program is only set here
-project(RepoWatch VERSION 0.1.0 LANGUAGES CXX)
+project(RepoWatch LANGUAGES CXX) # There are no version numbers, see cmake/buildversion.cmake
 string(TOLOWER ${PROJECT_NAME} PROGRAM)
 
-if(NOT CMAKE_BUILD_TYPE)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Network Widgets)
+
+# The commit and its date can change without a change of the files here, so they are looked up in each build
+add_custom_target(buildversion
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/version.cpp
+    COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR} -DOUTPUT=${CMAKE_BINARY_DIR}/version.cpp
+            -P ${CMAKE_SOURCE_DIR}/cmake/buildversion.cmake)
 
 add_library(core STATIC
     src/git.cpp src/git.h
@@ -19,6 +25,7 @@ add_library(core STATIC
     src/highlight.cpp src/highlight.h
     src/folderwatcher.cpp src/folderwatcher.h
     src/repo.cpp src/repo.h
+    src/reposet.cpp src/reposet.h
     src/repomodel.cpp src/repomodel.h
     src/diffview.cpp src/diffview.h
     src/viewer.cpp src/viewer.h
@@ -26,29 +33,49 @@ add_library(core STATIC
     src/agentclient.cpp src/agentclient.h
     src/agents.cpp src/agents.h
     src/askdialog.cpp src/askdialog.h
-    src/mainwindow.cpp src/mainwindow.h)
+    src/mainwindow.cpp src/mainwindow.h
+    src/version.h ${CMAKE_BINARY_DIR}/version.cpp)
+add_dependencies(core buildversion)
+set_source_files_properties(${CMAKE_BINARY_DIR}/version.cpp PROPERTIES SKIP_AUTOMOC ON)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Network Qt6::Widgets)
-target_compile_definitions(core PUBLIC APP_NAME="${PROJECT_NAME}" APP_VERSION="${PROJECT_VERSION}"
-    QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
-target_compile_options(core PUBLIC $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+target_compile_definitions(core PUBLIC APP_NAME="${PROJECT_NAME}" QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
+target_compile_options(core PUBLIC $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
-add_executable(${PROGRAM} WIN32 src/main.cpp)
+add_executable(${PROGRAM} WIN32 src/main.cpp res/repowatch.qrc)
+if(WIN32)
+    enable_language(RC)
+    target_sources(${PROGRAM} PRIVATE res/repowatch.rc)
+endif()
 target_link_libraries(${PROGRAM} PRIVATE core)
-install(TARGETS ${PROGRAM})
+if(APPLE)
+    target_sources(${PROGRAM} PRIVATE res/repowatch.icns)
+    set_source_files_properties(res/repowatch.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(${PROGRAM} PROPERTIES MACOSX_BUNDLE ON MACOSX_BUNDLE_BUNDLE_NAME ${PROJECT_NAME}
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.vesc-project.repowatch MACOSX_BUNDLE_ICON_FILE repowatch.icns)
+endif()
+install(TARGETS ${PROGRAM} BUNDLE DESTINATION . RUNTIME DESTINATION bin)
+if(UNIX AND NOT APPLE)
+    # The package has the libraries in lib. The older kind of path is also used for the libraries that those need.
+    set_target_properties(${PROGRAM} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+    target_link_options(${PROGRAM} PRIVATE -Wl,--disable-new-dtags)
+    install(FILES LICENSE DESTINATION share/doc/repowatch)
+    install(FILES res/repowatch.desktop DESTINATION share/applications)
+    install(FILES res/repowatch.png DESTINATION share/icons/hicolor/256x256/apps)
+endif()
 
 option(BUILD_TESTING "Build the tests" ON)
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    foreach(test git highlight live window agents)
+    foreach(test git highlight reposet live window agents)
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
         target_link_libraries(test_${test} PRIVATE core Qt6::Test)
         add_test(NAME ${test} COMMAND test_${test})
-        set_tests_properties(${test} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+        set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;LC_ALL=C.UTF-8" TIMEOUT 120)
     endforeach()
     target_compile_definitions(test_agents PRIVATE PROGRAM="$<TARGET_FILE:${PROGRAM}>")
     add_dependencies(test_agents ${PROGRAM})
-    add_executable(picture tests/picture.cpp tests/temprepo.h) # Makes doc/window.png
+    add_executable(picture tests/picture.cpp tests/temprepo.h) # Makes the pictures in doc
     target_link_libraries(picture PRIVATE core Qt6::Test)
 endif()

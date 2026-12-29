@@ -1,3 +1,22 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
 #include "viewer.h"
 #include "diffview.h"
 #include <QCheckBox>
@@ -145,6 +164,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
         if (!mUpdatingTabs) {
             mTabs.move(from, to);
             mCurrent = mTabBar->currentIndex();
+            emit sessionChanged();
         }
     });
     connect(mTabBar, &QTabBar::tabCloseRequested, this, &Viewer::closeTab);
@@ -173,6 +193,9 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
         });
         menu->popup(mTabBar->mapToGlobal(pos));
     });
+
+    connect(mView->verticalScrollBar(), &QScrollBar::valueChanged, this, &Viewer::sessionChanged);
+    connect(mFindText, &QLineEdit::textChanged, this, &Viewer::sessionChanged);
 
     connect(mBack, &QToolButton::clicked, this, &Viewer::goBack);
     connect(mForward, &QToolButton::clicked, this, &Viewer::goForward);
@@ -244,6 +267,32 @@ QList<Location> Viewer::keptTabs() const
         }
     }
     return list;
+}
+
+Viewer::Session Viewer::session() const
+{
+    Session session{mTabs, mCurrent, mHistory, mHistoryIndex, mFindText->text(), !mFindBar->isHidden()};
+    if (mCurrent >= 0) {
+        session.tabs[mCurrent].location = current();
+        if (mHistoryIndex >= 0 && mHistory[mHistoryIndex].isSamePlace(mTabs[mCurrent].location)) {
+            session.history[mHistoryIndex] = current();
+        }
+    }
+    return session;
+}
+
+void Viewer::restore(const Session &session)
+{
+    mTabs = session.tabs;
+    mCurrent = mTabs.isEmpty() ? -1 : std::clamp(session.current, 0, int(mTabs.size()) - 1);
+    mHistory = session.history;
+    mHistoryIndex = std::clamp(session.historyIndex, -1, int(mHistory.size()) - 1);
+    mLastWasFollow = false;
+    mFindText->setText(session.findText);
+    mFindBar->setVisible(session.findOpen);
+    updateTabs();
+    load();
+    emit historyChanged();
 }
 
 void Viewer::saveTop()
@@ -435,6 +484,7 @@ void Viewer::updateTabs()
     mTabBar->setCurrentIndex(mCurrent);
     mTabBar->setVisible(!mTabs.isEmpty());
     mUpdatingTabs = false;
+    emit sessionChanged();
 }
 
 void Viewer::updateHeader()
