@@ -18,6 +18,7 @@
     */
 
 #include "repomodel.h"
+#include "theme.h"
 #include <QApplication>
 #include <QDateTime>
 #include <QDir>
@@ -29,11 +30,6 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr qint64 recentMs = 60000; // Files that changed less than this ago are marked
-
-bool isDark(const QPalette &palette)
-{
-    return palette.color(QPalette::Base).lightness() < 128;
-}
 
 QString statusText(const FileChange &file)
 {
@@ -50,16 +46,6 @@ QString statusText(const FileChange &file)
 }
 
 } // namespace
-
-QColor addedColor(const QPalette &palette)
-{
-    return isDark(palette) ? QColor(0x6c, 0xc6, 0x7c) : QColor(0x1a, 0x7f, 0x37);
-}
-
-QColor removedColor(const QPalette &palette)
-{
-    return isDark(palette) ? QColor(0xf0, 0x80, 0x78) : QColor(0xc6, 0x28, 0x28);
-}
 
 QString ageText(qint64 changed)
 {
@@ -257,7 +243,8 @@ QVariant RepoModel::data(const QModelIndex &index, int role) const
             }
             return text;
         }
-        QString text = QDir::toNativeSeparators(repo->path());
+        QString text = QDir::toNativeSeparators(repo->path()) + u'\n' + repo->place()
+                       + (repo->state().base.isEmpty() ? QString() : u" · since "_s + repo->state().base);
         if (!repo->about().isEmpty()) {
             text += u'\n' + repo->about();
         }
@@ -272,10 +259,21 @@ QVariant RepoModel::data(const QModelIndex &index, int role) const
     return QVariant();
 }
 
+void RepoTree::drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+{
+    if (selectionModel()->isSelected(index)) {
+        painter->fillRect(option.rect, colors().accentDim);
+        painter->fillRect(QRect(option.rect.topLeft(), QSize(2, option.rect.height())), colors().accent);
+    } else if (!index.parent().isValid()) {
+        painter->fillRect(option.rect, colors().page);
+    }
+    QTreeView::drawRow(painter, option, index);
+}
+
 QSize RepoDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
     int height = option.fontMetrics.height();
-    return QSize(200, index.parent().isValid() ? height + 6 : 2 * height + 12);
+    return QSize(200, index.parent().isValid() ? height + 3 : height + 7);
 }
 
 void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
@@ -283,28 +281,15 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
     const auto *model = static_cast<const RepoModel *>(index.model());
     const Repo *repo = model->repo(index);
     const FileChange *file = model->file(index);
-    const QWidget *widget = option.widget;
-
-    QStyleOptionViewItem background = option;
-    background.index = index;
-    QStyle *style = widget ? widget->style() : QApplication::style();
-    style->drawPrimitive(QStyle::PE_PanelItemViewItem, &background, painter, widget);
-
+    const Colors &c = colors();
     const bool selected = option.state & QStyle::State_Selected;
-    const QPalette &palette = option.palette;
-    const QColor textColor = palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
-    QColor weakColor = textColor;
-    weakColor.setAlphaF(0.6f);
-    const QColor green = selected ? textColor : addedColor(palette);
-    const QColor red = selected ? textColor : removedColor(palette);
-
     painter->save();
     QFont font = option.font;
     QFont bold = font;
-    bold.setBold(true);
+    bold.setWeight(QFont::Medium);
     const QFontMetrics metrics(font);
     const int space = metrics.horizontalAdvance(u' ');
-    QRect rect = option.rect.adjusted(4, 0, -6, 0);
+    QRect rect = option.rect.adjusted(5, 0, -5, 0);
 
     // From the right to the left
     auto drawRight = [&](const QString &text, const QColor &color, int width) {
@@ -323,30 +308,29 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
     };
     auto drawCounts = [&](int added, int removed) {
         const int width = metrics.horizontalAdvance(u"−0000"_s);
-        drawRight(removed > 0 ? u"−%1"_s.arg(removed) : QString(), red, width);
-        drawRight(added > 0 ? u"+%1"_s.arg(added) : QString(), green, width);
+        drawRight(removed > 0 ? u"−%1"_s.arg(removed) : QString(), c.removed, width);
+        drawRight(added > 0 ? u"+%1"_s.arg(added) : QString(), c.added, width);
     };
     const int ageWidth = metrics.horizontalAdvance(u"000 min"_s);
 
     if (file) {
         const bool recent = QDateTime::currentMSecsSinceEpoch() - file->changed < recentMs;
         const bool newest = model->isNewest(*file);
-        const QColor markColor = selected ? textColor : palette.color(QPalette::Link);
 
-        drawRight(ageText(file->changed), recent || newest ? markColor : weakColor, ageWidth);
+        drawRight(ageText(file->changed), recent || newest ? c.accentText : c.muted, ageWidth);
         if (file->binary) {
-            drawRight(u"binary"_s, weakColor, 0);
+            drawRight(u"binary"_s, c.muted, 0);
         } else {
             drawCounts(file->added, file->removed);
         }
         rect.setRight(rect.right() - space);
 
         // A dot at the file that changed last
-        const int dot = metrics.height() / 2;
+        const int dot = metrics.height() / 3;
         if (newest) {
             painter->setRenderHint(QPainter::Antialiasing);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(markColor);
+            painter->setBrush(c.accent);
             painter->drawEllipse(QRectF(rect.left(), rect.center().y() - dot / 2.0 + 0.5, dot, dot));
         }
         rect.setLeft(rect.left() + dot + space);
@@ -354,39 +338,32 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         const bool isNew = file->status == 'A' || file->status == '?';
         const QString status = isNew ? u"N"_s : QString(QLatin1Char(file->status));
         const int statusEnd = rect.left() + metrics.horizontalAdvance(u'M') + space;
-        drawLeft(status, isNew ? green : file->status == 'D' || file->status == 'U' ? red : weakColor, font,
+        drawLeft(status, isNew ? c.added : file->status == 'D' || file->status == 'U' ? c.removed : c.muted, font,
                  Qt::ElideRight);
         rect.setLeft(statusEnd);
 
         const qsizetype slash = file->path.lastIndexOf(u'/');
         QFont nameFont = recent || newest ? bold : font;
         nameFont.setStrikeOut(file->status == 'D');
-        drawLeft(file->path.mid(slash + 1), textColor, nameFont, Qt::ElideMiddle);
+        drawLeft(file->path.mid(slash + 1), recent || newest || selected ? c.title : c.text, nameFont, Qt::ElideMiddle);
         if (slash > 0) {
             rect.setLeft(rect.left() + 2 * space);
             if (rect.width() > 6 * space) {
-                drawLeft(file->path.left(slash), weakColor, font, Qt::ElideLeft);
+                drawLeft(file->path.left(slash), c.muted, font, Qt::ElideLeft);
             }
         }
     } else if (repo) {
         const RepoState &state = repo->state();
-        const QRect all = rect;
-        const int middle = rect.center().y();
-        rect.setTop(rect.top() + 4);
-        rect.setBottom(middle);
-        const int top = rect.top();
-
         if (!state.files.isEmpty()) {
             int added = 0, removed = 0;
             for (const FileChange &file : state.files) {
                 added += std::max(file.added, 0);
                 removed += std::max(file.removed, 0);
             }
-            drawRight(ageText(state.files.first().changed), weakColor, ageWidth);
+            drawRight(ageText(state.files.first().changed), c.muted, ageWidth);
             drawCounts(added, removed);
             rect.setRight(rect.right() - 2 * space);
-            drawRight(state.fileCount == 1 ? u"1 file"_s : u"%1 files"_s.arg(QLocale().toString(state.fileCount)),
-                      weakColor, 0);
+            drawRight(QLocale().toString(state.fileCount), c.muted, 0);
             rect.setRight(rect.right() - 2 * space);
         }
         const int chip = metrics.height() * 2 / 3;
@@ -395,27 +372,24 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->setBrush(repo->color());
         painter->drawRoundedRect(QRectF(rect.left(), rect.center().y() - chip / 2.0 + 0.5, chip, chip), 3, 3);
         rect.setLeft(rect.left() + chip + 2 * space);
-        drawLeft(repo->name(), state.missing ? weakColor : textColor, bold, Qt::ElideMiddle);
+        drawLeft(repo->name(), state.missing ? c.muted : c.title, bold, Qt::ElideMiddle);
+        rect.setLeft(rect.left() + 2 * space);
 
-        const int indent = chip + 2 * space;
-        rect = QRect(all.left() + indent, middle + 1, all.width() - indent, middle - top);
         QStringList parts;
-        if (!state.project.isEmpty() && state.project != repo->name()) {
-            parts.append(state.project);
-        }
         if (!state.branch.isEmpty()) {
             parts.append(state.branch);
         }
         if (!state.operation.isEmpty()) {
             parts.append(state.operation);
         }
-        if (!state.base.isEmpty()) {
-            parts.append(u"since %1"_s.arg(state.base));
+        if (!state.project.isEmpty() && state.project != repo->name()) {
+            parts.append(state.project);
         }
-        if (!state.error.isEmpty()) {
-            drawLeft(state.error + (parts.isEmpty() ? u""_s : u" · "_s), red, font, Qt::ElideRight);
+        if (rect.width() > 6 * space) {
+            const bool failed = !state.error.isEmpty();
+            drawLeft(!repo->hasState() ? u"Reading…"_s : failed ? state.error : parts.join(u" · "_s),
+                     failed ? c.removed : c.muted, font, Qt::ElideRight);
         }
-        drawLeft(repo->hasState() ? parts.join(u" · "_s) : u"Reading…"_s, weakColor, font, Qt::ElideRight);
     }
     painter->restore();
 }

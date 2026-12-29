@@ -45,6 +45,8 @@ public:
     int findFile(const QString &path) const; // The line with its header, or -1
     const QList<DiffLine> &lines() const { return mLines; } // Without their text
 
+    void highlightVisible(); // Also after the colors changed
+
 signals:
     void userMoved(); // The user scrolled or clicked
     void backPressed(); // On the mouse
@@ -63,7 +65,6 @@ private:
     void paintGutter(QPaintEvent *event);
     void updateGutter();
     void updateFont();
-    void highlightVisible();
     QPair<int, int> numbersBetween(int first, int last) const;
     QColor lineColor(DiffLine::Kind kind) const;
     template <typename Function> void forVisibleLines(Function function);

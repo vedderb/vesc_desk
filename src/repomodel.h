@@ -23,6 +23,7 @@
 #include "repo.h"
 #include <QAbstractItemModel>
 #include <QStyledItemDelegate>
+#include <QTreeView>
 
 // The repositories and under each one its changed files
 class RepoModel : public QAbstractItemModel
@@ -57,6 +58,18 @@ private:
     qint64 mNewest = 0; // When the last change of all repositories was
 };
 
+// The row of what is selected has its color over the whole width
+class RepoTree : public QTreeView
+{
+    Q_OBJECT
+
+public:
+    using QTreeView::QTreeView;
+
+protected:
+    void drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+};
+
 class RepoDelegate : public QStyledItemDelegate
 {
     Q_OBJECT
@@ -67,8 +80,6 @@ public:
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 };
 
-QColor addedColor(const QPalette &palette);
-QColor removedColor(const QPalette &palette);
 QString ageText(qint64 changed); // Such as "4 min"
 
 #endif // REPOMODEL_H

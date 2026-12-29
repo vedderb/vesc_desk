@@ -33,7 +33,9 @@ add_library(core STATIC
     src/agentclient.cpp src/agentclient.h
     src/agents.cpp src/agents.h
     src/askdialog.cpp src/askdialog.h
+    src/theme.cpp src/theme.h
     src/mainwindow.cpp src/mainwindow.h
+    res/repowatch.qrc
     src/version.h ${CMAKE_BINARY_DIR}/version.cpp)
 add_dependencies(core buildversion)
 set_source_files_properties(${CMAKE_BINARY_DIR}/version.cpp PROPERTIES SKIP_AUTOMOC ON)
@@ -42,7 +44,7 @@ target_link_libraries(core PUBLIC Qt6::Network Qt6::Widgets)
 target_compile_definitions(core PUBLIC APP_NAME="${PROJECT_NAME}" QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 target_compile_options(core PUBLIC $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
-add_executable(${PROGRAM} WIN32 src/main.cpp res/repowatch.qrc)
+add_executable(${PROGRAM} WIN32 src/main.cpp)
 if(WIN32)
     enable_language(RC)
     target_sources(${PROGRAM} PRIVATE res/repowatch.rc)

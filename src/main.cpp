@@ -19,6 +19,7 @@
 
 #include "agentclient.h"
 #include "mainwindow.h"
+#include "theme.h"
 #include "version.h"
 #include <QApplication>
 #include <QDir>
@@ -72,7 +73,11 @@ int main(int argc, char *argv[])
         }
     }
 
+    useOwnPlatformTheme();
     QApplication app(argc, argv);
+#ifdef Q_OS_LINUX
+    qunsetenv("QT_QPA_PLATFORMTHEME"); // Not for the programs that are started from here
+#endif
     QApplication::setWindowIcon(QIcon(u":/repowatch.png"_s));
     QApplication::setDesktopFileName(u"repowatch"_s);
     QString settings;
@@ -106,6 +111,7 @@ int main(int argc, char *argv[])
         file.setValue("openAll"_L1, true);
     }
 
+    applyTheme(isLightWanted());
     auto window = std::make_unique<MainWindow>(settings);
     window->show();
     if (!folders.isEmpty()) {

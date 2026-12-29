@@ -20,8 +20,8 @@
 // Makes the picture for README.md with made-up repositories: QT_QPA_PLATFORM=offscreen ./picture ../doc/window.png
 #include "mainwindow.h"
 #include "temprepo.h"
+#include "theme.h"
 #include <QApplication>
-#include <QStyleHints>
 
 using namespace Qt::StringLiterals;
 
@@ -45,8 +45,7 @@ static QByteArray source(bool changed)
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
-    QFont font(u"Ubuntu"_s, 10);
-    QApplication::setFont(font);
+    applyTheme(argc > 2 && qstrcmp(argv[2], "light") == 0);
 
     TempRepo kettle(u"kettle"_s);
     kettle.write(u"src/kettle.cpp"_s, source(false));
@@ -74,7 +73,7 @@ int main(int argc, char *argv[])
 
     QTemporaryDir dir;
     MainWindow window(dir.filePath(u"settings.ini"_s));
-    window.resize(1240, 700);
+    window.resize(1100, 620);
     window.addRepo(kettle.path);
     window.addRepo(tree);
     window.show();

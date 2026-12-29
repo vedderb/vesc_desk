@@ -40,6 +40,7 @@ AskDialog::AskDialog(Agents *agents, const Viewer *viewer, const QList<Location>
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Ask an Agent"));
     mWish = new QPlainTextEdit;
+    mWish->setObjectName(u"wish"_s);
     mWish->setPlaceholderText(tr("What do you want?"));
     mWish->setTabChangesFocus(true);
     mList = new QListWidget;
@@ -50,6 +51,8 @@ AskDialog::AskDialog(Agents *agents, const Viewer *viewer, const QList<Location>
     copy->setToolTip(tr("Copies this with how to connect to this window, for any agent. This also turns on Agents."));
 
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(8, 8, 8, 8);
+    layout->setSpacing(5);
     layout->addWidget(mWish, 2);
     layout->addWidget(new QLabel(tr("It is about:")));
     layout->addWidget(mList, 2);
@@ -59,7 +62,7 @@ AskDialog::AskDialog(Agents *agents, const Viewer *viewer, const QList<Location>
     bottom->addSpacing(12);
     bottom->addWidget(copy);
     layout->addLayout(bottom);
-    resize(640, 420);
+    resize(620, 380);
 
     auto add = [this](const Location &location, const QString &note, bool checked) {
         QString name = location.path.isEmpty() ? tr("All changes") : location.path;

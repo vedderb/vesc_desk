@@ -19,8 +19,8 @@
 
 #include "viewer.h"
 #include "diffview.h"
+#include "theme.h"
 #include <QCheckBox>
-#include <QComboBox>
 #include <QDir>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -54,18 +54,53 @@ QIcon colorIcon(const QColor &color)
     return pixmap;
 }
 
-void PathLabel::paintEvent(QPaintEvent *)
+void PlaceLabel::setPlace(const QColor &color, const QString &repo, const QString &file, const QString &rest)
+{
+    mColor = color;
+    mRepo = repo;
+    mFile = file;
+    mRest = rest;
+    setText(repo + u"  "_s + file + u"  "_s + rest);
+    update();
+}
+
+void PlaceLabel::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.setFont(font());
-    painter.setPen(palette().color(QPalette::WindowText));
-    painter.drawText(rect(), Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text(), Qt::ElideLeft, width()));
+    painter.setRenderHint(QPainter::Antialiasing);
+    QFont strong = font();
+    strong.setWeight(QFont::Medium);
+    const QFontMetrics metrics(strong);
+    const int space = metrics.horizontalAdvance(u' ');
+    QRect rect = this->rect();
+    if (mColor.isValid()) {
+        const int chip = metrics.height() * 2 / 3;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(mColor);
+        painter.drawRoundedRect(QRectF(rect.left(), rect.center().y() - chip / 2.0 + 0.5, chip, chip), 3, 3);
+        rect.setLeft(rect.left() + chip + 2 * space);
+    }
+    auto draw = [&](const QString &text, const QColor &color, const QFont &with, Qt::TextElideMode mode) {
+        const QFontMetrics fm(with);
+        const QString shown = fm.elidedText(text, mode, rect.width());
+        painter.setFont(with);
+        painter.setPen(color);
+        painter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter, shown);
+        rect.setLeft(rect.left() + fm.horizontalAdvance(shown) + 2 * space);
+    };
+    draw(mRepo, colors().title, strong, Qt::ElideMiddle);
+    draw(mFile, colors().accentText, strong, Qt::ElideLeft);
+    if (rect.width() > 8 * space) {
+        draw(mRest, colors().muted, font(), Qt::ElideRight);
+    }
 }
 
 Viewer::Viewer(QWidget *parent) : QWidget(parent)
 {
     mPool.setMaxThreadCount(1);
     mPool.setExpiryTimeout(5000);
+    setObjectName(u"page"_s);
+    setAttribute(Qt::WA_StyledBackground);
 
     mTabBar = new QTabBar;
     mTabBar->setDocumentMode(true);
@@ -76,6 +111,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mTabBar->setDrawBase(false);
     mTabBar->setFocusPolicy(Qt::NoFocus);
     mTabBar->setContextMenuPolicy(Qt::CustomContextMenu);
+    mTabBar->setIconSize(QSize(10, 10));
     mTabBar->hide();
 
     auto makeArrow = [](Qt::ArrowType arrow, const QString &tip) {
@@ -88,33 +124,22 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mBack = makeArrow(Qt::LeftArrow, tr("Back (Alt+Left)"));
     mForward = makeArrow(Qt::RightArrow, tr("Forward (Alt+Right)"));
 
-    mTitle = new PathLabel;
-    QFont bold = mTitle->font();
-    bold.setBold(true);
-    mTitle->setFont(bold);
-    mTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    mPlace = new QLabel;
+    mPlace = new PlaceLabel;
     mPlace->setObjectName(u"place"_s);
     mPlace->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     mPlace->setTextFormat(Qt::PlainText);
-
-    mColor = new QLabel;
     mWholeFile = new QCheckBox(tr("Whole File"));
     mWholeFile->setToolTip(tr("The file as it is and not only its changes, with a green line at what is new or changed (Ctrl+D)"));
     mWholeFile->setFocusPolicy(Qt::NoFocus);
-    mCompare = new QComboBox;
-    mCompare->addItems({tr("Uncommitted Changes"), tr("Whole Branch")});
-    mCompare->setToolTip(tr("Whole Branch also has what was committed since the branch left its base"));
-    mCompare->setFocusPolicy(Qt::NoFocus);
     mBase = new QPushButton;
-    mBase->setToolTip(tr("The branch that this one is compared with"));
+    mBase->setToolTip(tr("What is shown: only what is not committed, or everything since the branch that this one is compared with"));
     mBase->setFocusPolicy(Qt::NoFocus);
     mView = new DiffView;
     mView->setAcceptDrops(false); // They go to the window
 
     mFindBar = new QWidget;
     auto *findLayout = new QHBoxLayout(mFindBar);
-    findLayout->setContentsMargins(6, 4, 6, 4);
+    findLayout->setContentsMargins(4, 2, 4, 2);
     mFindText = new QLineEdit;
     mFindText->setPlaceholderText(tr("Find"));
     mFindText->setClearButtonEnabled(true);
@@ -125,32 +150,26 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     findLayout->addWidget(next);
     mFindBar->hide();
 
-    auto *placeBar = new QHBoxLayout;
-    placeBar->setContentsMargins(10, 0, 6, 5);
-    placeBar->addWidget(mColor);
-    placeBar->addWidget(mPlace, 1);
-    auto *ask = new QPushButton(tr("Ask an Agent…"));
-    ask->setToolTip(tr("Write what you want and send it with what is open or selected (Ctrl+Return)"));
+    auto *ask = new QPushButton(tr("Ask…"));
+    ask->setToolTip(tr("Write to an agent what you want, and send it with what is open or selected (Ctrl+Return)"));
     ask->setFocusPolicy(Qt::NoFocus);
-    placeBar->addWidget(ask);
     connect(ask, &QPushButton::clicked, this, &Viewer::askClicked);
     auto *bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 5, 6, 3);
-    bar->setSpacing(4);
+    bar->setContentsMargins(3, 2, 4, 2);
+    bar->setSpacing(3);
     bar->addWidget(mBack);
     bar->addWidget(mForward);
-    bar->addWidget(mTitle, 1);
-    bar->addSpacing(8);
+    bar->addSpacing(3);
+    bar->addWidget(mPlace, 1);
     bar->addWidget(mWholeFile);
-    bar->addSpacing(8);
-    bar->addWidget(mCompare);
+    bar->addSpacing(3);
     bar->addWidget(mBase);
+    bar->addWidget(ask);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(mTabBar);
     layout->addLayout(bar);
-    layout->addLayout(placeBar);
     layout->addWidget(mView, 1);
     layout->addWidget(mFindBar);
 
@@ -203,13 +222,6 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     connect(mView, &DiffView::forwardPressed, this, &Viewer::goForward);
     connect(mView, &DiffView::userMoved, this, &Viewer::userMoved);
     connect(mWholeFile, &QCheckBox::clicked, this, &Viewer::toggleWholeFile);
-    connect(mCompare, &QComboBox::activated, this, [this](int index) {
-        if (Repo *repo = current().repo) {
-            repo->setCompare(index == 1, repo->wantedBase());
-            updateHeader();
-            emit compareChanged();
-        }
-    });
     connect(mBase, &QPushButton::clicked, this, &Viewer::showBases);
 
     connect(mFindText, &QLineEdit::returnPressed, this, [this]() {
@@ -466,8 +478,6 @@ void Viewer::updateTabs()
     while (mTabBar->count() < mTabs.size()) {
         mTabBar->addTab(QString());
     }
-    QColor weak = palette().color(QPalette::WindowText);
-    weak.setAlphaF(0.65f);
     for (int i = 0; i < mTabs.size(); i++) {
         const Location &location = mTabs[i].location;
         int level = 0;
@@ -476,7 +486,7 @@ void Viewer::updateTabs()
         }
         mTabBar->setTabText(i, name(location, level).replace(u'&', "&&"_L1));
         mTabBar->setTabIcon(i, colorIcon(location.repo->color()));
-        mTabBar->setTabTextColor(i, mTabs[i].kept ? QColor() : weak);
+        mTabBar->setTabTextColor(i, mTabs[i].kept || i == mCurrent ? QColor() : colors().muted);
         mTabBar->setTabToolTip(i, (location.path.isEmpty() ? tr("All changes") : location.path) + u'\n'
                                + location.repo->place()
                                + (mTabs[i].kept ? QString() : u'\n' + tr("Double-click to keep it open")));
@@ -492,29 +502,29 @@ void Viewer::updateHeader()
     const Location location = current();
     Repo *repo = location.repo;
     const bool live = repo && location.commit.isEmpty();
-    for (QWidget *widget : std::initializer_list<QWidget *>{mBack, mForward, mPlace, mColor}) {
+    for (QWidget *widget : std::initializer_list<QWidget *>{mBack, mForward}) {
         widget->setVisible(repo);
     }
     mBack->setEnabled(canGoBack());
     mForward->setEnabled(canGoForward());
     mWholeFile->setVisible(repo && !location.path.isEmpty());
     mWholeFile->setChecked(location.wholeFile);
-    mCompare->setVisible(live && !location.wholeFile);
-    mBase->setVisible(live && !location.wholeFile && repo->wholeBranch());
+    mBase->setVisible(live && !location.wholeFile);
     if (!repo) {
-        mTitle->setText(tr("Select a repository or a file to see its changes"));
+        mPlace->setPlace(QColor(), QString(), QString(), tr("Select a repository or a file to see its changes"));
         return;
     }
 
-    mTitle->setText(location.path.isEmpty() ? (live ? tr("All changes in %1").arg(repo->name()) : tr("Commit")) : location.path);
-    mTitle->setToolTip(QDir::toNativeSeparators(repo->path() + (location.path.isEmpty() ? QString() : u'/' + location.path)));
-    mPlace->setText(repo->place() + (live ? QString() : u" · commit "_s + location.commit.left(12)));
-    mPlace->setToolTip(QDir::toNativeSeparators(repo->path()));
-    mColor->setPixmap(colorIcon(repo->color()).pixmap(mPlace->sizeHint().height()));
+    const QString commit = live ? QString() : tr("commit %1").arg(location.commit.left(12));
+    const QString place = repo->place();
+    mPlace->setPlace(repo->color(), repo->name(), !location.path.isEmpty() ? location.path : live ? tr("All changes") : commit,
+                     (live || location.path.isEmpty() ? QString() : commit + u" · "_s)
+                     + (place.startsWith(repo->name() + u" · "_s) ? place.mid(repo->name().size() + 3) : place));
+    mPlace->setToolTip(QDir::toNativeSeparators(repo->path() + (location.path.isEmpty() ? QString() : u'/' + location.path))
+                       + u'\n' + place);
 
-    mCompare->setCurrentIndex(repo->wholeBranch() ? 1 : 0);
     const QString base = !repo->wantedBase().isEmpty() ? repo->wantedBase() : repo->state().base;
-    mBase->setText(base.isEmpty() ? tr("Select Base…") : tr("Since %1").arg(base));
+    mBase->setText(!repo->wholeBranch() ? tr("Uncommitted") : base.isEmpty() ? tr("Select Base…") : tr("Since %1").arg(base));
 }
 
 void Viewer::toggleWholeFile()
@@ -555,6 +565,11 @@ void Viewer::find(bool backward)
         return;
     }
     emit userMoved();
+    auto showMissing = [this](bool missing) {
+        mFindText->setProperty("missing", missing);
+        mFindText->style()->unpolish(mFindText);
+        mFindText->style()->polish(mFindText);
+    };
     const QTextDocument::FindFlags flags = backward ? QTextDocument::FindBackward : QTextDocument::FindFlags();
     if (!mView->find(text, flags)) {
         // Go on from the other end
@@ -562,11 +577,11 @@ void Viewer::find(bool backward)
         mView->moveCursor(backward ? QTextCursor::End : QTextCursor::Start);
         if (!mView->find(text, flags)) {
             mView->setTextCursor(before);
-            mFindText->setStyleSheet(u"color: #e05050"_s);
+            showMissing(true);
             return;
         }
     }
-    mFindText->setStyleSheet(QString());
+    showMissing(false);
 }
 
 void Viewer::scrollToChange(const QString &path)
@@ -576,6 +591,13 @@ void Viewer::scrollToChange(const QString &path)
     } else {
         mScrollToChange = mRunning;
     }
+}
+
+void Viewer::colorsChanged()
+{
+    updateTabs();
+    updateHeader();
+    mView->highlightVisible();
 }
 
 void Viewer::repoUpdated(Repo *repo)
@@ -731,10 +753,19 @@ void Viewer::showBases()
             auto addBase = [&](const QString &text, const QString &base) {
                 QAction *action = menu->addAction(text, this, [choose, base]() { choose(base); });
                 action->setCheckable(true);
-                action->setChecked(repo->wantedBase() == base);
+                action->setChecked(repo->wholeBranch() && repo->wantedBase() == base);
             };
+            QAction *uncommitted = menu->addAction(tr("Uncommitted Changes"), this, [this, repo]() {
+                if (repo) {
+                    repo->setCompare(false, repo->wantedBase());
+                    updateHeader();
+                    emit compareChanged();
+                }
+            });
+            uncommitted->setCheckable(true);
+            uncommitted->setChecked(!repo->wholeBranch());
+            menu->addSection(tr("Whole Branch Since"));
             addBase(tr("Find Automatically"), QString());
-            menu->addSeparator();
             for (const QString &branch : branches.first(std::min<qsizetype>(branches.size(), 25))) {
                 if (branch != repo->state().branch) {
                     addBase(QString(branch).replace(u'&', "&&"_L1), branch);

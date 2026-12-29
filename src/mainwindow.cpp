@@ -22,6 +22,7 @@
 #include "askdialog.h"
 #include "filesearch.h"
 #include "reposet.h"
+#include "theme.h"
 #include "version.h"
 #include <QAction>
 #include <QApplication>
@@ -109,16 +110,16 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     setWindowTitle(QStringLiteral(APP_NAME));
     setAcceptDrops(true);
 
-    auto *add = new QPushButton(tr("Add Folder…"));
+    auto *add = new QPushButton(tr("Add…"));
     add->setToolTip(tr("Add a git repository or a worktree. A folder can be dropped on the window too."));
     mFollow = new QCheckBox(tr("Follow"));
     mFollow->setToolTip(tr("Go to the file that was just changed. This turns off when you select or scroll something."));
 
-    mTree = new QTreeView;
+    mTree = new RepoTree;
     mTree->setModel(&mModel);
     mTree->setItemDelegate(new RepoDelegate(mTree));
     mTree->setHeaderHidden(true);
-    mTree->setIndentation(14);
+    mTree->setIndentation(12);
     mTree->setFrameShape(QFrame::NoFrame);
     mTree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -133,19 +134,21 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     menu->setPopupMode(QToolButton::InstantPopup);
     mMenu = new QMenu(this);
     menu->setMenu(mMenu);
-    menu->setStyleSheet(u"QToolButton::menu-indicator { image: none; }"_s);
     makeMenu();
 
     mAllowAgents = new QCheckBox(tr("Agents"));
     mAllowAgents->setToolTip(tr("Let agents on this computer see what is open here and show you places in this window"));
     mAgentStatus = new QLabel;
-    mAgentStatus->setContentsMargins(8, 4, 8, 4);
+    mAgentStatus->setObjectName(u"agents"_s);
+    mAgentStatus->setContentsMargins(6, 2, 6, 2);
     mAgentStatus->setWordWrap(true);
     mAgentStatus->setTextFormat(Qt::PlainText);
 
     mAskedBar = new QWidget;
     auto *askedLayout = new QHBoxLayout(mAskedBar);
-    askedLayout->setContentsMargins(8, 4, 8, 4);
+    askedLayout->setContentsMargins(6, 2, 4, 2);
+    mAskedBar->setObjectName(u"asked"_s);
+    mAskedBar->setAttribute(Qt::WA_StyledBackground);
     mAsked = new QLabel;
     mAsked->setWordWrap(true);
     mAsked->setTextFormat(Qt::PlainText);
@@ -158,7 +161,9 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
 
     mRestartBar = new QWidget;
     auto *restartLayout = new QHBoxLayout(mRestartBar);
-    restartLayout->setContentsMargins(8, 4, 8, 4);
+    restartLayout->setContentsMargins(6, 2, 4, 2);
+    mRestartBar->setObjectName(u"newer"_s);
+    mRestartBar->setAttribute(Qt::WA_StyledBackground);
     auto *newer = new QLabel(tr("There is a newer %1").arg(QStringLiteral(APP_NAME)));
     newer->setToolTip(tr("The program was built or downloaded again since this window was opened"));
     auto *restartButton = new QPushButton(tr("Restart"));
@@ -173,7 +178,8 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     auto *leftBar = new QHBoxLayout;
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(0);
-    leftBar->setContentsMargins(6, 6, 6, 6);
+    leftBar->setContentsMargins(3, 2, 4, 2);
+    leftBar->setSpacing(4);
     leftBar->addWidget(menu);
     leftBar->addWidget(add);
     leftBar->addStretch();
@@ -188,11 +194,12 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     leftLayout->addWidget(mAgentStatus);
 
     mSplitter = new QSplitter;
+    mSplitter->setHandleWidth(2);
     mSplitter->addWidget(left);
     mSplitter->addWidget(mViewer);
     mSplitter->setStretchFactor(1, 1);
     mSplitter->setChildrenCollapsible(false);
-    mSplitter->setSizes({420, 780});
+    mSplitter->setSizes({380, 820});
     setCentralWidget(mSplitter);
     resize(1200, 750);
 
@@ -327,6 +334,14 @@ void MainWindow::makeMenu()
 #ifdef Q_OS_LINUX
     mMenu->addAction(tr("Add to the Application Menu"), this, &MainWindow::addToMenu);
 #endif
+    QAction *light = mMenu->addAction(tr("Light Colors"), this, [this](bool on) {
+        setLightWanted(on);
+        applyTheme(on);
+        mTree->viewport()->update();
+        mViewer->colorsChanged();
+    });
+    light->setCheckable(true);
+    light->setChecked(!colors().dark);
     mMenu->addAction(tr("Restart"), this, &MainWindow::restart);
     QAction *version = mMenu->addAction(QStringLiteral(APP_NAME) + u' ' + QString::fromLatin1(buildVersion()));
     version->setEnabled(false);
@@ -377,15 +392,16 @@ QWidget *MainWindow::makePlacesPanel()
     mPlacesTitle = new QLabel;
     mPlacesTitle->setTextFormat(Qt::PlainText);
     mPlacesTitle->setWordWrap(true);
-    mPlacesTitle->setStyleSheet(u"background: #f0b41e; color: black; padding: 5px 8px; font-weight: bold;"_s);
+    mPlacesTitle->setObjectName(u"placesTitle"_s);
     mPlacesList = new QListWidget;
     mPlacesList->setFrameShape(QFrame::NoFrame);
     mPlacesList->setWordWrap(true);
     mPlacesList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto *buttons = new QHBoxLayout;
-    buttons->setContentsMargins(6, 4, 6, 4);
-    auto *back = new QPushButton(tr("Back to Where You Were"));
-    back->setToolTip(tr("Alt+Home"));
+    buttons->setContentsMargins(4, 2, 4, 2);
+    buttons->setSpacing(3);
+    auto *back = new QPushButton(tr("Back"));
+    back->setToolTip(tr("To where you were before the agent showed something (Alt+Home)"));
     auto *previous = new QToolButton;
     auto *next = new QToolButton;
     previous->setArrowType(Qt::UpArrow);

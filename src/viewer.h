@@ -30,7 +30,6 @@
 
 class DiffView;
 class QCheckBox;
-class QComboBox;
 class QLineEdit;
 class QPushButton;
 class QTabBar;
@@ -58,17 +57,22 @@ struct Location {
     }
 };
 
-// Text that is cut at the left, so that the end of a path is always there
-class PathLabel : public QLabel
+// Which repository and file is shown, in one row. When there is little space the end of the path stays there.
+class PlaceLabel : public QLabel
 {
     Q_OBJECT
 
 public:
     using QLabel::QLabel;
+    void setPlace(const QColor &color, const QString &repo, const QString &file, const QString &rest);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     QSize minimumSizeHint() const override { return {60, QLabel::minimumSizeHint().height()}; }
+
+private:
+    QColor mColor;
+    QString mRepo, mFile, mRest;
 };
 
 // The right side of the window: tabs, what is shown and where it is from. Keeps it up to date.
@@ -116,6 +120,7 @@ public:
     void startFind();
     void toggleWholeFile();
 
+    void colorsChanged();
     void repoUpdated(Repo *repo);
     void repoRemoved(Repo *repo); // Before it is gone
     void scrollToChange(const QString &path); // For following: to what changes with the next update
@@ -141,13 +146,10 @@ private:
     void diffDone(int target, const Diff &diff);
 
     QTabBar *mTabBar;
-    PathLabel *mTitle;
-    QLabel *mPlace;
+    PlaceLabel *mPlace;
     QToolButton *mBack;
     QToolButton *mForward;
-    QLabel *mColor;
     QCheckBox *mWholeFile;
-    QComboBox *mCompare;
     QPushButton *mBase;
     DiffView *mView;
     QWidget *mFindBar;

@@ -243,7 +243,7 @@ private slots:
         QCOMPARE(tabs->count(), 2);
         QCOMPARE(tabs->tabText(0), u"a.cpp · first"_s);
         QCOMPARE(tabs->tabText(1), u"a.cpp · second"_s);
-        QVERIFY(window.findChild<QLabel *>(u"place"_s)->text().contains(u"second · worktree of first · branch work"_s));
+        QVERIFY(window.findChild<QLabel *>(u"place"_s)->text().contains(u"second  src/a.cpp  worktree of first · branch work"_s));
 
         // The tab that is not kept is used again, and back goes to the place in the file
         const int top = view->verticalScrollBar()->value();
@@ -354,7 +354,7 @@ private slots:
                 action->trigger();
             }
         }
-        QCOMPARE(names.filter(QRegularExpression(u"."_s)).size(), 4); // Automatically, main, other and Other…
+        QCOMPARE(names.filter(QRegularExpression(u"."_s)).size(), 6); // Uncommitted, the title, automatically, main, other and Other…
         QTRY_COMPARE(tree->state().base, u"other"_s);
     }
 

@@ -1,0 +1,84 @@
+/* After the desktop UI of VESC Tool, but compact. Names with an at sign are colors from theme.cpp. */
+
+QMainWindow { background: @frame; }
+QDialog, QMessageBox { background: @card; }
+QLabel { color: @text; }
+QToolTip { background: @raised; color: @title; border: 1px solid @lineStrong; padding: 3px 6px; }
+
+QPushButton {
+    background: @raised; color: @title; border: 1px solid @line; border-radius: 6px;
+    padding: 1px 9px; min-height: 18px; font-weight: 500;
+}
+QPushButton:hover { background: @lightest; }
+QPushButton:pressed { background: @card; }
+QPushButton:disabled { background: transparent; color: @disabled; }
+QPushButton:default, QPushButton[primary="true"] { background: @accentFill; border-color: transparent; color: white; }
+QPushButton:default:hover, QPushButton[primary="true"]:hover { background: @accent; }
+QPushButton:default:disabled { background: transparent; border-color: @line; color: @disabled; }
+
+QToolButton { background: transparent; color: @text; border: none; border-radius: 5px; padding: 2px; min-width: 18px; min-height: 18px; }
+QToolButton:hover { background: @raised; color: @title; }
+QToolButton:disabled { color: @disabled; }
+QToolButton::menu-indicator { image: none; }
+
+QLineEdit, QComboBox, QPlainTextEdit#wish {
+    background: @well; color: @title; border: 1px solid @line; border-radius: 6px; padding: 1px 6px; min-height: 18px;
+    selection-background-color: @selection; selection-color: white;
+}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit#wish:focus { border-color: @accent; }
+QLineEdit[missing="true"] { color: @danger; }
+
+QMenu { background: @raised; color: @text; border: 1px solid @lineStrong; padding: 3px; }
+QMenu::item { padding: 3px 20px 3px 22px; border-radius: 4px; }
+QMenu::item:selected { background: @accentDim; color: @title; }
+QMenu::item:disabled { color: @disabled; }
+QMenu::separator { height: 1px; background: @line; margin: 3px 6px; }
+QMenu::indicator { width: 14px; height: 14px; left: 4px; }
+QMenu::indicator:checked { image: url(:/check.png); background: @accentFill; border-radius: 3px; }
+
+QCheckBox { color: @text; spacing: 5px; }
+QCheckBox:hover { color: @title; }
+QCheckBox::indicator, QAbstractItemView::indicator {
+    width: 12px; height: 12px; border: 1px solid @lineStrong; border-radius: 4px; background: transparent;
+}
+QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {
+    background: @accentFill; border-color: @accentFill; image: url(:/check.png);
+}
+
+QTabBar { background: transparent; }
+QTabBar::tab {
+    background: @card; color: @text; border: 1px solid @line; border-radius: 10px;
+    padding: 0px 6px 0px 8px; margin: 3px 2px 2px 2px; min-height: 18px;
+}
+QTabBar::tab:hover { background: @raised; }
+QTabBar::tab:selected { background: @accentDim; color: @accentText; border-color: @accent; }
+QTabBar::close-button { image: url(:/close.png); width: 12px; height: 12px; border-radius: 6px; margin-right: 3px; }
+QTabBar::close-button:hover { image: url(:/close_hover.png); background: @accentFill; }
+
+QAbstractItemView { background: @frame; color: @text; border: none; outline: none; }
+QTreeView { selection-background-color: transparent; }
+QTreeView::item, QTreeView::item:selected { background: transparent; }
+QListView::item { padding: 2px 4px; }
+QListView::item:selected { background: @accentDim; color: @title; }
+QDialog QAbstractItemView { background: @well; border-radius: 6px; }
+
+QPlainTextEdit { background: @well; color: @text; border: none; selection-background-color: @selection; selection-color: white; }
+
+QScrollBar { background: transparent; border: none; padding: 1px; }
+QScrollBar:vertical { width: 9px; }
+QScrollBar:horizontal { height: 9px; }
+QScrollBar::handle { background: @scroll; border-radius: 3px; }
+QScrollBar::handle:hover { background: @muted; }
+QScrollBar::handle:vertical { min-height: 24px; }
+QScrollBar::handle:horizontal { min-width: 24px; }
+QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: transparent; border: none; width: 0px; height: 0px; }
+QAbstractScrollArea::corner { background: transparent; }
+
+QSplitter::handle { background: @line; }
+QSplitter::handle:hover { background: @accent; }
+
+#page { background: @page; }
+#asked, #newer { background: @accentDim; }
+#placesTitle { background: @noteLine; color: #19181c; font-weight: 500; padding: 2px 8px; }
+#agents { color: @muted; }
+#hint { color: @muted; }
