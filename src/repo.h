@@ -3,6 +3,7 @@
 
 #include "folderwatcher.h"
 #include "git.h"
+#include <QColor>
 #include <QElapsedTimer>
 #include <QObject>
 #include <QSet>
@@ -23,6 +24,12 @@ public:
     const RepoState &state() const { return mState; }
     bool hasState() const { return mHasState; }
     const FileChange *file(const QString &path) const;
+    QString place() const; // Which repository, worktree and branch this is, in words
+
+    // Each one has a color, so that files from different worktrees can be told apart everywhere
+    int colorIndex() const { return mColorIndex; }
+    void setColorIndex(int index) { mColorIndex = index; }
+    QColor color() const;
 
     bool wholeBranch() const { return mWholeBranch; }
     QString wantedBase() const { return mWantedBase; } // Empty when it is found automatically
@@ -54,6 +61,7 @@ private:
     CancelFlag mCancel;
     std::shared_ptr<StateReader> mReader; // Used by one job at a time
 
+    int mColorIndex = 0;
     RepoState mState;
     bool mHasState = false;
     bool mIsFirstRead = true; // After a new setting, when nothing was just written

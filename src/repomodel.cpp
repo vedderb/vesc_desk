@@ -367,9 +367,16 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
                       weakColor, 0);
             rect.setRight(rect.right() - 2 * space);
         }
+        const int chip = metrics.height() * 2 / 3;
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(repo->color());
+        painter->drawRoundedRect(QRectF(rect.left(), rect.center().y() - chip / 2.0 + 0.5, chip, chip), 3, 3);
+        rect.setLeft(rect.left() + chip + 2 * space);
         drawLeft(repo->name(), state.missing ? weakColor : textColor, bold, Qt::ElideMiddle);
 
-        rect = QRect(all.left(), middle + 1, all.width(), middle - top);
+        const int indent = chip + 2 * space;
+        rect = QRect(all.left() + indent, middle + 1, all.width() - indent, middle - top);
         QStringList parts;
         if (!state.project.isEmpty() && state.project != repo->name()) {
             parts.append(state.project);

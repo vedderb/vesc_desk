@@ -1,5 +1,6 @@
 #include "diffview.h"
 #include <QFontDatabase>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
 #include <QTextBlock>
@@ -18,6 +19,11 @@ protected:
 private:
     DiffView *mView;
 };
+
+static bool isDark(const QPalette &palette)
+{
+    return palette.color(QPalette::Base).lightness() < 128;
+}
 
 DiffView::DiffView(QWidget *parent) : QPlainTextEdit(parent), mGutter(new Gutter(this))
 {
@@ -88,6 +94,106 @@ void DiffView::setDiff(const Diff &diff)
         line.text = QString(); // The document has it
     }
     updateGutter();
+    highlightVisible();
+}
+
+// The document only gets the formats of the lines that were seen
+void DiffView::highlightVisible()
+{
+    if (mLines.isEmpty()) {
+        return;
+    }
+    const bool dark = isDark(palette());
+    int first = -1, end = 0;
+    QTextBlock block = firstVisibleBlock();
+    const int rows = viewport()->height() / std::max(1, fontMetrics().height()) + 2;
+    for (int i = 0; i < rows && block.isValid(); i++, block = block.next()) {
+        const DiffLine &line = mLines[block.blockNumber()];
+        const bool bold = line.kind == DiffLine::File || line.kind == DiffLine::Note;
+        // What the formats were made for is remembered in the block
+        const int wanted = 1 + dark + 2 * bold + 4 * int(line.language) + 256 * line.state;
+        if (block.userState() == wanted) {
+            continue;
+        }
+        QList<StyledPart> parts;
+        highlightLine(line.language, block.text(), line.state, &parts);
+        QList<QTextLayout::FormatRange> formats;
+        for (const StyledPart &part : std::as_const(parts)) {
+            QTextLayout::FormatRange range;
+            range.start = part.start;
+            range.length = part.length;
+            range.format.setForeground(styleColor(part.style, dark));
+            if (part.style == Style::Heading) {
+                range.format.setFontWeight(QFont::Bold);
+            }
+            formats.append(range);
+        }
+        if (bold) {
+            QTextLayout::FormatRange range;
+            range.start = 0;
+            range.length = block.length();
+            range.format.setFontWeight(QFont::Bold);
+            formats.append(range);
+        }
+        if (!formats.isEmpty() || !block.layout()->formats().isEmpty()) {
+            block.layout()->setFormats(formats);
+            first = first < 0 ? block.position() : first;
+            end = block.position() + block.length();
+        }
+        block.setUserState(wanted);
+    }
+    if (first >= 0) {
+        document()->markContentsDirty(first, end - first);
+    }
+}
+
+void DiffView::scrollContentsBy(int dx, int dy)
+{
+    QPlainTextEdit::scrollContentsBy(dx, dy);
+    if (dy) {
+        highlightVisible();
+    }
+}
+
+int DiffView::firstMarked() const
+{
+    for (qsizetype i = 0; i < mLines.size(); i++) {
+        if (mLines[i].marked || mLines[i].kind == DiffLine::Note) {
+            return int(i);
+        }
+    }
+    return -1;
+}
+
+QPair<int, int> DiffView::numbersBetween(int first, int last) const
+{
+    QPair<int, int> numbers(0, 0);
+    for (int i = first; i <= last && i < mLines.size(); i++) {
+        if (mLines[i].newNumber > 0) {
+            numbers.first = numbers.first ? numbers.first : mLines[i].newNumber;
+            numbers.second = mLines[i].newNumber;
+        }
+    }
+    return numbers;
+}
+
+QPair<int, int> DiffView::visibleNumbers() const
+{
+    const int rows = viewport()->height() / std::max(1, fontMetrics().lineSpacing());
+    const int first = firstVisibleBlock().blockNumber();
+    return numbersBetween(first, first + std::max(0, rows - 1));
+}
+
+QPair<int, int> DiffView::selectedNumbers() const
+{
+    const QTextCursor cursor = textCursor();
+    if (!cursor.hasSelection()) {
+        return {0, 0};
+    }
+    const QTextBlock last = document()->findBlock(cursor.selectionEnd());
+    // The line that the selection ends before is not a part of it
+    const bool before = cursor.selectionEnd() == last.position() && cursor.selectionEnd() > cursor.selectionStart();
+    return numbersBetween(document()->findBlock(cursor.selectionStart()).blockNumber(), last.blockNumber() - before);
 }
 
 int DiffView::updateDiff(const Diff &diff)
@@ -161,6 +267,7 @@ int DiffView::updateDiff(const Diff &diff)
     }
     updateGutter();
     verticalScrollBar()->setValue(int(newTop));
+    highlightVisible();
     viewport()->update();
     return different ? int(std::min(start, newSize - 1)) : -1;
 }
@@ -190,12 +297,13 @@ int DiffView::findFile(const QString &path) const
 QColor DiffView::lineColor(DiffLine::Kind kind) const
 {
     const QColor base = palette().color(QPalette::Base);
-    const bool dark = base.lightness() < 128;
+    const bool dark = isDark(palette());
     switch (kind) {
     case DiffLine::Added: return dark ? QColor(0x1f, 0x3a, 0x29) : QColor(0xe2, 0xf8, 0xe7);
     case DiffLine::Removed: return dark ? QColor(0x47, 0x26, 0x2a) : QColor(0xff, 0xe9, 0xe7);
     case DiffLine::Hunk: return dark ? QColor(0x26, 0x32, 0x42) : QColor(0xe6, 0xf0, 0xfb);
     case DiffLine::File: return dark ? QColor(0x34, 0x4b, 0x69) : QColor(0xbf, 0xd8, 0xf5);
+    case DiffLine::Note: return dark ? QColor(0x5c, 0x4b, 0x14) : QColor(0xff, 0xe9, 0x9c);
     case DiffLine::Info: return dark ? base.lighter(130) : base.darker(106);
     default: return QColor();
     }
@@ -216,9 +324,12 @@ void DiffView::paintEvent(QPaintEvent *event)
 {
     {
         QPainter painter(viewport());
-        const bool dark = palette().color(QPalette::Base).lightness() < 128;
+        const bool dark = isDark(palette());
         forVisibleLines([&](const QTextBlock &block, const DiffLine &line, const QRectF &rect) {
-            const QColor color = lineColor(line.kind);
+            QColor color = lineColor(line.kind);
+            if (line.marked && !color.isValid()) {
+                color = dark ? QColor(0x3b, 0x35, 0x20) : QColor(0xff, 0xf8, 0xdf);
+            }
             if (color.isValid()) {
                 painter.fillRect(QRectF(0, rect.top(), viewport()->width(), rect.height()), color);
             }
@@ -256,12 +367,22 @@ void DiffView::paintGutter(QPaintEvent *event)
                                  Qt::AlignRight | Qt::AlignVCenter, QString::number(number));
             }
         };
-        drawNumber(line.oldNumber, space + mNumberWidth);
-        drawNumber(line.newNumber, 2 * space + 2 * mNumberWidth);
+        int left = space;
+        if (mHasOldNumbers) {
+            drawNumber(line.oldNumber, left + mNumberWidth);
+            left += mNumberWidth + space;
+        }
+        drawNumber(line.newNumber, left + mNumberWidth);
+        left += mNumberWidth + space;
         if (line.kind == DiffLine::Added || line.kind == DiffLine::Removed) {
             painter.setPen(palette().color(QPalette::Text));
-            painter.drawText(QRectF(3 * space + 2 * mNumberWidth, rect.top(), space, rect.height()),
+            painter.drawText(QRectF(left, rect.top(), space, rect.height()),
                              Qt::AlignCenter, line.kind == DiffLine::Added ? u"+"_s : u"−"_s);
+        } else if (line.changed) {
+            painter.fillRect(QRectF(left + space / 2, rect.top(), 3, rect.height()), QColor(0x3f, 0xb0, 0x5a));
+        }
+        if (line.marked || line.kind == DiffLine::Note) {
+            painter.fillRect(QRectF(0, rect.top(), 4, rect.height()), QColor(0xf0, 0xb4, 0x1e));
         }
     });
 }
@@ -269,12 +390,15 @@ void DiffView::paintGutter(QPaintEvent *event)
 void DiffView::updateGutter()
 {
     int highest = 99;
+    mHasOldNumbers = false;
     for (const DiffLine &line : std::as_const(mLines)) {
+        mHasOldNumbers = mHasOldNumbers || line.oldNumber > 0 || line.kind == DiffLine::Hunk;
         highest = std::max({highest, line.oldNumber, line.newNumber});
     }
     const int digit = fontMetrics().horizontalAdvance(u'0');
     mNumberWidth = int(QString::number(highest).size()) * digit;
-    const int width = mLines.isEmpty() ? 0 : 2 * mNumberWidth + 5 * fontMetrics().horizontalAdvance(u' ');
+    const int space = fontMetrics().horizontalAdvance(u' ');
+    const int width = mLines.isEmpty() ? 0 : (mHasOldNumbers ? 2 : 1) * (mNumberWidth + space) + 3 * space;
     setViewportMargins(width, 0, 0, 0);
     mGutter->setGeometry(contentsRect().left(), contentsRect().top(), width, viewport()->height());
     mGutter->update();
@@ -284,12 +408,15 @@ void DiffView::resizeEvent(QResizeEvent *event)
 {
     QPlainTextEdit::resizeEvent(event);
     mGutter->setGeometry(contentsRect().left(), contentsRect().top(), mGutter->width(), viewport()->height());
+    highlightVisible();
 }
 
 void DiffView::changeEvent(QEvent *event)
 {
     QPlainTextEdit::changeEvent(event);
-    if (event->type() == QEvent::ApplicationFontChange) {
+    if (event->type() == QEvent::PaletteChange) {
+        highlightVisible();
+    } else if (event->type() == QEvent::ApplicationFontChange) {
         updateFont();
         updateGutter();
     }
@@ -297,6 +424,13 @@ void DiffView::changeEvent(QEvent *event)
 
 void DiffView::mousePressEvent(QMouseEvent *event)
 {
+    if (event->button() == Qt::BackButton) {
+        emit backPressed();
+        return;
+    } else if (event->button() == Qt::ForwardButton) {
+        emit forwardPressed();
+        return;
+    }
     emit userMoved();
     QPlainTextEdit::mousePressEvent(event);
 }

@@ -12,6 +12,7 @@ constexpr int maxLineLength = 2000;
 constexpr int maxLinesFile = 50000; // When one file is shown
 constexpr int maxLinesFileInAll = 2000; // For each file when all of them are shown
 constexpr int maxLinesAll = 30000;
+constexpr int maxLinesWholeFile = 200000;
 constexpr qint64 maxBytes = 32 << 20;
 
 DiffLine infoLine(const QString &text)
@@ -121,26 +122,12 @@ void finishFile(QList<DiffLine> &lines)
     }
 }
 
-QList<DiffLine> readUntracked(const QString &path, int maxLines)
+// The lines of a file, all of them of the same kind
+QList<DiffLine> linesOf(const QByteArray &data, DiffLine::Kind kind, int maxLines, bool cut, qint64 size)
 {
     QList<DiffLine> lines;
-    QFileInfo info(path);
-    QByteArray data;
-    bool cut = false;
-    if (info.isSymLink()) {
-        data = info.readSymLink().toUtf8();
-        lines.append(infoLine(u"Symbolic link"_s));
-    } else {
-        QFile file(path);
-        if (!info.isFile() || !file.open(QIODevice::ReadOnly)) {
-            return {infoLine(u"The file can not be read"_s)};
-        }
-        data = file.read(maxBytes);
-        cut = !file.atEnd();
-    }
-
     if (data.left(8000).contains('\0')) {
-        return {infoLine(u"Binary file, %1"_s.arg(QLocale().formattedDataSize(info.size())))};
+        return {infoLine(u"Binary file, %1"_s.arg(QLocale().formattedDataSize(size)))};
     } else if (data.isEmpty()) {
         return {infoLine(u"Empty file"_s)};
     }
@@ -155,7 +142,7 @@ QList<DiffLine> readUntracked(const QString &path, int maxLines)
             end = data.size();
         }
         DiffLine line;
-        line.kind = DiffLine::Added;
+        line.kind = kind;
         line.newNumber = ++number;
         line.text = cleanText(data.mid(pos, end - pos));
         lines.append(line);
@@ -166,6 +153,173 @@ QList<DiffLine> readUntracked(const QString &path, int maxLines)
         lines.append(infoLine(u"The rest of the file is not shown, as it is very long"_s));
     }
     return lines;
+}
+
+QList<DiffLine> readFile(const QString &path, DiffLine::Kind kind, int maxLines)
+{
+    QFileInfo info(path);
+    if (info.isSymLink()) {
+        return QList<DiffLine>{infoLine(u"Symbolic link"_s)} + linesOf(info.readSymLink().toUtf8(), kind, maxLines, false, 0);
+    }
+    QFile file(path);
+    if (!info.isFile() || !file.open(QIODevice::ReadOnly)) {
+        return {infoLine(info.exists() ? u"The file can not be read"_s : u"The file does not exist"_s)};
+    }
+    const QByteArray data = file.read(maxBytes);
+    return linesOf(data, kind, maxLines, !file.atEnd(), info.size());
+}
+
+// Sets what the highlighting needs. The lines before and after the change are followed separately.
+void setLanguage(QList<DiffLine> &lines, const QString &path)
+{
+    const Language language = languageOf(path);
+    if (language == Language::None) {
+        return;
+    }
+    quint8 oldState = 0, newState = 0;
+    for (qsizetype i = 0; i < lines.size(); i++) {
+        DiffLine &line = lines[i];
+        if (line.kind == DiffLine::Hunk) {
+            QList<QStringView> hunk;
+            for (qsizetype j = i + 1; j < lines.size() && lines[j].kind != DiffLine::Hunk; j++) {
+                hunk.append(lines[j].text);
+            }
+            oldState = newState = guessState(language, hunk);
+        } else if (line.kind == DiffLine::Context || line.kind == DiffLine::Added || line.kind == DiffLine::Removed) {
+            const bool removed = line.kind == DiffLine::Removed;
+            line.language = language;
+            line.state = removed ? oldState : newState;
+            const quint8 next = highlightLine(language, line.text, line.state);
+            if (line.kind != DiffLine::Added) {
+                oldState = removed ? next : highlightLine(language, line.text, oldState);
+            }
+            if (!removed) {
+                newState = next;
+            }
+        }
+    }
+}
+
+void addFile(Diff &diff, const QString &path, QList<DiffLine> lines, bool withHeader)
+{
+    if (withHeader) {
+        DiffLine header;
+        header.kind = DiffLine::File;
+        header.text = path;
+        diff.lines.append(header);
+    }
+    setLanguage(lines, path);
+    diff.lines += lines;
+}
+
+QStringList diffArguments(const QString &command)
+{
+    return {command, u"-p"_s, u"-M"_s, u"--no-color"_s, u"--no-ext-diff"_s, u"--no-textconv"_s, u"--submodule=short"_s,
+            u"--src-prefix=a/"_s, u"--dst-prefix=b/"_s};
+}
+
+Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
+{
+    Diff diff;
+    QStringList args = diffArguments(u"show"_s) + QStringList{u"--diff-merges=first-parent"_s,
+                       u"--date=format:%Y-%m-%d %H:%M"_s, u"--format=format:%h  %s%n%an, %ad%x00"_s,
+                       u"--end-of-options"_s, request.commit, u"--"_s};
+    if (!request.file.isEmpty()) {
+        args.append(request.file);
+    }
+    const GitResult result = runGit(request.path, args, cancel, maxBytes);
+    const qsizetype end = result.out.indexOf('\0');
+    if (!result.ok || end < 0) {
+        diff.error = result.ok ? u"%1 is not a commit, or does not change this file"_s.arg(request.commit) : result.error;
+        return diff;
+    }
+    const auto head = result.out.left(end).split('\n');
+    for (const QByteArray &row : head) {
+        diff.lines.append(infoLine(cleanText(row)));
+    }
+    const auto files = parseDiff(result.out.mid(end + 1), request.file.isEmpty() ? maxLinesFileInAll : maxLinesFile);
+    QStringList names = files.keys();
+    names.sort();
+    for (const QString &name : std::as_const(names)) {
+        if (diff.lines.size() > maxLinesAll && request.file.isEmpty()) {
+            diff.lines.append(infoLine(u"The rest is not shown, as there are very many changes"_s));
+            break;
+        }
+        addFile(diff, name, files[name], request.file.isEmpty());
+    }
+    return diff;
+}
+
+Diff readWholeFile(const DiffRequest &request, const CancelFlag &cancel)
+{
+    Diff diff;
+    QList<DiffLine> lines;
+    if (!request.commit.isEmpty()) {
+        const GitResult result = runGit(request.path, {u"show"_s, u"--no-textconv"_s, u"--end-of-options"_s,
+                                                       request.commit + u':' + request.file}, cancel, maxBytes);
+        if (!result.ok) {
+            diff.error = result.error;
+            return diff;
+        }
+        lines = linesOf(result.out, DiffLine::Context, maxLinesWholeFile, result.truncated, result.out.size());
+    } else {
+        lines = readFile(request.path + u'/' + request.file, DiffLine::Context, maxLinesWholeFile);
+        for (const FileChange &file : request.files) {
+            if (file.status == '?' || file.status == 'D' || file.binary) {
+                continue;
+            }
+            const GitResult result = runGit(request.path, diffArguments(u"diff"_s)
+                                            + QStringList{u"-U0"_s, request.against, u"--"_s, file.path}, cancel, maxBytes);
+            const auto files = parseDiff(result.out, maxLinesFile);
+            const auto changes = files.value(file.path);
+            for (const DiffLine &change : changes) {
+                if (change.kind == DiffLine::Added && change.newNumber <= lines.size()) {
+                    lines[change.newNumber - 1].changed = true;
+                }
+            }
+        }
+    }
+    addFile(diff, request.file, lines, false);
+    return diff;
+}
+
+Diff readChanges(const DiffRequest &request, const CancelFlag &cancel);
+
+void addNote(Diff &diff, const DiffRequest &request)
+{
+    int first = -1;
+    if (request.firstLine > 0) {
+        for (qsizetype i = 0; i < diff.lines.size(); i++) {
+            DiffLine &line = diff.lines[i];
+            if (line.newNumber >= request.firstLine && line.newNumber <= std::max(request.firstLine, request.lastLine)) {
+                line.marked = true;
+                first = first < 0 ? int(i) : first;
+            }
+        }
+    }
+
+    // Long notes are cut into lines of a length that can be read
+    QList<DiffLine> notes;
+    const auto paragraphs = request.note.trimmed().split(u'\n');
+    for (const QString &paragraph : paragraphs) {
+        QString row;
+        const auto words = paragraph.split(u' ');
+        for (const QString &word : words) {
+            if (!row.isEmpty() && row.size() + word.size() > 100) {
+                notes.append(infoLine(row));
+                row.clear();
+            }
+            row += (row.isEmpty() ? QString() : u" "_s) + cleanText(word.toUtf8());
+        }
+        notes.append(infoLine(row));
+    }
+    if (!request.note.trimmed().isEmpty()) {
+        for (qsizetype i = 0; i < notes.size(); i++) {
+            notes[i].kind = DiffLine::Note;
+            notes[i].text.remove(u'\r');
+            diff.lines.insert(std::max(first, 0) + i, notes[i]);
+        }
+    }
 }
 
 } // namespace
@@ -267,6 +421,18 @@ QHash<QString, QList<DiffLine>> parseDiff(const QByteArray &data, int maxLines)
 
 Diff readDiff(const DiffRequest &request, const CancelFlag &cancel)
 {
+    Diff diff = request.wholeFile ? readWholeFile(request, cancel)
+              : !request.commit.isEmpty() ? readCommit(request, cancel) : readChanges(request, cancel);
+    if (diff.error.isEmpty()) {
+        addNote(diff, request);
+    }
+    return diff;
+}
+
+namespace {
+
+Diff readChanges(const DiffRequest &request, const CancelFlag &cancel)
+{
     Diff diff;
     QList<FileChange> files = request.files;
     if (request.withHeaders) {
@@ -295,9 +461,8 @@ Diff readDiff(const DiffRequest &request, const CancelFlag &cancel)
 
     QHash<QString, QList<DiffLine>> parsed;
     if (!names.isEmpty()) {
-        GitResult result = runGit(request.path, QStringList{u"diff"_s, u"-p"_s, u"-M"_s, u"--no-color"_s,
-                                  u"--no-ext-diff"_s, u"--no-textconv"_s, u"--submodule=short"_s, u"--src-prefix=a/"_s,
-                                  u"--dst-prefix=b/"_s, request.against, u"--"_s} + names, cancel, maxBytes);
+        GitResult result = runGit(request.path, diffArguments(u"diff"_s) + QStringList{request.against, u"--"_s} + names,
+                                  cancel, maxBytes);
         if (!result.ok) {
             diff.error = result.error;
             return diff;
@@ -311,24 +476,21 @@ Diff readDiff(const DiffRequest &request, const CancelFlag &cancel)
         if (cancel && *cancel) {
             break;
         }
-        if (request.withHeaders) {
-            DiffLine header;
-            header.kind = DiffLine::File;
-            header.text = file.path;
-            diff.lines.append(header);
-        }
+        QList<DiffLine> lines;
         if (leftOut.contains(file.path)) {
-            diff.lines.append(infoLine(u"%1 changed lines. Select the file to see them."_s
-                                       .arg(QLocale().toString(std::max(file.added, 0) + std::max(file.removed, 0)))));
+            lines.append(infoLine(u"%1 changed lines. Select the file to see them."_s
+                                  .arg(QLocale().toString(std::max(file.added, 0) + std::max(file.removed, 0)))));
         } else if (file.status == '?') {
-            diff.lines += readUntracked(request.path + u'/' + file.path, maxLines);
+            lines = readFile(request.path + u'/' + file.path, DiffLine::Added, maxLines);
         } else {
-            QList<DiffLine> lines = parsed.take(file.path);
+            lines = parsed.take(file.path);
             if (lines.isEmpty() && file.status == 'A') {
                 lines.append(infoLine(u"Empty file"_s));
             }
-            diff.lines += lines;
         }
+        addFile(diff, file.path, lines, request.withHeaders);
     }
     return diff;
 }
+
+} // namespace

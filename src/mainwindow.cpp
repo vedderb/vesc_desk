@@ -1,11 +1,9 @@
 #include "mainwindow.h"
-#include "diffview.h"
+#include "filesearch.h"
 #include <QAction>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCloseEvent>
-#include <QComboBox>
-#include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -14,7 +12,6 @@
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
@@ -23,7 +20,9 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QSplitter>
+#include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -43,8 +42,8 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
 {
     mStatePool.setMaxThreadCount(2);
     mStatePool.setExpiryTimeout(5000);
-    mDiffPool.setMaxThreadCount(1);
-    mDiffPool.setExpiryTimeout(5000);
+    mAddPool.setMaxThreadCount(1);
+    mAddPool.setExpiryTimeout(5000);
     setWindowTitle(QStringLiteral(APP_NAME));
     setAcceptDrops(true);
 
@@ -64,16 +63,16 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     mTree->setContextMenuPolicy(Qt::CustomContextMenu);
     mTree->setExpandsOnDoubleClick(true);
 
-    mTitle = new QLabel;
-    mTitle->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    mTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    mCompare = new QComboBox;
-    mCompare->addItems({tr("Uncommitted Changes"), tr("Whole Branch")});
-    mCompare->setToolTip(tr("Whole Branch also has what was committed since the branch left its base"));
-    mBase = new QPushButton;
-    mBase->setToolTip(tr("The branch that this one is compared with"));
-    mView = new DiffView;
-    mView->setAcceptDrops(false); // They go to the window
+    mViewer = new Viewer;
+    auto *menu = new QToolButton;
+    menu->setText(tr("☰"));
+    menu->setToolTip(tr("Menu"));
+    menu->setAutoRaise(true);
+    menu->setPopupMode(QToolButton::InstantPopup);
+    mMenu = new QMenu(this);
+    menu->setMenu(mMenu);
+    menu->setStyleSheet(u"QToolButton::menu-indicator { image: none; }"_s);
+    makeMenu();
 
     auto *left = new QWidget;
     auto *leftLayout = new QVBoxLayout(left);
@@ -81,27 +80,16 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(0);
     leftBar->setContentsMargins(6, 6, 6, 6);
+    leftBar->addWidget(menu);
     leftBar->addWidget(add);
     leftBar->addStretch();
     leftBar->addWidget(mFollow);
     leftLayout->addLayout(leftBar);
     leftLayout->addWidget(mTree);
 
-    auto *right = new QWidget;
-    auto *rightLayout = new QVBoxLayout(right);
-    auto *rightBar = new QHBoxLayout;
-    rightLayout->setContentsMargins(0, 0, 0, 0);
-    rightLayout->setSpacing(0);
-    rightBar->setContentsMargins(6, 6, 6, 6);
-    rightBar->addWidget(mTitle, 1);
-    rightBar->addWidget(mCompare);
-    rightBar->addWidget(mBase);
-    rightLayout->addLayout(rightBar);
-    rightLayout->addWidget(mView);
-
     mSplitter = new QSplitter;
     mSplitter->addWidget(left);
-    mSplitter->addWidget(right);
+    mSplitter->addWidget(mViewer);
     mSplitter->setStretchFactor(1, 1);
     mSplitter->setChildrenCollapsible(false);
     mSplitter->setSizes({420, 780});
@@ -121,11 +109,12 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
         } else {
             mFollowTimer.stop();
             mFollowRepo = nullptr;
-            mScrollToChange = false;
         }
         save();
     });
-    connect(mView, &DiffView::userMoved, this, &MainWindow::userMoved);
+    connect(mViewer, &Viewer::userMoved, this, &MainWindow::userMoved);
+    connect(mViewer, &Viewer::currentChanged, this, &MainWindow::selectCurrent);
+    connect(mViewer, &Viewer::compareChanged, this, &MainWindow::save);
     connect(mTree, &QTreeView::pressed, this, &MainWindow::userMoved);
     connect(mTree->verticalScrollBar(), &QScrollBar::actionTriggered, this, &MainWindow::userMoved);
     connect(mTree->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this](const QItemSelection &selected) {
@@ -138,15 +127,12 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     });
     connect(mTree, &QTreeView::expanded, this, &MainWindow::save);
     connect(mTree, &QTreeView::collapsed, this, &MainWindow::save);
-    connect(mTree, &QTreeView::customContextMenuRequested, this, &MainWindow::showMenu);
-    connect(mCompare, &QComboBox::activated, this, [this](int index) {
-        if (mRepo) {
-            mRepo->setCompare(index == 1, mRepo->wantedBase());
-            updateHeader();
-            save();
+    connect(mTree, &QTreeView::customContextMenuRequested, this, &MainWindow::showContextMenu);
+    connect(mTree, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) {
+        if (const FileChange *file = mModel.file(index)) {
+            mViewer->open({mModel.repo(index), file->path}, Viewer::Keep);
         }
     });
-    connect(mBase, &QPushButton::clicked, this, &MainWindow::showBases);
 
     // The ages of the files are in minutes
     mAgeTimer.setInterval(20000);
@@ -154,12 +140,6 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     connect(&mAgeTimer, &QTimer::timeout, mTree->viewport(), qOverload<>(&QWidget::update));
     mAgeTimer.start();
 
-    mSlowDiff.setSingleShot(true);
-    mSlowDiff.setInterval(300);
-    connect(&mSlowDiff, &QTimer::timeout, this, [this]() {
-        mView->clearDiff(tr("Reading…"));
-        mTargetInView = -1;
-    });
     mFollowTimer.setSingleShot(true);
     mFollowTimer.setInterval(followMs);
     connect(&mFollowTimer, &QTimer::timeout, this, [this]() {
@@ -171,16 +151,81 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     load();
     mLoading = false;
     mSinceRefresh.start();
-    updateHeader();
 }
 
 MainWindow::~MainWindow()
 {
-    if (mDiffCancel) {
-        *mDiffCancel = true;
-    }
     disconnect(mTree->selectionModel(), nullptr, this, nullptr);
+    delete mViewer;
     qDeleteAll(findChildren<Repo *>()); // This also stops git, so that the pools do not have to wait
+}
+
+void MainWindow::makeMenu()
+{
+    auto add = [this](const QString &text, const QKeySequence &keys, auto function) {
+        QAction *action = mMenu->addAction(text, this, function);
+        action->setShortcut(keys);
+        addAction(action); // The shortcut also works when the menu is closed
+        return action;
+    };
+    add(tr("Go to File or Repository…"), Qt::CTRL | Qt::Key_P, [this]() { searchFile(); });
+    add(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { mViewer->goBack(); });
+    add(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { mViewer->goForward(); });
+    mMenu->addSeparator();
+    add(tr("Next Changed File"), Qt::CTRL | Qt::Key_Down, [this]() { changeFile(1); });
+    add(tr("Previous Changed File"), Qt::CTRL | Qt::Key_Up, [this]() { changeFile(-1); });
+    add(tr("Changes or Whole File"), Qt::CTRL | Qt::Key_D, [this]() { mViewer->toggleWholeFile(); });
+    add(tr("Find in Text"), QKeySequence::Find, [this]() { mViewer->startFind(); });
+    mMenu->addSeparator();
+    add(tr("Keep Open in a Tab"), Qt::CTRL | Qt::Key_K, [this]() { mViewer->open(mViewer->current(), Viewer::Keep); });
+    add(tr("Next Tab"), Qt::CTRL | Qt::Key_Tab, [this]() { mViewer->changeTab(1); });
+    add(tr("Previous Tab"), Qt::CTRL | Qt::SHIFT | Qt::Key_Tab, [this]() { mViewer->changeTab(-1); });
+    add(tr("Close Tab"), Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
+    mMenu->addSeparator();
+    add(tr("Follow"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
+    QAction *numbers = mMenu->addAction(tr("Repository 1 to 9 in the list\tCtrl+1 to 9"));
+    numbers->setEnabled(false);
+    for (int i = 0; i < 9; i++) {
+        auto *shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key(Qt::Key_1 + i)), this);
+        connect(shortcut, &QShortcut::activated, this, [this, i]() {
+            if (i < mModel.repos().size()) {
+                userMoved();
+                mViewer->open({mModel.repos()[i]});
+                mTree->scrollTo(mModel.index(i, 0), QAbstractItemView::PositionAtTop);
+            }
+        });
+    }
+}
+
+void MainWindow::searchFile()
+{
+    auto *search = new FileSearch(mModel.repos(), this);
+    connect(search, &FileSearch::chosen, this, [this](Repo *repo, const QString &path, int line, bool keep) {
+        userMoved();
+        Location location{repo, path};
+        location.wholeFile = !path.isEmpty() && (line > 0 || !repo->file(path));
+        location.firstLine = location.wholeFile ? line : 0;
+        mViewer->open(location, keep ? Viewer::Keep : Viewer::Preview);
+    });
+    search->open();
+}
+
+void MainWindow::changeFile(int step)
+{
+    const Location location = mViewer->current();
+    QModelIndex index = location.repo ? mModel.find(location.repo, location.path) : QModelIndex();
+    if (!index.isValid() && location.repo) {
+        index = mModel.find(location.repo);
+    }
+    // Also into the next repository
+    do {
+        index = !index.isValid() ? mModel.index(0, 0) : step > 0 ? mTree->indexBelow(index) : mTree->indexAbove(index);
+    } while (index.isValid() && !mModel.file(index));
+    if (const FileChange *file = mModel.file(index)) {
+        userMoved();
+        mViewer->open({mModel.repo(index), file->path});
+        mTree->scrollTo(index);
+    }
 }
 
 void MainWindow::load()
@@ -192,7 +237,20 @@ void MainWindow::load()
     for (int i = 0; i < count; i++) {
         mSettings.setArrayIndex(i);
         addRepo(mSettings.value("path"_L1).toString(), mSettings.value("wholeBranch"_L1, true).toBool(),
-                mSettings.value("base"_L1).toString(), mSettings.value("expanded"_L1, true).toBool());
+                mSettings.value("base"_L1).toString(), mSettings.value("expanded"_L1, true).toBool())
+            ->setColorIndex(mSettings.value("color"_L1, i).toInt());
+    }
+    mSettings.endArray();
+    const int tabs = mSettings.beginReadArray("tabs"_L1);
+    for (int i = 0; i < tabs; i++) {
+        mSettings.setArrayIndex(i);
+        const QString path = mSettings.value("repository"_L1).toString();
+        for (Repo *repo : mModel.repos()) {
+            if (repo->path() == path) {
+                mViewer->open({repo, mSettings.value("file"_L1).toString(), mSettings.value("wholeFile"_L1).toBool()},
+                              Viewer::Keep);
+            }
+        }
     }
     mSettings.endArray();
 }
@@ -212,6 +270,20 @@ void MainWindow::save()
         mSettings.setValue("wholeBranch"_L1, repo->wholeBranch());
         mSettings.setValue("base"_L1, repo->wantedBase());
         mSettings.setValue("expanded"_L1, mTree->isExpanded(mModel.index(i, 0)));
+        mSettings.setValue("color"_L1, repo->colorIndex());
+    }
+    mSettings.endArray();
+    mSettings.remove("tabs"_L1);
+    mSettings.beginWriteArray("tabs"_L1);
+    int index = 0;
+    const QList<Location> tabs = mViewer->keptTabs();
+    for (const Location &location : tabs) {
+        if (location.commit.isEmpty()) {
+            mSettings.setArrayIndex(index++);
+            mSettings.setValue("repository"_L1, location.repo->path());
+            mSettings.setValue("file"_L1, location.path);
+            mSettings.setValue("wholeFile"_L1, location.wholeFile);
+        }
     }
     mSettings.endArray();
 }
@@ -271,6 +343,16 @@ Repo *MainWindow::addRepo(const QString &path, bool wholeBranch, const QString &
         }
     }
     auto *repo = new Repo(path, wholeBranch, base, &mStatePool, this);
+    int color = 0; // The first one that no other has
+    auto used = [&]() {
+        return std::any_of(mModel.repos().cbegin(), mModel.repos().cend(), [&](const Repo *other) {
+            return other->colorIndex() == color;
+        });
+    };
+    while (used()) {
+        color++;
+    }
+    repo->setColorIndex(color);
     connect(repo, &Repo::updated, this, &MainWindow::repoUpdated);
     mModel.addRepo(repo);
     mTree->setExpanded(mModel.find(repo), expanded);
@@ -285,7 +367,7 @@ void MainWindow::addFolders(const QStringList &folders, bool offerMore)
         QStringList without; // Folders that are in no repository
         QList<Offer> worktrees, inside;
     };
-    mDiffPool.start([this, folders, offerMore]() {
+    mAddPool.start([this, folders, offerMore]() {
         Found found;
         for (const QString &folder : folders) {
             const QString path = findRepository(folder);
@@ -377,16 +459,11 @@ void MainWindow::offerRepos(const QString &text, const QList<Offer> &offers)
 
 void MainWindow::removeRepo(Repo *repo)
 {
-    if (mFollowRepo == repo) {
-        mFollowRepo = nullptr;
-    }
-    if (mRepo == repo) {
-        showChanges(nullptr, QString());
-    }
+    mViewer->repoRemoved(repo);
     mUpdatingTree = true;
     mModel.removeRepo(repo);
     mUpdatingTree = false;
-    selectInTree(mRepo, mPath, false);
+    selectCurrent();
     delete repo;
     save();
 }
@@ -405,24 +482,24 @@ void MainWindow::repoUpdated(Repo *repo, const QSet<QString> &changedFiles, cons
     mUpdatingTree = true;
     mModel.updateRepo(repo);
     mUpdatingTree = false;
-    selectInTree(mRepo, mPath, false);
+    selectCurrent();
     if (anchor.isValid()) {
         QScrollBar *bar = mTree->verticalScrollBar();
         bar->setValue(bar->value() + mTree->visualRect(anchor).top() - before);
     }
 
-    if (repo == mRepo) {
-        const FileChange *file = mPath.isEmpty() ? nullptr : repo->file(mPath);
-        if (mPath.isEmpty() || repo->state().against != mShownAgainst || mShownFile != (file ? *file : FileChange())) {
-            startDiff();
-        }
-        updateHeader();
-    }
-    if (!mRepo) {
+    mViewer->repoUpdated(repo);
+    if (!mViewer->current().repo) {
         goToNewest(true);
     } else if (!newest.isEmpty() && mFollow->isChecked()) {
         followTo(repo, newest);
     }
+}
+
+void MainWindow::selectCurrent()
+{
+    const Location location = mViewer->current();
+    selectInTree(location.repo, location.commit.isEmpty() ? location.path : QString(), false);
 }
 
 void MainWindow::selectInTree(Repo *repo, const QString &path, bool scroll)
@@ -475,8 +552,11 @@ void MainWindow::goToNewest(bool onlyWhenAllAreRead)
 void MainWindow::followTo(Repo *repo, const QString &path)
 {
     // Stay with the kind of view that the user has
-    const QString target = mRepo && mPath.isEmpty() ? QString() : path;
-    const bool other = repo != mRepo || target != mPath;
+    const Location current = mViewer->current();
+    const bool all = current.repo && current.path.isEmpty() && current.commit.isEmpty();
+    Location location{repo, all ? QString() : path};
+    location.wholeFile = !all && current.repo == repo && current.path == path && current.wholeFile;
+    const bool other = !current.isSameFile(location);
     if (other && mFollowTimer.isActive()) {
         mFollowRepo = repo;
         mFollowPath = path;
@@ -485,175 +565,22 @@ void MainWindow::followTo(Repo *repo, const QString &path)
     mFollowRepo = nullptr;
     if (other) {
         mFollowTimer.start();
-        showChanges(repo, target);
-        mScrollToFile = path;
-    } else {
-        mScrollToChange = mDiffRunning;
+        mViewer->open(location, Viewer::Follow);
     }
-    if (target.isEmpty()) {
-        selectInTree(repo, target, false);
-        mUpdatingTree = true;
-        mTree->scrollTo(mModel.find(repo, path));
-        mUpdatingTree = false;
-    } else {
-        selectInTree(repo, target, true);
-    }
+    mViewer->scrollToChange(path);
+
+    const QModelIndex index = mModel.find(repo, path);
+    mUpdatingTree = true;
+    mTree->scrollTo(index);
+    mUpdatingTree = false;
 }
 
 void MainWindow::showChanges(Repo *repo, const QString &path)
 {
-    if (repo == mRepo && path == mPath) {
-        return;
-    }
-    mRepo = repo;
-    mPath = path;
-    mTarget++;
-    mScrollToChange = false;
-    mScrollToFile.clear();
-    updateHeader();
-    selectInTree(repo, path, false);
-    if (repo) {
-        startDiff();
-        mSlowDiff.start();
-    } else {
-        mSlowDiff.stop();
-        mView->clearDiff(QString());
-        mTargetInView = -1;
-    }
+    mViewer->open({repo, path});
 }
 
-void MainWindow::startDiff()
-{
-    if (mDiffRunning) {
-        mDiffAgain = true;
-        if (mTarget != mRunningTarget) {
-            *mDiffCancel = true; // Nobody waits for it any more
-        }
-        return;
-    }
-    if (!mRepo) {
-        return;
-    }
-
-    DiffRequest request;
-    request.path = mRepo->path();
-    request.against = mRepo->state().against;
-    if (mPath.isEmpty()) {
-        request.files = mRepo->state().files;
-        request.withHeaders = true;
-    } else {
-        const FileChange *file = mRepo->file(mPath);
-        mShownFile = file ? *file : FileChange();
-        if (file) {
-            request.files.append(*file);
-        }
-    }
-    mShownAgainst = request.against;
-
-    mDiffRunning = true;
-    mDiffAgain = false;
-    mRunningTarget = mTarget;
-    mDiffCancel = std::make_shared<std::atomic_bool>(false);
-    mDiffPool.start([this, request, cancel = mDiffCancel, target = mTarget]() {
-        const Diff diff = readDiff(request, cancel);
-        // The pool is a part of the window, which waits for it before it is gone
-        QMetaObject::invokeMethod(this, [this, target, diff]() { diffDone(target, diff); }, Qt::QueuedConnection);
-    });
-}
-
-void MainWindow::diffDone(int target, const Diff &diff)
-{
-    mDiffRunning = false;
-    const bool cancelled = *mDiffCancel;
-    const bool again = mDiffAgain;
-    if (target == mTarget && !cancelled) {
-        mSlowDiff.stop();
-        int line = -1;
-        if (mTargetInView == target) {
-            line = mView->updateDiff(diff);
-        } else {
-            mView->setDiff(diff);
-        }
-        mTargetInView = target;
-        if (diff.lines.isEmpty()) {
-            mView->clearDiff(!diff.error.isEmpty() ? diff.error
-                             : !mRepo->state().error.isEmpty() ? mRepo->state().error : tr("No changes"));
-        } else if (!mScrollToFile.isEmpty()) {
-            mView->showLine(mPath.isEmpty() ? mView->findFile(mScrollToFile) : -1);
-        } else if (mScrollToChange && line >= 0) {
-            mView->showLine(line);
-        }
-        mScrollToFile.clear();
-        mScrollToChange = mScrollToChange && again;
-    }
-    if (again) {
-        startDiff();
-    }
-}
-
-void MainWindow::updateHeader()
-{
-    mCompare->setVisible(mRepo);
-    mBase->setVisible(mRepo && mRepo->wholeBranch());
-    if (!mRepo) {
-        mTitle->setText(mModel.repos().isEmpty()
-                        ? tr("Add a folder with a git repository, or drop it on this window, to see its changes here.")
-                        : tr("Select a repository or a file to see its changes."));
-        return;
-    }
-    mTitle->setTextFormat(Qt::PlainText);
-    mTitle->setText(mPath.isEmpty() ? tr("All changes in %1").arg(mRepo->name())
-                                    : tr("%1 in %2").arg(mPath, mRepo->name()));
-    mTitle->setToolTip(mPath.isEmpty() ? QDir::toNativeSeparators(mRepo->path()) : mPath);
-    mCompare->setCurrentIndex(mRepo->wholeBranch() ? 1 : 0);
-    const QString base = !mRepo->wantedBase().isEmpty() ? mRepo->wantedBase() : mRepo->state().base;
-    mBase->setText(base.isEmpty() ? tr("Select Base…") : tr("Since %1").arg(base));
-}
-
-void MainWindow::showBases()
-{
-    mDiffPool.start([this, repo = QPointer<Repo>(mRepo), path = mRepo->path()]() {
-        const QStringList branches = listBranches(path);
-        QMetaObject::invokeMethod(this, [this, repo, branches]() {
-            if (!repo) {
-                return;
-            }
-            auto choose = [this, repo](const QString &base) {
-                if (repo) {
-                    repo->setCompare(true, base);
-                    updateHeader();
-                    save();
-                }
-            };
-            auto *menu = new QMenu(this);
-            menu->setAttribute(Qt::WA_DeleteOnClose);
-            auto addBase = [&](const QString &text, const QString &base) {
-                QAction *action = menu->addAction(text, this, [choose, base]() { choose(base); });
-                action->setCheckable(true);
-                action->setChecked(repo->wantedBase() == base);
-            };
-            addBase(tr("Find Automatically"), QString());
-            menu->addSeparator();
-            for (const QString &branch : branches.first(std::min<qsizetype>(branches.size(), 25))) {
-                if (branch != repo->state().branch) {
-                    addBase(QString(branch).replace(u'&', "&&"_L1), branch);
-                }
-            }
-            menu->addSeparator();
-            menu->addAction(tr("Other…"), this, [this, repo, choose]() {
-                bool ok = false;
-                const QString base = QInputDialog::getText(this, tr("Base"), tr("Branch, tag or commit:"),
-                                                           QLineEdit::Normal, repo ? repo->wantedBase() : QString(), &ok);
-                if (ok) {
-                    choose(base.trimmed());
-                }
-            });
-            menu->popup(mBase->mapToGlobal(QPoint(0, mBase->height())));
-        }, Qt::QueuedConnection);
-    });
-}
-
-void MainWindow::showMenu(const QPoint &pos)
+void MainWindow::showContextMenu(const QPoint &pos)
 {
     const QModelIndex index = mTree->indexAt(pos);
     Repo *repo = mModel.repo(index);
@@ -664,6 +591,8 @@ void MainWindow::showMenu(const QPoint &pos)
     menu->setAttribute(Qt::WA_DeleteOnClose);
     if (const FileChange *file = mModel.file(index)) {
         const QString path = repo->path() + u'/' + file->path;
+        const Location location{repo, file->path};
+        menu->addAction(tr("Open in a New Tab"), this, [this, location]() { mViewer->open(location, Viewer::Keep); });
         QAction *open = menu->addAction(tr("Open File"), this, [path]() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(path));
         });

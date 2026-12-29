@@ -91,6 +91,8 @@ QString findRepository(const QString &folder); // Top folder of the repository, 
 QList<Worktree> listWorktrees(const QString &path); // Only those that exist
 QStringList listBranches(const QString &path); // The most recent ones first
 
+QStringList listFiles(const QString &path); // All of them that git does not ignore
+
 // All folders that can have files that matter. Not those that git ignores and not other repositories inside this one.
 // complete is false when there are too many.
 QStringList listFolders(const QString &path, bool &complete, const CancelFlag &cancel = {});

@@ -16,10 +16,13 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 add_library(core STATIC
     src/git.cpp src/git.h
     src/diff.cpp src/diff.h
+    src/highlight.cpp src/highlight.h
     src/folderwatcher.cpp src/folderwatcher.h
     src/repo.cpp src/repo.h
     src/repomodel.cpp src/repomodel.h
     src/diffview.cpp src/diffview.h
+    src/viewer.cpp src/viewer.h
+    src/filesearch.cpp src/filesearch.h
     src/mainwindow.cpp src/mainwindow.h)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Widgets)
@@ -35,7 +38,7 @@ option(BUILD_TESTING "Build the tests" ON)
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    foreach(test git live window)
+    foreach(test git highlight live window)
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
         target_link_libraries(test_${test} PRIVATE core Qt6::Test)
         add_test(NAME ${test} COMMAND test_${test})

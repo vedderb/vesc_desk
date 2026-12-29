@@ -1,19 +1,16 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
-#include "diff.h"
 #include "repomodel.h"
+#include "viewer.h"
 #include <QElapsedTimer>
 #include <QMainWindow>
 #include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
 
-class DiffView;
 class QCheckBox;
-class QComboBox;
-class QLabel;
-class QPushButton;
+class QMenu;
 class QSplitter;
 class QTreeView;
 
@@ -33,6 +30,7 @@ public:
     void setFollow(bool follow);
     bool follow() const;
     const RepoModel *model() const { return &mModel; }
+    Viewer *viewer() const { return mViewer; }
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -43,57 +41,40 @@ protected:
 private:
     struct Offer { QString path, note; };
 
+    void makeMenu();
     void load();
     void save();
     void offerRepos(const QString &text, const QList<Offer> &offers);
     void removeRepo(Repo *repo);
     void repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const QString &newest);
     void selectInTree(Repo *repo, const QString &path, bool scroll);
-    void updateHeader();
-    void showMenu(const QPoint &pos);
-    void showBases();
+    void selectCurrent(); // What the viewer shows
+    void showContextMenu(const QPoint &pos);
     void userMoved(); // The view stays where the user went
     void goToNewest(bool onlyWhenAllAreRead);
     void followTo(Repo *repo, const QString &path);
-    void startDiff();
-    void diffDone(int target, const Diff &diff);
+    void searchFile();
+    void changeFile(int step); // To the next one in the list
 
     QSettings mSettings;
     RepoModel mModel;
     QThreadPool mStatePool;
-    QThreadPool mDiffPool;
+    QThreadPool mAddPool;
     QTimer mAgeTimer;
     QElapsedTimer mSinceRefresh;
     bool mLoading = true;
     bool mUpdatingTree = false; // The selection does not come from the user
+    QList<QPair<QString, QString>> mTabsToOpen; // Repository and file, from the last time
 
     QSplitter *mSplitter;
     QTreeView *mTree;
     QCheckBox *mFollow;
-    QLabel *mTitle;
-    QComboBox *mCompare;
-    QPushButton *mBase;
-    DiffView *mView;
+    QMenu *mMenu;
+    Viewer *mViewer;
 
-    // What is shown on the right
-    Repo *mRepo = nullptr;
-    QString mPath; // Empty for all changes of the repository
-    FileChange mShownFile; // As it was when its diff was read
-    QString mShownAgainst;
-    int mTarget = 0; // Counts up each time something else is shown
-    int mTargetInView = -1; // The one that the diff in the view belongs to
-    int mRunningTarget = -1; // The one that is being read
-    CancelFlag mDiffCancel;
-    bool mDiffRunning = false;
-    bool mDiffAgain = false;
-    QTimer mSlowDiff;
-
-    // Following
     QTimer mFollowTimer; // Runs for a moment after each jump, so that two agents do not make it flicker
-    Repo *mFollowRepo = nullptr; // Where to go when it is done
+    QPointer<Repo> mFollowRepo; // Where to go when it is done
     QString mFollowPath;
-    bool mScrollToChange = false;
-    QString mScrollToFile;
 };
 
 #endif // MAINWINDOW_H

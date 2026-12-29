@@ -20,16 +20,22 @@ public:
     void setDiff(const Diff &diff); // For another one
 
     void showLine(int line); // With some lines before it
+    int firstMarked() const; // The first line of the range that is pointed out, or -1
+    QPair<int, int> visibleNumbers() const; // Line numbers of the new file, 0 when there are none
+    QPair<int, int> selectedNumbers() const;
     int findFile(const QString &path) const; // The line with its header, or -1
     const QList<DiffLine> &lines() const { return mLines; } // Without their text
 
 signals:
     void userMoved(); // The user scrolled or clicked
+    void backPressed(); // On the mouse
+    void forwardPressed();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
+    void scrollContentsBy(int dx, int dy) override;
     void mousePressEvent(QMouseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
 
@@ -38,12 +44,15 @@ private:
     void paintGutter(QPaintEvent *event);
     void updateGutter();
     void updateFont();
+    void highlightVisible();
+    QPair<int, int> numbersBetween(int first, int last) const;
     QColor lineColor(DiffLine::Kind kind) const;
     template <typename Function> void forVisibleLines(Function function);
 
     QList<DiffLine> mLines; // As many as there are lines in the document, or none
     QWidget *mGutter;
     int mNumberWidth = 0;
+    bool mHasOldNumbers = false;
 };
 
 #endif // DIFFVIEW_H

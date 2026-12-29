@@ -7,7 +7,9 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QPushButton>
+#include <QLineEdit>
 #include <QRegularExpression>
+#include <QTabBar>
 #include <QScrollBar>
 #include <QTextBlock>
 #include <QTreeView>
@@ -185,6 +187,103 @@ private slots:
         window.grab();
     }
 
+    void tabsAndHistory()
+    {
+        TempRepo a(u"first"_s);
+        a.write(u"src/a.cpp"_s, numbered(1, 300));
+        a.write(u"src/same.cpp"_s, "int same;\n");
+        a.commit("Start");
+        a.git({"worktree", "add", "-q", "-b", "work", "../second"});
+        const QString second = QDir::cleanPath(a.path + u"/../second"_s);
+        a.write(u"src/a.cpp"_s, numbered(1, 100) + "new\n" + numbered(101, 300));
+        QTemporaryDir dir;
+        MainWindow window(dir.filePath(u"settings.ini"_s));
+        window.show();
+        Repo *one = window.addRepo(a.path);
+        Repo *two = window.addRepo(second);
+        QVERIFY(one->color() != two->color());
+        QTRY_VERIFY(one->file(u"src/a.cpp"_s) && !two->state().branch.isEmpty());
+        window.setFollow(false);
+        Viewer *viewer = window.viewer();
+        auto *tabs = window.findChild<QTabBar *>();
+        QTRY_VERIFY(shown(window).contains(u"new"_s));
+
+        // A file without changes, at a line and with a note
+        viewer->open({one, u"src/a.cpp"_s}, Viewer::Keep);
+        Location location{two, u"src/a.cpp"_s, true};
+        location.firstLine = 200;
+        location.lastLine = 202;
+        location.note = u"<b>Here</b> it is"_s;
+        viewer->open(location);
+        QTRY_VERIFY(shown(window).contains(u"<b>Here</b> it is\nline 200"_s));
+        DiffView *view = viewer->view();
+        QVERIFY(view->visibleNumbers().first > 150 && view->visibleNumbers().first <= 200);
+        QVERIFY(view->lines()[200].marked && view->lines()[202].marked && !view->lines()[203].marked);
+
+        // The same name from two worktrees
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->tabText(0), u"a.cpp · first"_s);
+        QCOMPARE(tabs->tabText(1), u"a.cpp · second"_s);
+        QVERIFY(window.findChild<QLabel *>(u"place"_s)->text().contains(u"second · worktree of first · branch work"_s));
+
+        // The tab that is not kept is used again, and back goes to the place in the file
+        const int top = view->verticalScrollBar()->value();
+        viewer->open({two, u"src/same.cpp"_s, true});
+        QTRY_COMPARE(shown(window), u"int same;"_s);
+        QCOMPARE(tabs->count(), 2);
+        viewer->goBack();
+        QTRY_VERIFY(shown(window).contains(u"line 200"_s));
+        QTRY_COMPARE(view->verticalScrollBar()->value(), top);
+        viewer->goBack();
+        QTRY_VERIFY(shown(window).startsWith(u"@@"_s));
+        QCOMPARE(tabs->currentIndex(), 0);
+        viewer->goForward();
+        viewer->goForward();
+        QTRY_COMPARE(shown(window), u"int same;"_s);
+        QVERIFY(!viewer->canGoForward());
+
+        // The whole file shows which lines changed, and stays there when it changes
+        viewer->open({one, u"src/a.cpp"_s, true});
+        QTRY_COMPARE(view->lines().size(), 301);
+        QVERIFY(view->lines()[100].changed && !view->lines()[101].changed);
+        a.write(u"src/a.cpp"_s, numbered(1, 100) + "new\nnewer\n" + numbered(101, 300));
+        QTRY_COMPARE_WITH_TIMEOUT(view->lines().size(), 302, 2000);
+
+        // A commit
+        a.commit("Another");
+        Location commit{one};
+        commit.commit = u"HEAD"_s;
+        viewer->open(commit);
+        QTRY_VERIFY(shown(window).contains(u"  Another\nTest, "_s));
+        QVERIFY(shown(window).contains(u"\nsrc/a.cpp\n@@"_s));
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), u"first @ HEAD"_s);
+        window.grab();
+
+        // The search
+        for (QAction *action : window.actions()) {
+            if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_P)) {
+                action->trigger();
+            }
+        }
+        auto *search = window.findChild<QDialog *>();
+        QVERIFY(search);
+        auto *text = search->findChild<QLineEdit *>();
+        auto *list = search->findChild<QListWidget *>();
+        QTest::keyClicks(text, u"same second"_s);
+        QTRY_COMPARE(list->count(), 1);
+        QTest::keyClick(text, Qt::Key_Return);
+        QTRY_COMPARE(shown(window), u"int same;"_s);
+        QCOMPARE(viewer->current().repo.data(), two);
+
+        viewer->closeTab();
+        QCOMPARE(tabs->count(), 1);
+        viewer->closeTab();
+        QCOMPARE(tabs->count(), 0);
+        QCOMPARE(shown(window), QString());
+        viewer->goBack();
+        QTRY_VERIFY(!shown(window).isEmpty());
+    }
+
     void dropAndChoose()
     {
         TempRepo temp;
@@ -228,9 +327,9 @@ private slots:
                 button->click();
             }
         }
-        QTRY_VERIFY(window.findChild<QMenu *>());
+        QTRY_VERIFY(window.findChild<QMenu *>(u"bases"_s));
         QStringList names;
-        for (QAction *action : window.findChild<QMenu *>()->actions()) {
+        for (QAction *action : window.findChild<QMenu *>(u"bases"_s)->actions()) {
             names.append(action->text());
             if (action->text() == u"other"_s) {
                 action->trigger();
@@ -254,12 +353,12 @@ private slots:
             window.model()->repos()[1]->setCompare(true, u"some/branch"_s);
             window.model()->repos()[0]->setCompare(false, QString());
             window.setFollow(false);
-            window.resize(700, 500);
+            window.resize(760, 500);
             window.close();
         }
         MainWindow window(settings);
         window.show();
-        QCOMPARE(window.size(), QSize(700, 500));
+        QCOMPARE(window.size(), QSize(760, 500));
         QCOMPARE(window.model()->repos().size(), 2);
         QCOMPARE(window.model()->repos()[0]->path(), a.path);
         QCOMPARE(window.model()->repos()[0]->wholeBranch(), false);

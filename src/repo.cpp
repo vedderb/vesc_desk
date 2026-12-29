@@ -2,6 +2,8 @@
 #include <QCoreApplication>
 #include <QPointer>
 
+using namespace Qt::StringLiterals;
+
 namespace {
 constexpr int waitMs = 150; // Collects many changes into one update
 constexpr int maxWaitMs = 2000;
@@ -35,6 +37,28 @@ const FileChange *Repo::file(const QString &path) const
         }
     }
     return nullptr;
+}
+
+QString Repo::place() const
+{
+    QString text = name();
+    if (!mState.project.isEmpty() && mState.project != name()) {
+        text += u" · worktree of "_s + mState.project;
+    }
+    if (!mState.branch.isEmpty()) {
+        text += (mState.branch.startsWith("detached"_L1) ? u" · "_s : u" · branch "_s) + mState.branch;
+    }
+    if (!mState.operation.isEmpty()) {
+        text += u" · "_s + mState.operation;
+    }
+    return text;
+}
+
+QColor Repo::color() const
+{
+    static const QColor colors[] = {{0x3d, 0x8b, 0xe8}, {0xe8, 0x8a, 0x1a}, {0x2f, 0xa8, 0x5c}, {0xb0, 0x5f, 0xd8},
+                                    {0xd9, 0x4f, 0x7e}, {0x1f, 0xa8, 0xb0}, {0xb8, 0x96, 0x10}, {0x8a, 0x76, 0x62}};
+    return colors[mColorIndex % 8];
 }
 
 void Repo::setCompare(bool wholeBranch, const QString &wantedBase)

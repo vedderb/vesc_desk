@@ -55,11 +55,14 @@ int main(int argc, char *argv[])
 
     QTemporaryDir dir;
     MainWindow window(dir.filePath(u"settings.ini"_s));
-    window.resize(1160, 640);
+    window.resize(1240, 700);
     window.addRepo(kettle.path);
     window.addRepo(tree);
     window.show();
     QTest::qWait(1000);
+    window.viewer()->open({window.model()->repos()[1], u"src/kettle.h"_s}, Viewer::Keep);
+    window.viewer()->open({window.model()->repos()[0], u"src/kettle.h"_s}, Viewer::Keep);
+    QTest::qWait(300);
     kettle.write(u"src/kettle.h"_s, "class Kettle\n{\n    void setOn(bool on);\n    float heatRate(int liters) const;\n};\n");
     QTest::qWait(300);
     kettle.write(u"src/kettle.cpp"_s, source(true));
