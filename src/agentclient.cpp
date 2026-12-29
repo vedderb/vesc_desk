@@ -18,6 +18,7 @@
     */
 
 #include "agentclient.h"
+#include "reposet.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -86,6 +87,25 @@ QString connectError(QLocalSocket::LocalSocketError error, const QString &window
            "Go on without the window, or run this outside of the sandbox."_s;
 }
 
+// The files of the sockets are still there when a window did not end as it should
+QStringList openWindows()
+{
+    QStringList windows;
+#ifdef Q_OS_UNIX
+    const QFileInfo any(socketPath(u"*"_s));
+    const QStringList files = any.dir().entryList({any.fileName()}, QDir::System);
+    for (const QString &file : files) {
+        const QString window = file.section(u'-', 1).section(u'.', 0, 0);
+        QLocalSocket socket;
+        socket.connectToServer(socketPath(window));
+        if (socket.waitForConnected(500)) {
+            windows.append(window);
+        }
+    }
+#endif
+    return windows;
+}
+
 } // namespace
 
 QString shellQuoted(const QString &text)
@@ -133,18 +153,26 @@ QString socketPath(const QString &window)
 
 bool isAgentCommand(const QString &name)
 {
-    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s}.contains(name);
+    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"check"_s}.contains(name);
 }
 
 QString helpText(const QString &program)
 {
     return uR"(Shows the changes in git repositories and worktrees while they are made.
 
-  %1                    Open the window, or bring it forward when it is open
-  %1 <folder>...        The same, and add the repositories to the list
+  %1                    Go on with the window that was used last, with everything as it was
+  %1 <folder>...        Add the repositories to the list of the main window
   %1 <file>.md          Open the set of repositories that a Markdown file describes, in a window of its own.
-                               Each one is a list item with a link to its folder: - [firmware](../firmware): What it is
   %1 <file>.repowatch   Open a window that was saved
+
+A set of repositories is a Markdown file with one list item for each, which starts with a link to its folder. The folder is
+relative to the file. The text after it says what the repository is, for the user and for agents. The rest is free text.
+
+      # Kettle
+      - [firmware](../firmware): Runs in the kettle, C
+      - [app](../app): The program for phones. Its protocol.cpp has to fit to protocol.c of the firmware
+
+  %1 check <file>.md    Say which repositories are in it and what is wrong with them. Needs no window.
 
 Commands for agents. They change what the window shows, never a file or a repository. The user has to allow them with
 Agents in the window.
@@ -163,9 +191,38 @@ Agents in the window.
   %1 attach <id>        Check the connection to the window with this ID, and say what can be done with it
 
   --name <name>                Who you are, for the user to see, e.g. "Claude"
-  --window <id>                Another window than the first one
+  --window <id>                Which window, when several are open
+  --main                       Open the main window and not the one that was used last
   --version
 )"_s.arg(program);
+}
+
+// For who writes the file by hand
+static int checkSet(const QString &file)
+{
+    if (!QFileInfo(file).isFile()) {
+        return fail(u"%1 does not exist"_s.arg(file));
+    }
+    const RepoSet set = readRepoSet(file);
+    if (set.repos.isEmpty()) {
+        return fail(u"There are no repositories in %1. Each one is a list item that starts with a link to its folder, such as:\n"
+                    "- [firmware](../firmware): What it is"_s.arg(file));
+    }
+    QString text = u"%1, %2 in the set:\n"_s.arg(set.title.isEmpty() ? u"No title"_s : set.title).arg(set.repos.size());
+    int wrong = 0;
+    for (const RepoSet::Entry &repo : set.repos) {
+        const bool exists = QFileInfo(repo.path).isDir();
+        const bool ok = exists && !findRepository(repo.path).isEmpty();
+        wrong += !ok;
+        text += u"- %1: %2\n"_s.arg(repo.path, !exists ? u"WRONG, the folder does not exist"_s
+                                     : !ok ? u"WRONG, this is not a git repository"_s
+                                     : repo.about.isEmpty() ? u"ok, but nothing says what it is"_s : u"ok, "_s + repo.about);
+    }
+    if (wrong > 0) {
+        return fail(text + u"%1 of them can not be shown"_s.arg(wrong));
+    }
+    print(stdout, text + u"Open it with: %1 %2"_s.arg(shellQuoted(programPath()), shellQuoted(QFileInfo(file).absoluteFilePath())));
+    return 0;
 }
 
 bool activateOther(const QString &window, const QStringList &folders, bool all)
@@ -187,8 +244,11 @@ bool activateOther(const QString &window, const QStringList &folders, bool all)
 int runAgentCommand(const QStringList &arguments)
 {
     const QString command = arguments[0];
+    if (command == "check"_L1) {
+        return arguments.size() == 2 ? checkSet(arguments[1]) : fail(u"check needs a .md file. See --help."_s);
+    }
     const QString folder = QDir::currentPath();
-    QString window = u"main"_s;
+    QString window;
     QString name = qEnvironmentVariableIsSet("CLAUDECODE") ? u"Claude"_s : u"An agent"_s;
     QJsonArray places;
 
@@ -234,6 +294,14 @@ int runAgentCommand(const QStringList &arguments)
     }
     if ((command == "show"_L1 || command == "add"_L1) && places.isEmpty()) {
         return fail(u"%1 needs a file or a folder. See --help."_s.arg(command));
+    }
+
+    if (window.isEmpty()) {
+        const QStringList open = openWindows();
+        if (open.size() > 1 && !open.contains("main"_L1)) {
+            return fail(u"Several windows are open. Choose one with --window <id>: %1"_s.arg(open.join(u", "_s)));
+        }
+        window = open.size() == 1 ? open[0] : u"main"_s;
     }
 
     QLocalSocket socket;

@@ -635,7 +635,7 @@ void Viewer::startComment()
     comment.location.top = -1;
     comment.code = selection.code;
     mEdited = -1;
-    mCommentBox->start(comment, mView->mapTo(this, selection.below));
+    mCommentBox->start(comment, selection.rect.translated(mView->mapTo(this, QPoint())));
 }
 
 void Viewer::editComment(int index)
@@ -645,7 +645,7 @@ void Viewer::editComment(int index)
         mEdited = index;
         Comment comment = mComments[index];
         comment.sent = false;
-        mCommentBox->start(comment, mView->geometry().center() - QPoint(mCommentBox->width() / 2, 0));
+        mCommentBox->start(comment, QRect(mView->mapTo(this, mView->rect().center()), QSize()));
     }
 }
 

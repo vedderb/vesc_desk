@@ -18,10 +18,14 @@
     */
 
 #include "reposet.h"
+#include "agentclient.h"
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
+#include <QSettings>
 #include <QStringList>
 #include <QUrl>
 #include <algorithm>
@@ -31,6 +35,12 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr qint64 maxSize = 1 << 20;
+
+// For what is around the folder that the program was started from, which can be the home folder
+constexpr int levelsDown = 3;
+constexpr int levelsUp = 3;
+constexpr int maxFolders = 3000;
+constexpr int maxFindMs = 2000;
 
 QString toPath(const QString &link, const QDir &folder)
 {
@@ -124,4 +134,76 @@ bool addToRepoSet(const QString &fileName, const QList<RepoSet::Entry> &repos, Q
         return false;
     }
     return true;
+}
+
+QString settingsForSet(const QString &file)
+{
+    const QString path = QFileInfo(file).absoluteFilePath();
+    const QString main = QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral(APP_NAME),
+                                   QStringLiteral(APP_NAME)).fileName();
+    return u"%1/sets/%2-%3.repowatch"_s.arg(QFileInfo(main).path(), QFileInfo(file).completeBaseName(), windowIdFor(path));
+}
+
+QList<RepoSetFile> findRepoSets(const QString &folder, const CancelFlag &cancel)
+{
+    QElapsedTimer timer;
+    timer.start();
+    auto stopped = [&]() { return (cancel && *cancel) || timer.elapsed() > maxFindMs; };
+
+    QList<RepoSetFile> sets;
+    QSet<QString> known;
+    auto check = [&](const QFileInfo &file) {
+        const QString path = file.canonicalFilePath();
+        if (path.isEmpty() || file.size() > maxSize || known.contains(path)) {
+            return;
+        }
+        known.insert(path);
+        const RepoSet set = readRepoSet(path);
+        // Other pages have lists with links to folders too, but not to repositories
+        const bool isSet = std::any_of(set.repos.cbegin(), set.repos.cend(), [](const RepoSet::Entry &repo) {
+            return QFileInfo::exists(repo.path + "/.git"_L1);
+        });
+        if (isSet) {
+            sets.append({path, set.title.isEmpty() ? file.completeBaseName() : set.title, int(set.repos.size()),
+                         file.lastModified().toMSecsSinceEpoch()});
+        }
+    };
+    auto checkFolder = [&](const QDir &dir) {
+        const QFileInfoList files = dir.entryInfoList({u"*.md"_s}, QDir::Files);
+        for (const QFileInfo &file : files) {
+            check(file);
+        }
+    };
+
+    const QFileInfoList opened = QFileInfo(settingsForSet(u"any.md"_s)).dir().entryInfoList({u"*.repowatch"_s}, QDir::Files);
+    for (const QFileInfo &settings : opened) {
+        check(QFileInfo(QSettings(settings.filePath(), QSettings::IniFormat).value("set"_L1).toString()));
+    }
+
+    QDir above(folder);
+    for (int i = 0; i < levelsUp && above.cdUp() && !stopped(); i++) {
+        checkFolder(above);
+    }
+    QStringList level{folder};
+    int count = 0;
+    for (int depth = 0; depth <= levelsDown && !level.isEmpty(); depth++) {
+        QStringList next;
+        for (const QString &path : std::as_const(level)) {
+            if (stopped() || count++ > maxFolders) {
+                break;
+            }
+            const QDir dir(path);
+            checkFolder(dir);
+            const QStringList names = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks); // Not hidden ones
+            for (const QString &name : names) {
+                if (name != "node_modules"_L1 && !name.startsWith("build"_L1)) {
+                    next.append(dir.filePath(name));
+                }
+            }
+        }
+        level = next;
+    }
+
+    std::sort(sets.begin(), sets.end(), [](const RepoSetFile &a, const RepoSetFile &b) { return a.changed > b.changed; });
+    return sets;
 }

@@ -20,6 +20,7 @@
 #include "diffview.h"
 #include "mainwindow.h"
 #include "temprepo.h"
+#include <QAbstractButton>
 #include <QAbstractItemModelTester>
 #include <QDialog>
 #include <QListWidget>
@@ -303,6 +304,20 @@ private slots:
         QTRY_VERIFY(!shown(window).isEmpty());
     }
 
+    void tooltips()
+    {
+        QTemporaryDir dir;
+        MainWindow window(dir.filePath(u"settings.ini"_s));
+        const QList<QAbstractButton *> buttons = window.findChildren<QAbstractButton *>();
+        QVERIFY(buttons.size() > 10);
+        for (const QAbstractButton *button : buttons) {
+            if (!button->objectName().startsWith(u"qt_"_s) && !qobject_cast<QTabBar *>(button->parent())
+                && !qobject_cast<QLineEdit *>(button->parent())) {
+                QVERIFY2(!button->toolTip().isEmpty(), qPrintable(button->text() + u' ' + QString::fromLatin1(button->metaObject()->className())));
+            }
+        }
+    }
+
     void dropAndChoose()
     {
         TempRepo temp;
@@ -431,7 +446,7 @@ private slots:
         QCOMPARE(viewer->current().path, u"b.txt"_s);
         viewer->goBack();
         QCOMPARE(viewer->current().path, QString());
-        QCOMPARE(window.findChildren<QListWidget *>().first()->count(), 2);
+        QCOMPARE(window.findChild<QListWidget *>(u"places"_s)->count(), 2);
     }
 };
 

@@ -26,6 +26,7 @@ add_library(core STATIC
     src/folderwatcher.cpp src/folderwatcher.h
     src/repo.cpp src/repo.h
     src/reposet.cpp src/reposet.h
+    src/startpage.cpp src/startpage.h
     src/repomodel.cpp src/repomodel.h
     src/diffview.cpp src/diffview.h
     src/location.h
@@ -72,6 +73,7 @@ endif()
 option(BUILD_TESTING "Build the tests" ON)
 if(BUILD_TESTING)
     enable_testing()
+    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/run) # The windows of the tests are not those of the user
     find_package(Qt6 REQUIRED COMPONENTS Test)
     foreach(test git highlight search reposet live window agents)
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
@@ -87,7 +89,8 @@ if(BUILD_TESTING)
                 set(function "")
             endif()
             add_test(NAME ${name} COMMAND test_${test} ${function})
-            set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;LC_ALL=C.UTF-8" TIMEOUT 120)
+            set_tests_properties(${name} PROPERTIES ENVIRONMENT
+                "QT_QPA_PLATFORM=offscreen;LC_ALL=C.UTF-8;XDG_RUNTIME_DIR=${CMAKE_BINARY_DIR}/run;XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/run" TIMEOUT 120)
         endforeach()
     endforeach()
     target_compile_definitions(test_agents PRIVATE PROGRAM="$<TARGET_FILE:${PROGRAM}>")

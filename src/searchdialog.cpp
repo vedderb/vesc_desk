@@ -156,6 +156,7 @@ SearchDialog::SearchDialog(const QList<Repo *> &repos, const Repo *current, cons
     mText = new QLineEdit(text);
     mText->setPlaceholderText(tr("Files, text and commits in all repositories. Also .cpp or src/ for where, and :120 for a line"));
     mText->setClearButtonEnabled(true);
+    mText->setToolTip(tr("Letters can be left out, and the order of the words does not matter"));
     mText->installEventFilter(this);
     mText->selectAll();
     mTabs = new QTabBar;
@@ -163,6 +164,7 @@ SearchDialog::SearchDialog(const QList<Repo *> &repos, const Repo *current, cons
     mTabs->setExpanding(false);
     mTabs->setFocusPolicy(Qt::NoFocus);
     mTabs->setIconSize(QSize(10, 10));
+    mTabs->setToolTip(tr("Where to search, with how much was found (Tab)"));
     mTabs->addTab(tr("All"));
     mList = new QListWidget;
     mList->setFocusPolicy(Qt::NoFocus);
@@ -262,13 +264,14 @@ void SearchDialog::start()
     mTimer.start();
 }
 
-// A word can also be from the name of the repository or its branch, and then only the others are searched in it
+// Next to other words the name of a repository says where to search, as the tabs do
 SearchQuery SearchDialog::queryFor(int index) const
 {
     SearchQuery query = parseQuery(mText->text());
     if (const Repo *repo = mRepos[index]) {
-        const QString place = repo->name() + u' ' + repo->state().branch;
-        query.words.removeIf([&](const QString &word) { return word.size() > 2 && place.contains(word, Qt::CaseInsensitive); });
+        QStringList others = query.words;
+        others.removeIf([&](const QString &word) { return word.size() > 2 && repo->name().contains(word, Qt::CaseInsensitive); });
+        query.words = others.isEmpty() && query.paths.isEmpty() ? query.words : others;
     }
     return query;
 }
@@ -308,10 +311,12 @@ void SearchDialog::searchNames(bool allowMistake)
             });
             source.named += hits->first(count);
         }
-        if (query.isEmpty()) {
+        const QStringList words = parseQuery(mText->text()).words;
+        const QString place = repo->name() + u' ' + repo->state().branch;
+        if (std::all_of(words.cbegin(), words.cend(), [&](const QString &word) { return place.contains(word, Qt::CaseInsensitive); })) {
             SearchHit all{SearchHit::Repository};
             all.text = tr("All changes in %1").arg(repo->name());
-            all.score = 10000;
+            all.score = nothing || repo->name().startsWith(words[0], Qt::CaseInsensitive) ? 10000 : 50;
             source.named.append(all);
         }
     }

@@ -17,8 +17,10 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
-// Makes the picture for README.md with made-up repositories: QT_QPA_PLATFORM=offscreen ./picture ../doc/window.png
+// Makes the pictures for README.md with made-up repositories: QT_QPA_PLATFORM=offscreen build/picture doc
+#include "diffview.h"
 #include "mainwindow.h"
+#include "searchdialog.h"
 #include "temprepo.h"
 #include "theme.h"
 #include <QApplication>
@@ -72,11 +74,18 @@ int main(int argc, char *argv[])
     writeTree(u"src/kettle.h"_s, "class Whistle;\n\nclass Kettle\n{\n    void setOn(bool on);\n    Whistle *mWhistle;\n};\n");
 
     QTemporaryDir dir;
+    const QString to = QString::fromLocal8Bit(argc > 1 ? argv[1] : ".") + u'/';
+    kettle.write(u"../kettle.md"_s, "# The Kettle\n\n- [kettle](kettle): What runs in it\n- [kettle-whistle](kettle-whistle): With a whistle\n");
+    qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+    QDir::setCurrent(QFileInfo(kettle.path).path());
     MainWindow window(dir.filePath(u"settings.ini"_s));
     window.resize(1100, 620);
+    window.show();
+    QTest::qWait(300);
+    window.grab().save(to + u"start.png"_s);
+
     window.addRepo(kettle.path);
     window.addRepo(tree);
-    window.show();
     QTest::qWait(1000);
     window.viewer()->open({window.model()->repos()[1], u"src/kettle.h"_s}, Viewer::Keep);
     window.viewer()->open({window.model()->repos()[0], u"src/kettle.h"_s}, Viewer::Keep);
@@ -85,5 +94,34 @@ int main(int argc, char *argv[])
     QTest::qWait(300);
     kettle.write(u"src/kettle.cpp"_s, source(true));
     QTest::qWait(2500);
-    return window.grab().save(QString::fromLocal8Bit(argc > 1 ? argv[1] : "window.png")) ? 0 : 1;
+    window.grab().save(to + u"window.png"_s);
+
+    // Comments, and places from an agent
+    Repo *repo = window.model()->repos()[0];
+    Comment comment{{repo, u"src/kettle.cpp"_s}, u"+     return 0.48f / float(liters);"_s, u"Make 0.48f a constant with a name"_s};
+    comment.location.firstLine = comment.location.lastLine = 23;
+    window.viewer()->setComments({comment});
+    Location place{repo, u"src/kettle.cpp"_s};
+    place.firstLine = 9;
+    place.lastLine = 11;
+    place.note = u"An empty kettle does not heat now"_s;
+    Location other{window.model()->repos()[1], u"src/kettle.h"_s};
+    other.note = u"The same class in the other worktree"_s;
+    window.showPlaces(u"Claude in kettle shows you 2 places"_s, {place, other});
+    QTest::qWait(500);
+    DiffView *view = window.viewer()->view();
+    QTextCursor cursor = view->document()->find(u"mOn = on;"_s);
+    cursor.movePosition(QTextCursor::Down, QTextCursor::KeepAnchor);
+    view->setTextCursor(cursor);
+    window.viewer()->startComment();
+    window.findChild<QPlainTextEdit *>(u"wish"_s)->setPlainText(u"Tell the display too"_s);
+    window.grab().save(to + u"agents.png"_s);
+
+    SearchDialog search(window.model()->repos(), repo, u"heat"_s);
+    search.setAttribute(Qt::WA_DeleteOnClose, false);
+    search.resize(900, 330);
+    search.show();
+    QTest::qWait(700);
+    search.grab().save(to + u"search.png"_s);
+    return 0;
 }

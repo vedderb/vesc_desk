@@ -22,6 +22,8 @@
 #include "temprepo.h"
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QListWidget>
 #include <QSettings>
 #include <QTest>
 #include <algorithm>
@@ -87,6 +89,48 @@ private slots:
         QCOMPARE(readFile(file), before + u"- [c](c)\n"_s);
         QVERIFY(!addToRepoSet(dir.filePath(u"none/set.md"_s), repos, &error));
         QVERIFY(!error.isEmpty());
+    }
+
+    void find()
+    {
+        QTemporaryDir home;
+        qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
+        TempRepo a(u"a"_s);
+        QTemporaryDir dir;
+        auto make = [&](const QString &name, qint64 age, const QString &target) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            writeFile(dir.filePath(name), u"# %1\n- [a](%2)\n"_s.arg(QFileInfo(name).completeBaseName(), target));
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(QDateTime::currentDateTime().addSecs(-age), QFileDevice::FileModificationTime));
+        };
+        make(u"above.md"_s, 300, a.path);
+        make(u"here/one/two/three/deep.md"_s, 200, a.path);
+        make(u"here/one/two/three/four/tooDeep.md"_s, 1, a.path);
+        make(u"here/other.md"_s, 100, a.path);
+        make(u"here/pages.md"_s, 1, u"one"_s); // A folder, but not a repository
+        make(u"far/opened.md"_s, 50, a.path);
+        make(u"far/never.md"_s, 1, a.path);
+        QSettings(settingsForSet(dir.filePath(u"far/opened.md"_s)), QSettings::IniFormat)
+            .setValue(u"set"_s, dir.filePath(u"far/opened.md"_s));
+        QStringList titles;
+        const QList<RepoSetFile> sets = findRepoSets(dir.filePath(u"here"_s), {});
+        for (const RepoSetFile &set : sets) {
+            titles.append(set.title);
+        }
+        QCOMPARE(titles, QStringList({u"opened"_s, u"other"_s, u"deep"_s, u"above"_s}));
+        QCOMPARE(sets[0].repos, 1);
+
+        // On the page that is there until something is open
+        QDir::setCurrent(dir.filePath(u"here"_s));
+        MainWindow window(dir.filePath(u"settings.ini"_s));
+        window.show();
+        auto *list = window.findChild<QListWidget *>(u"sets"_s);
+        QVERIFY(list->isVisible());
+        QTRY_COMPARE(list->count(), 4);
+        window.addRepo(a.path);
+        QVERIFY(!list->isVisible());
+        QDir::setCurrent(QDir::rootPath());
     }
 
     void window()

@@ -24,6 +24,7 @@
 #include "diffview.h"
 #include "reposet.h"
 #include "searchdialog.h"
+#include "startpage.h"
 #include "theme.h"
 #include "version.h"
 #include <QAction>
@@ -51,6 +52,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QToolButton>
 #include <QTreeView>
@@ -116,6 +118,11 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
 
     auto *add = new QPushButton(tr("Add…"));
     add->setToolTip(tr("Add a git repository or a worktree. A folder can be dropped on the window too."));
+    auto *sets = new QPushButton(tr("Sets"));
+    sets->setToolTip(tr("Repository sets: open repositories that belong together, or save these as a set"));
+    auto *setsMenu = new QMenu(sets);
+    setsMenu->setToolTipsVisible(true);
+    sets->setMenu(setsMenu);
     mFollow = new QCheckBox(tr("Follow"));
     mFollow->setToolTip(tr("Go to the file that was just changed. This turns off when you select or scroll something."));
 
@@ -157,7 +164,9 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     mAsked->setWordWrap(true);
     mAsked->setTextFormat(Qt::PlainText);
     auto *allow = new QPushButton(tr("Allow"));
+    allow->setToolTip(tr("Turns on Agents, until you turn it off"));
     auto *refuse = new QPushButton(tr("Not Now"));
+    refuse->setToolTip(tr("It can see nothing, and can ask again"));
     askedLayout->addWidget(mAsked, 1);
     askedLayout->addWidget(allow);
     askedLayout->addWidget(refuse);
@@ -177,8 +186,8 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     mRestartBar->hide();
     connect(restartButton, &QPushButton::clicked, this, &MainWindow::restart);
 
-    auto *left = new QWidget;
-    auto *leftLayout = new QVBoxLayout(left);
+    mLeft = new QWidget;
+    auto *leftLayout = new QVBoxLayout(mLeft);
     auto *leftBar = new QHBoxLayout;
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(0);
@@ -186,13 +195,12 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     leftBar->setSpacing(4);
     leftBar->addWidget(menu);
     leftBar->addWidget(add);
+    leftBar->addWidget(sets);
     leftBar->addStretch();
     leftBar->addWidget(mAllowAgents);
     leftBar->addSpacing(6);
     leftBar->addWidget(mFollow);
     leftLayout->addLayout(leftBar);
-    leftLayout->addWidget(mAskedBar);
-    leftLayout->addWidget(mRestartBar);
     leftLayout->addWidget(mTree, 3);
     leftLayout->addWidget(makePlacesPanel(), 1);
     mCommentPanel = new CommentPanel;
@@ -201,21 +209,46 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
 
     mSplitter = new QSplitter;
     mSplitter->setHandleWidth(2);
-    mSplitter->addWidget(left);
-    mSplitter->addWidget(mViewer);
+    mSplitter->addWidget(mLeft);
+    mStart = new StartPage;
+    mRight = new QStackedWidget;
+    mRight->addWidget(mViewer);
+    mRight->addWidget(mStart);
+    mSplitter->addWidget(mRight);
     mSplitter->setStretchFactor(1, 1);
     mSplitter->setChildrenCollapsible(false);
     mSplitter->setSizes({380, 820});
-    setCentralWidget(mSplitter);
+    auto *central = new QWidget;
+    auto *centralLayout = new QVBoxLayout(central);
+    centralLayout->setContentsMargins(0, 0, 0, 0);
+    centralLayout->setSpacing(0);
+    centralLayout->addWidget(mAskedBar);
+    centralLayout->addWidget(mRestartBar);
+    centralLayout->addWidget(mSplitter, 1);
+    setCentralWidget(central);
     resize(1200, 750);
 
-    connect(add, &QPushButton::clicked, this, [this]() {
-        QString folder = QFileDialog::getExistingDirectory(this, tr("Add Folder"), mSettings.value("lastFolder"_L1).toString());
-        if (!folder.isEmpty()) {
-            mSettings.setValue("lastFolder"_L1, QFileInfo(folder).path());
-            addFolders({folder});
+    connect(add, &QPushButton::clicked, this, &MainWindow::chooseFolder);
+    connect(setsMenu, &QMenu::aboutToShow, this, [this, setsMenu]() {
+        setsMenu->clear();
+        mStart->fillMenu(setsMenu);
+        setsMenu->addSeparator();
+        setsMenu->addAction(tr("Open File…"), this, &MainWindow::chooseFile);
+        setsMenu->addAction(tr("Save the List as Markdown…"), this, &MainWindow::saveSet)->setEnabled(!mModel.repos().isEmpty());
+        if (!mSettingsFile.isEmpty()) {
+            setsMenu->addAction(tr("Window Without a Set"), this, []() { QProcess::startDetached(programPath(), {u"--main"_s}); });
         }
+        if (!mSetFile.isEmpty()) {
+            setsMenu->addAction(tr("Edit %1").arg(QFileInfo(mSetFile).fileName()), this, [this]() {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(mSetFile));
+            });
+        }
+        mStart->find(); // For the next time
     });
+    connect(mStart, &StartPage::addWanted, this, &MainWindow::chooseFolder);
+    connect(mStart, &StartPage::openWanted, this, &MainWindow::chooseFile);
+    connect(mStart, &StartPage::chosen, this, &MainWindow::openFile);
+    connect(mViewer, &Viewer::currentChanged, this, &MainWindow::showStart);
     connect(mFollow, &QCheckBox::toggled, this, [this](bool on) {
         if (on) {
             goToNewest(false);
@@ -306,6 +339,11 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     mLoading = false;
     readSet(mSettings.value("openAll"_L1).toBool());
     loadSession();
+    showStart();
+    mStart->setFolder(mSettings.value("workingFolder"_L1).toString());
+    connect(mStart, &StartPage::folderChosen, this, [this](const QString &folder) {
+        mSettings.setValue("workingFolder"_L1, folder);
+    });
     updateAgents();
     mSinceRefresh.start();
 }
@@ -326,9 +364,6 @@ void MainWindow::makeMenu()
         addAction(action); // The shortcut also works when the menu is closed
         return action;
     };
-    mMenu->addAction(tr("Open…"), this, &MainWindow::chooseFile)
-        ->setToolTip(tr("A Markdown file with a set of repositories, or a window that was saved"));
-    mMenu->addAction(tr("Save the List as Markdown…"), this, &MainWindow::saveSet);
     mMenu->addAction(tr("Save a Copy of This Window…"), this, &MainWindow::saveCopy);
     mMenu->addSeparator();
     add(tr("Search Everywhere…"), Qt::CTRL | Qt::Key_P, [this]() { search(); });
@@ -418,6 +453,7 @@ QWidget *MainWindow::makePlacesPanel()
     mPlacesTitle->setWordWrap(true);
     mPlacesTitle->setObjectName(u"placesTitle"_s);
     mPlacesList = new QListWidget;
+    mPlacesList->setObjectName(u"places"_s);
     mPlacesList->setFrameShape(QFrame::NoFrame);
     mPlacesList->setWordWrap(true);
     mPlacesList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -831,6 +867,22 @@ void MainWindow::saveSet()
     }
 }
 
+void MainWindow::chooseFolder()
+{
+    const QString folder = QFileDialog::getExistingDirectory(this, tr("Add Folder"), mSettings.value("lastFolder"_L1).toString());
+    if (!folder.isEmpty()) {
+        mSettings.setValue("lastFolder"_L1, QFileInfo(folder).path());
+        addFolders({folder});
+    }
+}
+
+void MainWindow::showStart()
+{
+    const bool nothing = mModel.repos().isEmpty();
+    mRight->setCurrentWidget(nothing ? static_cast<QWidget *>(mStart) : mViewer);
+    mLeft->setVisible(!nothing);
+}
+
 void MainWindow::chooseFile()
 {
     const QString file = QFileDialog::getOpenFileName(this, tr("Open"), mSettings.value("lastFolder"_L1).toString(),
@@ -851,15 +903,9 @@ void MainWindow::openFile(const QString &file)
     // The other one brings its window forward when it is open already
     if (!QProcess::startDetached(programPath(), {file})) {
         QMessageBox::warning(this, tr("Open"), tr("%1 could not be started").arg(programPath()));
+    } else if (mModel.repos().isEmpty()) {
+        close(); // Nothing is in this one
     }
-}
-
-QString MainWindow::settingsForSet(const QString &file)
-{
-    const QString path = QFileInfo(file).absoluteFilePath();
-    const QString folder = QFileInfo(QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral(APP_NAME),
-                                               QStringLiteral(APP_NAME)).fileName()).path();
-    return u"%1/sets/%2-%3.repowatch"_s.arg(folder, QFileInfo(file).completeBaseName(), windowIdFor(path));
 }
 
 void MainWindow::readSet(bool all)
@@ -904,7 +950,7 @@ void MainWindow::readSet(bool all)
 
 QStringList MainWindow::restartArguments() const
 {
-    return mSettingsFile.isEmpty() ? QStringList() : QStringList{u"--settings"_s, QFileInfo(mSettingsFile).absoluteFilePath()};
+    return mSettingsFile.isEmpty() ? QStringList{u"--main"_s} : QStringList{u"--settings"_s, QFileInfo(mSettingsFile).absoluteFilePath()};
 }
 
 void MainWindow::checkProgram()
@@ -997,6 +1043,7 @@ Repo *MainWindow::addRepo(const QString &path, bool wholeBranch, const QString &
     connect(repo, &Repo::updated, this, &MainWindow::repoUpdated);
     mModel.addRepo(repo);
     mTree->setExpanded(mModel.find(repo), expanded);
+    showStart();
     save();
     return repo;
 }
@@ -1109,6 +1156,7 @@ void MainWindow::removeRepo(Repo *repo)
     mUpdatingTree = false;
     selectCurrent();
     delete repo;
+    showStart();
     save();
 }
 

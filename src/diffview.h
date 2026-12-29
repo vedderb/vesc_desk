@@ -51,7 +51,7 @@ public:
         QString file; // Only when there are several in the text
         int firstLine = 0, lastLine = 0; // In the new file. The next line there when all of them were removed.
         QString code;
-        QPoint below; // Where they end in the view
+        QRect rect; // In the view
     };
     Selection selection() const;
     int findNumber(const QString &text, int near) const; // Of the closest line with this text, 0 when there is none

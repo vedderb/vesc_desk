@@ -47,6 +47,7 @@ AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &plac
     mTo = new QComboBox;
     mTo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     mSend = new QPushButton(tr("Send"));
+    mSend->setToolTip(tr("Send it to the agent that is chosen at the left"));
     auto *copy = new QPushButton(tr("Copy for an Agent"));
     copy->setToolTip(tr("Copies this with how to connect to this window, for any agent. This also turns on Agents."));
 

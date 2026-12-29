@@ -1,0 +1,172 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#include "startpage.h"
+#include "agentclient.h"
+#include "repomodel.h"
+#include <QDir>
+#include <QFileDialog>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListWidget>
+#include <QMenu>
+#include <QPushButton>
+#include <QStyle>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+constexpr int maxInMenu = 15;
+constexpr int maxWidth = 760;
+}
+
+StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPath()), mCancel(std::make_shared<std::atomic_bool>(false))
+{
+    setObjectName(u"page"_s);
+    setAttribute(Qt::WA_StyledBackground);
+    mPool.setMaxThreadCount(1);
+    mPool.setExpiryTimeout(5000);
+
+    auto *title = new QLabel(tr("Which repositories do you want to watch?"));
+    title->setObjectName(u"startTitle"_s);
+    auto *ways = new QGridLayout;
+    ways->setHorizontalSpacing(10);
+    ways->setVerticalSpacing(6);
+    ways->setColumnStretch(1, 1);
+    auto addWay = [ways](const QString &name, const QString &hint, const QString &tip) {
+        auto *button = new QPushButton(name);
+        button->setToolTip(tip);
+        auto *text = new QLabel(hint);
+        text->setObjectName(u"hint"_s);
+        text->setWordWrap(true);
+        const int row = ways->rowCount();
+        ways->addWidget(button, row, 0, Qt::AlignTop);
+        ways->addWidget(text, row, 1);
+        return button;
+    };
+    auto *add = addWay(tr("Add Folder…"), tr("Start here with one git repository, or a folder with several. You can also drop it on this "
+                                             "window."), tr("Shows what changes in it as it happens. Nothing in it is changed."));
+    add->setProperty("primary", true);
+    auto *folder = addWay(tr("Open Working Folder…"), tr("The folder with your projects. Repository sets in it are listed below."),
+                          tr("Looks for them in this folder and three levels down"));
+    auto *open = addWay(tr("Open File…"), tr("A repository set (.md) or a window that you saved (.repowatch)."),
+                        tr("Opens in its own window"));
+    auto *sets = new QLabel(tr("Repository sets"));
+    sets->setObjectName(u"startTitle"_s);
+    mText = new QLabel;
+    mText->setObjectName(u"hint"_s);
+    mText->setTextFormat(Qt::PlainText);
+    mText->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    mText->setWordWrap(true);
+    mList = new QListWidget;
+    mList->setObjectName(u"sets"_s);
+    mList->setMouseTracking(true);
+    mList->setCursor(Qt::PointingHandCursor);
+    mList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+
+    auto *content = new QWidget;
+    content->setMaximumWidth(maxWidth);
+    auto *layout = new QVBoxLayout(content);
+    layout->setContentsMargins(12, 12, 12, 8);
+    layout->setSpacing(6);
+    layout->addWidget(title);
+    layout->addLayout(ways);
+    layout->addSpacing(10);
+    layout->addWidget(sets);
+    layout->addWidget(mText);
+    layout->addWidget(mList, 1);
+    auto *outer = new QHBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->addStretch();
+    outer->addWidget(content, 100);
+    outer->addStretch();
+
+    connect(folder, &QPushButton::clicked, this, [this]() {
+        const QString chosen = QFileDialog::getExistingDirectory(this, tr("Open Working Folder"), mFolder);
+        if (!chosen.isEmpty()) {
+            mFolder = chosen;
+            emit folderChosen(chosen);
+            mText->setText(tr("Looking for them…"));
+            find();
+        }
+    });
+    connect(add, &QPushButton::clicked, this, &StartPage::addWanted);
+    connect(open, &QPushButton::clicked, this, &StartPage::openWanted);
+    connect(mList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+        emit chosen(mSets[mList->row(item)].path);
+    });
+    mText->setText(tr("Looking for them…"));
+}
+
+StartPage::~StartPage()
+{
+    *mCancel = true;
+}
+
+void StartPage::setFolder(const QString &folder)
+{
+    // It is the home folder or the top one when it was started from the menu of the desktop
+    if (!folder.isEmpty() && QFileInfo(folder).isDir() && (mFolder == QDir::homePath() || mFolder == QDir::rootPath())) {
+        mFolder = folder;
+    }
+    find();
+}
+
+void StartPage::find()
+{
+    mPool.start([this, folder = mFolder, cancel = mCancel]() {
+        const QList<RepoSetFile> sets = findRepoSets(folder, cancel);
+        // The pool is a part of this, which waits for it before it is gone
+        QMetaObject::invokeMethod(this, [this, sets]() { show(sets); }, Qt::QueuedConnection);
+    });
+}
+
+void StartPage::show(const QList<RepoSetFile> &sets)
+{
+    mSets = sets;
+    mList->clear();
+    for (const RepoSetFile &set : sets) {
+        auto *item = new QListWidgetItem(set.title + u"  –  "_s
+                                         + (set.repos == 1 ? tr("1 repository") : tr("%1 repositories").arg(set.repos))
+                                         + tr(", changed %1").arg(ageText(set.changed)) + u'\n'
+                                         + QDir::toNativeSeparators(set.path), mList);
+        item->setToolTip(tr("Open it in its own window, as it was the last time"));
+    }
+    const QString folder = QDir::toNativeSeparators(mFolder);
+    mList->setVisible(!sets.isEmpty());
+    mText->setText(sets.isEmpty()
+        ? tr("Repositories that belong together can be opened at once with a Markdown file. None was found around %1.\n\n"
+             "To make one, add the folders and choose Sets, Save the List as Markdown. Or write a list with links to the folders:\n"
+             "- [firmware](../firmware): What it is\n\n"
+             "Or ask an agent: “Make a RepoWatch set of these repositories, see %2 --help”").arg(folder, programPath())
+        : tr("Click one to open its repositories. These were opened before or are around %1, the last changed first.").arg(folder));
+}
+
+void StartPage::fillMenu(QMenu *menu)
+{
+    for (const RepoSetFile &set : mSets.first(std::min<qsizetype>(mSets.size(), maxInMenu))) {
+        QAction *action = menu->addAction(QString(set.title).replace(u'&', "&&"_L1) + u'\t' + ageText(set.changed), this,
+                                          [this, path = set.path]() { emit chosen(path); });
+        action->setToolTip(QDir::toNativeSeparators(set.path));
+    }
+    if (mSets.isEmpty()) {
+        menu->addAction(tr("No sets of repositories were found"))->setEnabled(false);
+    }
+}

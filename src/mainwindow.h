@@ -36,7 +36,9 @@ class QLabel;
 class QListWidget;
 class QMenu;
 class QSplitter;
+class QStackedWidget;
 class QTreeView;
+class StartPage;
 
 class MainWindow : public QMainWindow
 {
@@ -66,8 +68,6 @@ public:
 
     // A .md file with a set of repositories or a .repowatch file that was saved. Both have their own window.
     void openFile(const QString &file);
-    // The settings file of the window for a set
-    static QString settingsForSet(const QString &file);
     void readSet(bool all); // Again, or all of them when it is opened by its name
 
     // Whether the program should be started again after the window is gone
@@ -97,6 +97,8 @@ private:
     void saveCopy();
     void saveSet();
     void chooseFile();
+    void chooseFolder();
+    void showStart(); // Instead of the viewer when there is nothing in the list
     void restart();
     void checkProgram(); // Whether there is a newer one to change to
     void offerRepos(const QString &text, const QList<Offer> &offers);
@@ -137,6 +139,9 @@ private:
     QCheckBox *mFollow;
     QMenu *mMenu;
     Viewer *mViewer;
+    StartPage *mStart;
+    QWidget *mLeft; // Everything beside the viewer
+    QStackedWidget *mRight;
 
     Agents *mAgents;
     QCheckBox *mAllowAgents;

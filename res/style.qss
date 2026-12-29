@@ -82,5 +82,10 @@ QSplitter::handle:hover { background: @accent; }
 #placesTitle { background: @noteLine; color: #19181c; font-weight: 500; padding: 2px 8px; }
 #commentsTitle { background: @card; color: @title; font-weight: 500; padding: 2px 8px; }
 #commentBox { background: @raised; border: 1px solid @accent; border-radius: 8px; }
+#startTitle { color: @title; font-size: 13pt; font-weight: 500; }
+#sets { background: @page; }
+#sets::item { padding: 4px 8px; border-radius: 6px; margin-bottom: 3px; background: @card; }
+#sets::item:hover, #sets::item:selected { background: @accentDim; color: @title; }
+QPushButton::menu-indicator { image: none; width: 0px; }
 #agents { color: @muted; }
 #hint { color: @muted; }

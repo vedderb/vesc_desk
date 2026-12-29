@@ -20,6 +20,7 @@
 #ifndef REPOSET_H
 #define REPOSET_H
 
+#include "git.h"
 #include <QList>
 #include <QString>
 
@@ -41,5 +42,18 @@ RepoSet readRepoSet(const QString &file);
 
 // Adds the repositories that are not in the file yet, and makes it when it is not there. The rest of it stays as it is.
 bool addToRepoSet(const QString &file, const QList<RepoSet::Entry> &repos, QString *error);
+
+// The settings file of the window for a set. It is there when the set was opened before.
+QString settingsForSet(const QString &file);
+
+struct RepoSetFile {
+    QString path;
+    QString title;
+    int repos = 0;
+    qint64 changed = 0;
+};
+// Sets that were opened before and those around the folder: some levels down, and beside it in the folders above.
+// The one that changed last is first. Reads many files, so not for the thread of the user interface.
+QList<RepoSetFile> findRepoSets(const QString &folder, const CancelFlag &cancel);
 
 #endif // REPOSET_H

@@ -21,7 +21,9 @@
 #include "askdialog.h"
 #include "diffview.h"
 #include "mainwindow.h"
+#include "reposet.h"
 #include "temprepo.h"
+#include <QSettings>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -220,6 +222,111 @@ private slots:
         QTRY_COMPARE(waiting.state(), QProcess::NotRunning);
         QCOMPARE(waiting.exitCode(), 1);
         mWindow->agents()->setAllowed(true);
+    }
+
+    void comments()
+    {
+        Viewer *viewer = mWindow->viewer();
+        mWindow->agents()->setAllowed(true);
+        mWindow->setFollow(false);
+        viewer->open({mWindow->model()->repos()[0], u"src/net.cpp"_s});
+        QTRY_VERIFY(shown().contains(u"retry"_s) && !shown().contains(u"line 50\n"_s));
+
+        // Select with the mouse on the line numbers
+        DiffView *view = viewer->view();
+        const int row = int(shown().left(shown().indexOf(u"retry"_s)).count(u'\n'));
+        QTextCursor cursor(view->document()->findBlockByNumber(row));
+        const int y = view->cursorRect(cursor).center().y();
+        const int height = view->cursorRect(cursor).height();
+        QWidget *gutter = view->findChild<QWidget *>(u"gutter"_s);
+        QTest::mousePress(gutter, Qt::LeftButton, {}, QPoint(5, y));
+        QTest::mouseMove(gutter, QPoint(5, y + height));
+        QTest::mouseRelease(gutter, Qt::LeftButton, {}, QPoint(5, y + height));
+        QCOMPARE(view->selection().firstLine, 101);
+        QCOMPARE(view->selection().code.split(u'\n')[0], u"+ retry"_s);
+
+        viewer->startComment();
+        auto *box = viewer->findChild<QPlainTextEdit *>(u"wish"_s);
+        QVERIFY(box->isVisible());
+        box->setPlainText(u"Only three times"_s);
+        QTest::keyClick(box, Qt::Key_Return);
+        QVERIFY(!box->isVisible());
+        QCOMPARE(viewer->comments().size(), 1);
+
+        // It stays at its line when others come before it
+        mRepo->write(u"src/net.cpp"_s, "new\nnew\n" + numbered(1, 100) + "retry\n" + numbered(101, 300));
+        QTRY_COMPARE(viewer->comments()[0].location.firstLine, 103);
+
+        AskDialog dialog(mWindow->agents(), viewer, {}, QString());
+        QVERIFY(dialog.text().contains(u"net.cpp lines 103-104"_s));
+        QVERIFY(dialog.text().contains(u"```\n+ retry\n  line 101\n```\nOnly three times"_s));
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.findChildren<QPushButton *>().last()->click(); // Copy
+        QVERIFY(QGuiApplication::clipboard()->text().contains(u"Only three times"_s));
+        QVERIFY(viewer->comments()[0].sent);
+        QVERIFY(!AskDialog(mWindow->agents(), viewer, {}, QString()).text().contains(u"Only three times"_s));
+
+        // Also after a restart
+        mWindow->close();
+        mWindow.reset();
+        mWindow = std::make_unique<MainWindow>(mSettings);
+        mWindow->show();
+        QCOMPARE(mWindow->viewer()->comments().size(), 1);
+        QCOMPARE(mWindow->viewer()->comments()[0].code, u"+ retry\n  line 101"_s);
+        mWindow->viewer()->setComments({});
+    }
+
+    void check()
+    {
+        auto check = [&](const QByteArray &text) {
+            mRepo->write(u"../set.md"_s, text);
+            return shell(QStringLiteral(PROGRAM) + u" check ../set.md"_s);
+        };
+        Output output = check("# Two\n- [a](<with space>): The first\n- [b](tree)\n");
+        QCOMPARE(output.code, 0);
+        QVERIFY(output.out.startsWith(u"Two, 2 in the set:\n- %1: ok, The first\n"_s.arg(mRepo->path)));
+        QVERIFY(output.out.contains(u"nothing says what it is"_s));
+        output = check("- [a](nothere)\n- [c](.)\n");
+        QCOMPARE(output.code, 1);
+        QVERIFY(output.err.contains(u"does not exist"_s) && output.err.contains(u"not a git repository"_s));
+        QVERIFY(check("Text\n").err.contains(u"- [firmware](../firmware)"_s));
+    }
+
+    // The program itself: a plain start goes on where it was, also when it was stopped the hard way
+    void lastWindow()
+    {
+        QTemporaryDir home;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"XDG_CONFIG_HOME"_s, home.path());
+        env.insert(u"XDG_RUNTIME_DIR"_s, home.path());
+        mRepo->write(u"../two.md"_s, "# Two\n- [a](<with space>): The first\n- [b](tree)\n");
+        const QString set = QFileInfo(mRepo->path + u"/../two.md"_s).canonicalFilePath();
+        QString status;
+        auto run = [&](const QStringList &arguments, const QString &command) {
+            QProcess window;
+            window.setProcessEnvironment(env);
+            window.start(QStringLiteral(PROGRAM), arguments);
+            auto ready = [&]() { return shell(QStringLiteral(PROGRAM) + u" status"_s, env).err.contains(u"has not allowed"_s)
+                                        || shell(QStringLiteral(PROGRAM) + u" status"_s, env).code == 0; };
+            QTRY_VERIFY_WITH_TIMEOUT(ready(), 10000);
+            if (!command.isEmpty()) {
+                QCOMPARE(shell(QStringLiteral(PROGRAM) + command, env).code, 0);
+                QTest::qWait(1500); // Until it is saved
+            }
+            status = shell(QStringLiteral(PROGRAM) + u" status"_s, env).out;
+            window.kill();
+            window.waitForFinished();
+        };
+        QSettings(settingsForSet(set).replace(QFileInfo(settingsForSet(u"x"_s)).dir().path(), home.path() + u"/RepoWatch/sets"_s),
+                  QSettings::IniFormat).setValue(u"agents"_s, true);
+        run({set}, u" show src/net.cpp:20 --note Here"_s);
+        QVERIFY(status.contains(u"net.cpp"_s));
+        run({}, {});
+        QVERIFY2(status.contains(u"net.cpp"_s) && status.contains(mTree), qPrintable(status));
+        run({u"--main"_s}, {});
+        QVERIFY(!status.contains(mTree));
+        run({}, {});
+        QVERIFY(!status.contains(mTree));
     }
 
     void failsClearly()

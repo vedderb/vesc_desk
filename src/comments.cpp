@@ -51,7 +51,9 @@ CommentBox::CommentBox(QWidget *parent) : QFrame(parent)
     mText->setTabChangesFocus(true);
     mText->installEventFilter(this);
     auto *cancel = new QPushButton(tr("Cancel"));
+    cancel->setToolTip(tr("Close this without a comment (Esc)"));
     auto *add = new QPushButton(tr("Add"));
+    add->setToolTip(tr("Add it to the comments at the left, to send them all at once (Enter)"));
     add->setProperty("primary", true);
 
     auto *buttons = new QHBoxLayout;
@@ -71,16 +73,17 @@ CommentBox::CommentBox(QWidget *parent) : QFrame(parent)
     connect(add, &QPushButton::clicked, this, &CommentBox::add);
 }
 
-void CommentBox::start(const Comment &comment, const QPoint &pos)
+void CommentBox::start(const Comment &comment, const QRect &lines)
 {
     mComment = comment;
     mPlace->setText(comment.location.path.section(u'/', -1) + rangeText(comment.location));
     mText->setPlainText(comment.text);
     mText->moveCursor(QTextCursor::End);
     resize(std::min(520, parentWidget()->width() - 20), height());
-    // All of it is visible, also at the last lines
-    move(std::clamp(pos.x(), 4, std::max(4, parentWidget()->width() - width() - 14)),
-         std::clamp(pos.y(), 4, std::max(4, parentWidget()->height() - height() - 6)));
+    // Below them, or above them at the end of the window
+    const int lowest = parentWidget()->height() - height() - 6;
+    const int y = lines.bottom() + 4 <= lowest ? lines.bottom() + 4 : lines.top() - height() - 4;
+    move(lines.left() + 4, std::clamp(y, 4, std::max(4, lowest)));
     show();
     raise();
     mText->setFocus();
@@ -117,6 +120,7 @@ CommentPanel::CommentPanel(QWidget *parent) : QWidget(parent)
     mList = new QListWidget;
     mList->setObjectName(u"comments"_s);
     mList->setWordWrap(true);
+    mList->setToolTip(tr("Click to go there, double-click to edit, right-click to remove"));
     mList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mList->setContextMenuPolicy(Qt::CustomContextMenu);
     mSend = new QPushButton(tr("Send…"));

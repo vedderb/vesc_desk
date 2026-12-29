@@ -32,7 +32,7 @@ using namespace Qt::StringLiterals;
 class DiffView::Gutter : public QWidget
 {
 public:
-    explicit Gutter(DiffView *view) : QWidget(view), mView(view) {}
+    explicit Gutter(DiffView *view) : QWidget(view), mView(view) { setObjectName(u"gutter"_s); }
 
 protected:
     void paintEvent(QPaintEvent *event) override { mView->paintGutter(event); }
@@ -266,8 +266,9 @@ DiffView::Selection DiffView::selection() const
             selection.file = document()->findBlockByNumber(i).text();
         }
     }
-    const QRectF rect = blockBoundingGeometry(document()->findBlockByNumber(blocks.second)).translated(contentOffset());
-    selection.below = QPoint(viewport()->x() + 4, int(rect.bottom()) + 4);
+    const QRectF first = blockBoundingGeometry(document()->findBlockByNumber(blocks.first)).translated(contentOffset());
+    const QRectF last = blockBoundingGeometry(document()->findBlockByNumber(blocks.second)).translated(contentOffset());
+    selection.rect = first.united(last).toAlignedRect().translated(viewport()->pos());
     return selection;
 }
 

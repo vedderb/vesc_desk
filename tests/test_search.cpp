@@ -189,7 +189,7 @@ private slots:
         QTRY_COMPARE(dialog->rows().size(), 3); // Two lines and the commit
         QTest::keyClick(text, Qt::Key_Return, Qt::ShiftModifier);
         QTRY_VERIFY(!dialog);
-        QCOMPARE(window.findChild<QListWidget *>()->count(), 3);
+        QCOMPARE(window.findChild<QListWidget *>(u"places"_s)->count(), 3);
 
         // With a mistake
         dialog = openSearch();
@@ -199,8 +199,15 @@ private slots:
         text->setText(u"nothinglikethis"_s);
         QTRY_VERIFY(dialog->rows().isEmpty());
         QTest::keyClick(text, Qt::Key_Return);
-        text->setText(u"toaster heat"_s);
+        // The name of a repository says where to search, but not when it is the only word
+        text->setText(u"toaster warmup"_s);
+        QTRY_VERIFY(!dialog->rows().isEmpty());
         QTest::qWait(400);
+        QCOMPARE(dialog->rows()[0].hit.file, u"warm.cpp"_s);
+        text->setText(u"work"_s); // In the name of the branch
+        QTest::qWait(400);
+        QCOMPARE(dialog->rows().size(), 1);
+        QCOMPARE(dialog->rows()[0].hit.kind, SearchHit::Repository);
         delete dialog;
     }
 };

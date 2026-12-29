@@ -19,6 +19,7 @@
 
 #include "agentclient.h"
 #include "mainwindow.h"
+#include "reposet.h"
 #include "theme.h"
 #include "version.h"
 #include <QApplication>
@@ -48,6 +49,12 @@ static void useConsole()
     }
 }
 #endif
+
+// Where the main window keeps its state. It also has which window was used last.
+static QSettings mainSettings()
+{
+    return QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral(APP_NAME), QStringLiteral(APP_NAME));
+}
 
 int main(int argc, char *argv[])
 {
@@ -83,9 +90,13 @@ int main(int argc, char *argv[])
     QString settings;
     QString set;
     QStringList folders;
+    bool last = true; // Go on with the window that was used last
     const QStringList arguments = QApplication::arguments();
     for (qsizetype i = 1; i < arguments.size(); i++) {
-        if (arguments[i] == "--settings"_L1 && i + 1 < arguments.size()) {
+        last = false;
+        if (arguments[i] == "--main"_L1) {
+            continue;
+        } else if (arguments[i] == "--settings"_L1 && i + 1 < arguments.size()) {
             settings = arguments[++i];
         } else if (arguments[i].startsWith(u'-')) {
             fprintf(stderr, "%s is not known. See --help.\n", qPrintable(arguments[i]));
@@ -94,13 +105,17 @@ int main(int argc, char *argv[])
             settings = QFileInfo(arguments[i]).absoluteFilePath();
         } else if (arguments[i].endsWith(".md"_L1, Qt::CaseInsensitive) && QFileInfo(arguments[i]).isFile()) {
             set = QFileInfo(arguments[i]).absoluteFilePath();
-            settings = MainWindow::settingsForSet(set);
+            settings = settingsForSet(set);
         } else if (!QFileInfo(arguments[i]).isDir()) {
             fprintf(stderr, "%s is not a folder, a .md file or a .repowatch file. See --help.\n", qPrintable(arguments[i]));
             return 1;
         } else {
             folders.append(QDir::current().absoluteFilePath(arguments[i]));
         }
+    }
+    if (last) {
+        const QString file = mainSettings().value("lastWindow"_L1).toString();
+        settings = QFileInfo::exists(file) ? file : QString();
     }
     if (activateOther(windowIdFor(settings), folders, !set.isEmpty())) {
         return 0;
@@ -114,6 +129,15 @@ int main(int argc, char *argv[])
     applyTheme(isLightWanted());
     auto window = std::make_unique<MainWindow>(settings);
     window->show();
+    auto rememberLast = [file = settings.isEmpty() ? QString() : QFileInfo(settings).absoluteFilePath()]() {
+        mainSettings().setValue("lastWindow"_L1, file);
+    };
+    rememberLast();
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, window.get(), [rememberLast](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) {
+            rememberLast();
+        }
+    });
     if (!folders.isEmpty()) {
         window->addFolders(folders, false);
     }

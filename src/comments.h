@@ -36,7 +36,7 @@ class CommentBox : public QFrame
 public:
     explicit CommentBox(QWidget *parent);
 
-    void start(const Comment &comment, const QPoint &pos);
+    void start(const Comment &comment, const QRect &lines); // Beside the lines, so that they can be read
     const Comment &comment() const { return mComment; }
 
 signals:
