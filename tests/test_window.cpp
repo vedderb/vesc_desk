@@ -18,8 +18,10 @@
     */
 
 #include "diffview.h"
+#include "config.h"
 #include "mainwindow.h"
 #include "temprepo.h"
+#include "workspace.h"
 #include <QAbstractButton>
 #include <QAbstractItemModelTester>
 #include <QDialog>
@@ -52,11 +54,11 @@ private:
         }
         return diff;
     }
-    static QString shown(MainWindow &window)
+    static QString shown(Workspace &window)
     {
         return window.findChild<DiffView *>()->toPlainText();
     }
-    static QString selected(MainWindow &window)
+    static QString selected(Workspace &window)
     {
         const QModelIndexList list = window.findChild<QTreeView *>()->selectionModel()->selectedIndexes();
         return list.isEmpty() ? QString() : list.first().data().toString();
@@ -138,7 +140,7 @@ private slots:
             repo->commit();
         }
         QTemporaryDir dir;
-        MainWindow window(dir.filePath(u"settings.ini"_s));
+        Workspace window(dir.filePath(u"settings.ini"_s));
         QAbstractItemModelTester tester(window.findChild<QTreeView *>()->model());
         window.show();
         Repo *first = window.addRepo(a.path);
@@ -217,7 +219,7 @@ private slots:
         const QString second = QDir::cleanPath(a.path + u"/../second"_s);
         a.write(u"src/a.cpp"_s, numbered(1, 100) + "new\n" + numbered(101, 300));
         QTemporaryDir dir;
-        MainWindow window(dir.filePath(u"settings.ini"_s));
+        Workspace window(dir.filePath(u"settings.ini"_s));
         window.show();
         Repo *one = window.addRepo(a.path);
         Repo *two = window.addRepo(second);
@@ -307,7 +309,7 @@ private slots:
     void tooltips()
     {
         QTemporaryDir dir;
-        MainWindow window(dir.filePath(u"settings.ini"_s));
+        Workspace window(dir.filePath(u"settings.ini"_s));
         const QList<QAbstractButton *> buttons = window.findChildren<QAbstractButton *>();
         QVERIFY(buttons.size() > 10);
         for (const QAbstractButton *button : buttons) {
@@ -325,9 +327,9 @@ private slots:
         temp.commit();
         temp.git({"branch", "other"});
         temp.git({"worktree", "add", "-q", "-b", "work", "../tree"});
-        QTemporaryDir dir;
-        MainWindow window(dir.filePath(u"settings.ini"_s));
-        window.show();
+        TempHome home;
+        MainWindow main;
+        main.show();
 
         // A folder inside a repository adds the repository and offers its other worktree
         QMimeData mime;
@@ -338,10 +340,12 @@ private slots:
         const QPointF pos(10, 10);
 #endif
         QDragEnterEvent enter(pos, Qt::CopyAction | Qt::LinkAction, &mime, Qt::LeftButton, Qt::NoModifier);
-        QApplication::sendEvent(&window, &enter);
+        QApplication::sendEvent(&main, &enter);
         QVERIFY(enter.isAccepted());
         QDropEvent drop(QPointF(10, 10), Qt::CopyAction | Qt::LinkAction, &mime, Qt::LeftButton, Qt::NoModifier);
-        QApplication::sendEvent(&window, &drop);
+        QApplication::sendEvent(&main, &drop);
+        QVERIFY(main.current()); // From Home it is in a new tab
+        Workspace &window = *main.current();
         QTRY_VERIFY(window.findChild<QDialog *>());
         QCOMPARE(window.model()->repos().size(), 1);
         QCOMPARE(window.model()->repos()[0]->path(), temp.path);
@@ -373,31 +377,66 @@ private slots:
         QTRY_COMPARE(tree->state().base, u"other"_s);
     }
 
+    // The window with its tabs, also when it is not closed as it should
     void remembers()
     {
-        TempRepo a(u"first"_s), b(u"second"_s);
+        TempRepo a(u"first"_s), b(u"second"_s), c(u"third"_s);
         a.write(u"a.txt"_s, "a\n");
-        QTemporaryDir dir;
-        const QString settings = dir.filePath(u"settings.ini"_s);
+        TempHome home;
         {
-            MainWindow window(settings);
+            MainWindow window;
             window.show();
-            window.addFolders({a.path, b.path}, false);
-            QTRY_COMPARE(window.model()->repos().size(), 2);
-            window.model()->repos()[1]->setCompare(true, u"some/branch"_s);
-            window.model()->repos()[0]->setCompare(false, QString());
-            window.setFollow(false);
+            auto *tabs = window.findChild<QTabBar *>(u"workspaces"_s);
+            QCOMPARE(tabs->count(), 1); // Home
+            QVERIFY(!window.current());
+            window.open({a.path, b.path});
+            Workspace *both = window.current();
+            QVERIFY(both);
+            QTRY_COMPARE(both->model()->repos().size(), 2);
+            both->model()->repos()[1]->setCompare(true, u"some/branch"_s);
+            both->model()->repos()[0]->setCompare(false, QString());
+            both->setFollow(false);
+            window.open({c.path});
+            QVERIFY(window.current() != both);
+            QTRY_COMPARE(window.current()->model()->repos().size(), 1);
+            window.open({a.path, b.path}); // It is there already
+            QCOMPARE(window.current(), both);
+            QCOMPARE(tabs->count(), 3);
+            QCOMPARE(tabs->tabText(1), u"first, second"_s);
+            QCOMPARE(window.workspaceFor(QString(), c.path + u"/sub"_s), window.workspaces()[1]);
+            QCOMPARE(window.workspaceFor(QString(), u"/"_s), both);
+            QCOMPARE(window.workspaceFor(tabIdFor(both->stateFile()), c.path), both);
+            QVERIFY(!window.workspaceFor(u"nothere"_s, c.path));
             window.resize(760, 500);
-            window.close();
+            QTest::qWait(1300);
         }
-        MainWindow window(settings);
-        window.show();
-        QCOMPARE(window.size(), QSize(760, 500));
-        QCOMPARE(window.model()->repos().size(), 2);
-        QCOMPARE(window.model()->repos()[0]->path(), a.path);
-        QCOMPARE(window.model()->repos()[0]->wholeBranch(), false);
-        QCOMPARE(window.model()->repos()[1]->wantedBase(), u"some/branch"_s);
-        QVERIFY(!window.follow());
+        {
+            MainWindow window;
+            window.show();
+            QCOMPARE(window.size(), QSize(760, 500));
+            QCOMPARE(window.workspaces().size(), 2);
+            Workspace *both = window.current();
+            QCOMPARE(both, window.workspaces()[0]);
+            QCOMPARE(both->model()->repos().size(), 2);
+            QCOMPARE(both->model()->repos()[0]->path(), a.path);
+            QCOMPARE(both->model()->repos()[0]->wholeBranch(), false);
+            QCOMPARE(both->model()->repos()[1]->wantedBase(), u"some/branch"_s);
+            QVERIFY(!both->follow());
+
+            // Closed and opened again it is as it was
+            window.closeTab(1);
+            QCOMPARE(window.workspaces().size(), 1);
+            window.open({a.path, b.path});
+            QCOMPARE(window.current()->model()->repos().size(), 2);
+            QVERIFY(!window.current()->follow());
+            window.closeTab(2);
+            window.closeTab(1);
+            QVERIFY(!window.current());
+            QVERIFY(window.findChild<QListWidget *>(u"sets"_s)->isVisible());
+            QTRY_COMPARE(window.findChild<QListWidget *>(u"sets"_s)->count(), 2); // To open them again
+        }
+        MainWindow window;
+        QVERIFY(window.workspaces().isEmpty());
     }
 
     // Also without closing it, as the program can end in other ways
@@ -413,7 +452,7 @@ private slots:
         const QString copy = dir.filePath(u"copy.ini"_s);
         int top = 0;
         {
-            MainWindow window(settings);
+            Workspace window(settings);
             window.show();
             Repo *repo = window.addRepo(a.path);
             QTRY_VERIFY(repo->hasState());
@@ -432,7 +471,7 @@ private slots:
             QTest::qWait(1300);
             QVERIFY(QFile::copy(settings, copy));
         }
-        MainWindow window(copy);
+        Workspace window(copy);
         window.show();
         Viewer *viewer = window.viewer();
         QCOMPARE(viewer->openTabs().size(), 2);

@@ -18,7 +18,7 @@
     */
 
 #include "reposet.h"
-#include "agentclient.h"
+#include "config.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -136,14 +136,6 @@ bool addToRepoSet(const QString &fileName, const QList<RepoSet::Entry> &repos, Q
     return true;
 }
 
-QString settingsForSet(const QString &file)
-{
-    const QString path = QFileInfo(file).absoluteFilePath();
-    const QString main = QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral(APP_NAME),
-                                   QStringLiteral(APP_NAME)).fileName();
-    return u"%1/sets/%2-%3.repowatch"_s.arg(QFileInfo(main).path(), QFileInfo(file).completeBaseName(), windowIdFor(path));
-}
-
 QList<RepoSetFile> findRepoSets(const QString &folder, const CancelFlag &cancel)
 {
     QElapsedTimer timer;
@@ -164,7 +156,7 @@ QList<RepoSetFile> findRepoSets(const QString &folder, const CancelFlag &cancel)
             return QFileInfo::exists(repo.path + "/.git"_L1);
         });
         if (isSet) {
-            sets.append({path, set.title.isEmpty() ? file.completeBaseName() : set.title, int(set.repos.size()),
+            sets.append({path, path, set.title.isEmpty() ? file.completeBaseName() : set.title, int(set.repos.size()),
                          file.lastModified().toMSecsSinceEpoch()});
         }
     };
@@ -175,9 +167,20 @@ QList<RepoSetFile> findRepoSets(const QString &folder, const CancelFlag &cancel)
         }
     };
 
-    const QFileInfoList opened = QFileInfo(settingsForSet(u"any.md"_s)).dir().entryInfoList({u"*.repowatch"_s}, QDir::Files);
-    for (const QFileInfo &settings : opened) {
-        check(QFileInfo(QSettings(settings.filePath(), QSettings::IniFormat).value("set"_L1).toString()));
+    const QFileInfoList opened = QDir(configFolder() + "/tabs"_L1).entryInfoList({u"*.repowatch"_s}, QDir::Files);
+    for (const QFileInfo &file : opened) {
+        QSettings state(file.filePath(), QSettings::IniFormat);
+        const QString set = state.value("set"_L1).toString();
+        const int count = state.beginReadArray("repositories"_L1);
+        state.setArrayIndex(0);
+        const QString first = state.value("path"_L1).toString();
+        state.endArray();
+        if (!set.isEmpty()) {
+            check(QFileInfo(set));
+        } else if (count > 0 && QFileInfo(first).isDir()) { // Only a folder was opened
+            sets.append({file.filePath(), first, state.value("title"_L1).toString(), count,
+                         file.lastModified().toMSecsSinceEpoch()});
+        }
     }
 
     QDir above(folder);

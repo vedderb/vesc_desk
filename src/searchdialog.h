@@ -24,6 +24,7 @@
 #include "search.h"
 #include "viewer.h"
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QThreadPool>
 #include <QTimer>
 
@@ -77,6 +78,7 @@ private:
     SearchQuery queryFor(int repo) const;
     Location location(const Row &row) const;
     void choose(bool keep);
+    void log(const QString &result, int row = -1); // How it went, once for each text
     void list();
 
     QList<QPointer<Repo>> mRepos;
@@ -94,6 +96,9 @@ private:
     CancelFlag mCancel;
     int mSearch = 0; // Counts up with each one
     int mRunning = 0;
+    QElapsedTimer mSinceShown; // Of the hits for this text
+    bool mLogged = false;
+    QString mLoggedText; // That the hits are for
     bool mMoved = false; // The user went to another row
     QTimer mTimer; // Until they stop typing for a moment
 };

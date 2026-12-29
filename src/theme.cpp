@@ -18,6 +18,7 @@
     */
 
 #include "theme.h"
+#include "config.h"
 #include <QApplication>
 #include <QFile>
 #include <QFontDatabase>
@@ -103,11 +104,6 @@ Colors makeColors(bool light)
 
 Colors current = makeColors(false);
 
-QString configFile()
-{
-    return QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral(APP_NAME), QStringLiteral(APP_NAME)).fileName();
-}
-
 } // namespace
 
 const Colors &colors()
@@ -117,12 +113,12 @@ const Colors &colors()
 
 bool isLightWanted()
 {
-    return QSettings(configFile(), QSettings::IniFormat).value("light"_L1, false).toBool();
+    return QSettings(settingsFile(), QSettings::IniFormat).value("light"_L1, false).toBool();
 }
 
 void setLightWanted(bool light)
 {
-    QSettings(configFile(), QSettings::IniFormat).setValue("light"_L1, light);
+    QSettings(settingsFile(), QSettings::IniFormat).setValue("light"_L1, light);
 }
 
 void useOwnPlatformTheme()

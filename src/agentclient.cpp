@@ -18,9 +18,9 @@
     */
 
 #include "agentclient.h"
+#include "actionlog.h"
 #include "reposet.h"
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -72,38 +72,19 @@ QJsonObject ask(QLocalSocket &socket, const QJsonObject &request, int timeout)
     return QJsonDocument::fromJson(socket.readLine()).object();
 }
 
-QString connectError(QLocalSocket::LocalSocketError error, const QString &window)
+QString connectError(QLocalSocket::LocalSocketError error)
 {
     const QString start = u"Go on without the window, or ask the user to open RepoWatch with: %1"_s
                               .arg(shellQuoted(programPath()));
     if (error == QLocalSocket::ServerNotFoundError || error == QLocalSocket::ConnectionRefusedError) {
-        if (!QFileInfo(QFileInfo(socketPath(window)).path()).isReadable()) {
+        if (!QFileInfo(QFileInfo(socketPath()).path()).isReadable()) {
             return u"The folder of the socket, %1, can not be reached from here, for example as this runs in a sandbox. "
-                   "Go on without the window, or run this outside of the sandbox."_s.arg(QFileInfo(socketPath(window)).path());
+                   "Go on without the window, or run this outside of the sandbox."_s.arg(QFileInfo(socketPath()).path());
         }
-        return u"No RepoWatch window with the ID %1 is open. "_s.arg(window) + start;
+        return u"RepoWatch is not open. "_s + start;
     }
     return u"RepoWatch is open, but it can not be reached from here, for example as this runs in a sandbox. "
            "Go on without the window, or run this outside of the sandbox."_s;
-}
-
-// The files of the sockets are still there when a window did not end as it should
-QStringList openWindows()
-{
-    QStringList windows;
-#ifdef Q_OS_UNIX
-    const QFileInfo any(socketPath(u"*"_s));
-    const QStringList files = any.dir().entryList({any.fileName()}, QDir::System);
-    for (const QString &file : files) {
-        const QString window = file.section(u'-', 1).section(u'.', 0, 0);
-        QLocalSocket socket;
-        socket.connectToServer(socketPath(window));
-        if (socket.waitForConnected(500)) {
-            windows.append(window);
-        }
-    }
-#endif
-    return windows;
 }
 
 } // namespace
@@ -124,18 +105,9 @@ QString programPath()
     return !image.isEmpty() && !folder.isEmpty() && file.startsWith(folder + u'/') ? image : file;
 }
 
-QString windowIdFor(const QString &settingsFile)
+QString socketPath()
 {
-    if (settingsFile.isEmpty()) {
-        return u"main"_s;
-    }
-    const QByteArray path = QFileInfo(settingsFile).absoluteFilePath().toUtf8();
-    return QString::fromLatin1(QCryptographicHash::hash(path, QCryptographicHash::Sha1).toHex().left(6));
-}
-
-QString socketPath(const QString &window)
-{
-    const QString name = QStringLiteral(APP_NAME).toLower() + u'-' + window;
+    const QString name = QStringLiteral(APP_NAME).toLower();
 #ifdef Q_OS_UNIX
     // Only this user can open what is in this folder. The variable can be missing for an agent.
     QString folder = qEnvironmentVariable("XDG_RUNTIME_DIR");
@@ -153,17 +125,17 @@ QString socketPath(const QString &window)
 
 bool isAgentCommand(const QString &name)
 {
-    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"check"_s}.contains(name);
+    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"check"_s, u"log"_s}.contains(name);
 }
 
 QString helpText(const QString &program)
 {
     return uR"(Shows the changes in git repositories and worktrees while they are made.
 
-  %1                    Go on with the window that was used last, with everything as it was
-  %1 <folder>...        Add the repositories to the list of the main window
-  %1 <file>.md          Open the set of repositories that a Markdown file describes, in a window of its own.
-  %1 <file>.repowatch   Open a window that was saved
+  %1                    Go on where it was, with the same tabs and everything in them
+  %1 <folder>...        Open the repositories in these folders in a tab
+  %1 <file>.md          Open a set of repositories, which a Markdown file describes, in a tab
+  %1 <file>.repowatch   Open a tab that was saved
 
 A set of repositories is a Markdown file with one list item for each, which starts with a link to its folder. The folder is
 relative to the file. The text after it says what the repository is, for the user and for agents. The rest is free text.
@@ -174,8 +146,11 @@ relative to the file. The text after it says what the repository is, for the use
 
   %1 check <file>.md    Say which repositories are in it and what is wrong with them. Needs no window.
 
-Commands for agents. They change what the window shows, never a file or a repository. The user has to allow them with
-Agents in the window.
+  %1 log                Where the logs of what the user did are, and the searches that did not find the right thing at
+                               once. For who improves this program. The user can turn it off on the Home tab.
+
+Commands for agents. They change what the window shows, never a file or a repository. They go to the tab that has the
+repository that you are in, and the user has to allow them there with Agents.
 
   %1 show <place>...    Show one or more places, with notes that the user can step through.
       A place is a file, file:line, file:first-last or the folder of a repository. These can come after each place:
@@ -183,16 +158,15 @@ Agents in the window.
         --changes           The changes of the file and not the whole file
         --commit <commit>   The changes in this commit. With a line the file as it was then.
       Example: %1 show src/net.cpp:120-134 --note "The retry is here" src/net.h:20 --note "The limit"
-  %1 status             What the user sees now: file, lines, selection, tabs and repositories
+  %1 status             What the user sees now: file, lines, selection, open files and repositories
   %1 add <folder>...    Add repositories or worktrees to the list
   %1 clear              Remove the places that were shown
   %1 wait               Wait until the user sends something from the window, print it and end. Run it in the
                                background, and again after each request.
-  %1 attach <id>        Check the connection to the window with this ID, and say what can be done with it
+  %1 attach <id>        Check the connection to the tab with this ID, and say what can be done with it
 
   --name <name>                Who you are, for the user to see, e.g. "Claude"
-  --window <id>                Which window, when several are open
-  --main                       Open the main window and not the one that was used last
+  --tab <id>                   Another tab. The user can copy the ID with Ask, Copy for an Agent.
   --version
 )"_s.arg(program);
 }
@@ -225,15 +199,14 @@ static int checkSet(const QString &file)
     return 0;
 }
 
-bool activateOther(const QString &window, const QStringList &folders, bool all)
+bool activateOther(const QStringList &paths)
 {
     QLocalSocket socket;
-    socket.connectToServer(socketPath(window));
+    socket.connectToServer(socketPath());
     if (!socket.waitForConnected(1000)) {
         return false;
     }
-    QJsonObject request{{u"command"_s, u"open"_s}, {u"folders"_s, QJsonArray::fromStringList(folders)},
-                        {u"all"_s, all}};
+    QJsonObject request{{u"command"_s, u"open"_s}, {u"paths"_s, QJsonArray::fromStringList(paths)}};
     // From the desktop that started this, so that the other one is allowed to take the focus
     for (const char *name : {"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"}) {
         request.insert(QString::fromLatin1(name), qEnvironmentVariable(name));
@@ -244,11 +217,14 @@ bool activateOther(const QString &window, const QStringList &folders, bool all)
 int runAgentCommand(const QStringList &arguments)
 {
     const QString command = arguments[0];
-    if (command == "check"_L1) {
+    if (command == "log"_L1) {
+        print(stdout, ActionLog::searchReport());
+        return 0;
+    } else if (command == "check"_L1) {
         return arguments.size() == 2 ? checkSet(arguments[1]) : fail(u"check needs a .md file. See --help."_s);
     }
     const QString folder = QDir::currentPath();
-    QString window;
+    QString tab;
     QString name = qEnvironmentVariableIsSet("CLAUDECODE") ? u"Claude"_s : u"An agent"_s;
     QJsonArray places;
 
@@ -259,7 +235,7 @@ int runAgentCommand(const QStringList &arguments)
         if (argument.startsWith("--"_L1)) {
             const bool changes = argument == "--changes"_L1;
             const bool forPlace = changes || argument == "--note"_L1 || argument == "--commit"_L1;
-            if (!forPlace && argument != "--name"_L1 && argument != "--window"_L1) {
+            if (!forPlace && argument != "--name"_L1 && argument != "--tab"_L1) {
                 return fail(u"%1 is not known. See --help."_s.arg(argument));
             } else if (forPlace && places.isEmpty()) {
                 return fail(u"%1 has to come after a place"_s.arg(argument));
@@ -269,8 +245,8 @@ int runAgentCommand(const QStringList &arguments)
             const QString value = changes ? QString() : arguments[++i];
             if (argument == "--name"_L1) {
                 name = value;
-            } else if (argument == "--window"_L1) {
-                window = value;
+            } else if (argument == "--tab"_L1) {
+                tab = value;
             } else {
                 QJsonObject place = places.last().toObject();
                 place.insert(argument.mid(2), changes ? QJsonValue(true) : QJsonValue(value));
@@ -278,7 +254,7 @@ int runAgentCommand(const QStringList &arguments)
                 places.append(place);
             }
         } else if (command == "attach"_L1) {
-            window = argument;
+            tab = argument;
         } else {
             QString path = argument;
             QJsonObject place;
@@ -296,27 +272,20 @@ int runAgentCommand(const QStringList &arguments)
         return fail(u"%1 needs a file or a folder. See --help."_s.arg(command));
     }
 
-    if (window.isEmpty()) {
-        const QStringList open = openWindows();
-        if (open.size() > 1 && !open.contains("main"_L1)) {
-            return fail(u"Several windows are open. Choose one with --window <id>: %1"_s.arg(open.join(u", "_s)));
-        }
-        window = open.size() == 1 ? open[0] : u"main"_s;
-    }
-
     QLocalSocket socket;
     QJsonObject answer;
     QElapsedTimer sinceRestart;
     do {
-        socket.connectToServer(socketPath(window));
+        socket.connectToServer(socketPath());
         if (!socket.waitForConnected(3000)) {
             if (sinceRestart.isValid() && sinceRestart.elapsed() < restartMs) {
                 QThread::msleep(200);
                 continue;
             }
-            return fail(connectError(socket.error(), window));
+            return fail(connectError(socket.error()));
         }
-        answer = ask(socket, {{u"command"_s, command}, {u"name"_s, name}, {u"folder"_s, folder}, {u"places"_s, places}},
+        answer = ask(socket, {{u"command"_s, command}, {u"name"_s, name}, {u"folder"_s, folder}, {u"tab"_s, tab},
+                              {u"places"_s, places}},
                      command == "wait"_L1 ? -1 : answerMs);
         if (answer.value("restart"_L1).toBool()) { // The window is there again in a moment
             sinceRestart.start();

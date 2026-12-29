@@ -18,20 +18,20 @@
     */
 
 #include "agents.h"
+#include "actionlog.h"
 #include "agentclient.h"
 #include "diffview.h"
-#include "mainwindow.h"
+#include "workspace.h"
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
 namespace {
-
-constexpr qint64 maxRequest = 1 << 20;
 
 struct Place {
     QString path;
@@ -110,44 +110,18 @@ QString lineRange(int first, int last)
 
 } // namespace
 
-Agents::Agents(const QString &windowId, MainWindow *window) : QObject(window), mWindowId(windowId), mWindow(window)
+Agents::Agents(const QString &tabId, Workspace *workspace) : QObject(workspace), mTabId(tabId), mWorkspace(workspace)
 {
     mPool.setMaxThreadCount(1);
     mPool.setExpiryTimeout(5000);
-    mServer.setSocketOptions(QLocalServer::UserAccessOption);
-    const QString path = socketPath(windowId);
-    if (!mServer.listen(path)) {
-        QLocalServer::removeServer(path); // From one that crashed. When one still runs this one was not started, see main.
-        mServer.listen(path);
-    }
-    connect(&mServer, &QLocalServer::newConnection, this, &Agents::newConnection);
 }
 
 Agents::~Agents()
 {
-    const auto sockets = findChildren<QLocalSocket *>();
-    for (QLocalSocket *socket : sockets) {
-        socket->disconnect(this);
-    }
-}
-
-void Agents::newConnection()
-{
-    while (QLocalSocket *socket = mServer.nextPendingConnection()) {
-        socket->setParent(this);
-        connect(socket, &QLocalSocket::disconnected, this, [this, socket]() {
-            if (mWaiting.removeIf([&](const Waiting &waiting) { return waiting.socket == socket; })) {
-                emit changed();
-            }
-            socket->deleteLater();
-        });
-        connect(socket, &QLocalSocket::readyRead, this, [this, socket]() {
-            if (socket->canReadLine()) {
-                handle(socket, QJsonDocument::fromJson(socket->readLine()).object());
-            } else if (socket->bytesAvailable() > maxRequest) {
-                socket->abort();
-            }
-        });
+    const auto waiting = std::exchange(mWaiting, {});
+    for (const Waiting &one : waiting) {
+        one.socket->disconnect(this);
+        answer(one.socket, false, u"The tab was closed"_s);
     }
 }
 
@@ -161,7 +135,7 @@ void Agents::answer(QLocalSocket *socket, bool ok, const QString &text)
 
 QString Agents::command(const QString &name) const
 {
-    return shellQuoted(programPath()) + u' ' + name + (mWindowId == "main"_L1 ? QString() : u" --window "_s + mWindowId);
+    return shellQuoted(programPath()) + u' ' + name + u" --tab "_s + mTabId;
 }
 
 void Agents::setAllowed(bool allowed)
@@ -209,23 +183,6 @@ bool Agents::send(const Waiting &to, const QString &text)
 void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
 {
     const QString command = request.value("command"_L1).toString();
-    if (command == "open"_L1) { // The program was started again
-        answer(socket, true, QString());
-        for (const char *name : {"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"}) {
-            const QString token = request.value(QLatin1StringView(name)).toString();
-            token.isEmpty() ? qunsetenv(name) : qputenv(name, token.toUtf8());
-        }
-        mWindow->bringForward();
-        const QStringList folders = request.value("folders"_L1).toVariant().toStringList();
-        if (request.value("all"_L1).toBool()) {
-            mWindow->readSet(true);
-        }
-        if (!folders.isEmpty()) {
-            mWindow->addFolders(folders, false);
-        }
-        return;
-    }
-
     const QString folder = request.value("folder"_L1).toString();
     QString name = request.value("name"_L1).toString().simplified().left(40);
     name = tr("%1 in %2").arg(name.isEmpty() ? tr("An agent") : name, folder.section(u'/', -1));
@@ -237,6 +194,7 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
     }
 
     const QJsonArray places = request.value("places"_L1).toArray();
+    ActionLog::add(u"agent"_s, {{u"name"_s, name}, {u"command"_s, command}});
     if (command == "show"_L1 || command == "add"_L1) {
         show(socket, name, places, command == "add"_L1);
     } else if (command == "status"_L1) {
@@ -244,16 +202,20 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
         answer(socket, true, status());
         emit changed();
     } else if (command == "clear"_L1) {
-        mWindow->clearPlaces();
+        mWorkspace->clearPlaces();
         answer(socket, true, u"The places were removed"_s);
     } else if (command == "attach"_L1) {
         mLastAction = tr("%1 connected").arg(name);
-        answer(socket, true, u"You are connected to the RepoWatch window %1.\n\n%2\nUse the commands below with %3%4\n\n%5"_s
-               .arg(mWindowId, status(), shellQuoted(programPath()),
-                    mWindowId == "main"_L1 ? QString() : u" and add --window "_s + mWindowId, helpText(u"repowatch"_s)));
+        answer(socket, true, u"You are connected to a tab in RepoWatch.\n\n%1\nUse the commands below with %2 and add --tab %3\n\n%4"_s
+               .arg(status(), shellQuoted(programPath()), mTabId, helpText(u"repowatch"_s)));
         emit changed();
     } else if (command == "wait"_L1) {
         mWaiting.append({socket, name, folder});
+        connect(socket, &QLocalSocket::disconnected, this, [this, socket]() {
+            if (mWaiting.removeIf([&](const Waiting &waiting) { return waiting.socket == socket; })) {
+                emit changed();
+            }
+        });
         emit changed();
     } else {
         answer(socket, false, u"%1 is not known"_s.arg(command));
@@ -289,7 +251,7 @@ void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &a
                     ok = false;
                     continue;
                 }
-                Location location{mWindow->addRepo(place.repo), onlyAdd ? QString() : place.file};
+                Location location{mWorkspace->addRepo(place.repo), onlyAdd ? QString() : place.file};
                 location.wholeFile = !place.file.isEmpty() && !place.changes;
                 location.commit = place.commit;
                 location.firstLine = place.first;
@@ -301,10 +263,12 @@ void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &a
             }
             if (!locations.isEmpty()) {
                 if (!onlyAdd) {
-                    mWindow->showPlaces(locations.size() == 1 ? tr("%1 shows you a place").arg(name)
+                    mWorkspace->showPlaces(locations.size() == 1 ? tr("%1 shows you a place").arg(name)
                                         : tr("%1 shows you %2 places").arg(name).arg(locations.size()), locations);
-                    if (mWindow->isMinimized()) {
+                    if (mWorkspace->window()->isMinimized()) {
                         lines.append(u"The window is minimized, so tell the user to look at it."_s);
+                    } else if (!mWorkspace->isVisible()) {
+                        lines.append(u"The user is in another tab, so tell them that this is in %1."_s.arg(mWorkspace->title()));
                     }
                 }
                 const QString file = locations.first().path.section(u'/', -1);
@@ -344,13 +308,13 @@ QString Agents::describe(const Location &location)
 
 QString Agents::status() const
 {
-    Viewer *viewer = mWindow->viewer();
+    Viewer *viewer = mWorkspace->viewer();
     const Location current = viewer->current();
     QString text;
     if (!current.repo) {
-        text = u"The window shows nothing now.\n"_s;
+        text = u"Nothing is shown in this tab now.\n"_s;
     } else {
-        text = u"The user sees:\n"_s + describe(current);
+        text = (mWorkspace->isVisible() ? u"The user sees:\n"_s : u"The user is in another tab now. This one shows:\n"_s) + describe(current);
         const auto visible = viewer->view()->visibleNumbers();
         const auto selected = viewer->view()->selectedNumbers();
         if (!current.path.isEmpty() && visible.first > 0) {
@@ -359,14 +323,14 @@ QString Agents::status() const
         if (!current.path.isEmpty() && selected.first > 0) {
             text += u"  selected:%1\n"_s.arg(lineRange(selected.first, selected.second));
         }
-        text += u"Open tabs:\n"_s;
+        text += u"Open files:\n"_s;
         const QList<Location> tabs = viewer->openTabs();
         for (const Location &tab : tabs) {
             text += describe(tab);
         }
     }
-    text += u"Repositories in the list:\n"_s;
-    for (const Repo *repo : mWindow->model()->repos()) {
+    text += u"Repositories in the tab %1:\n"_s.arg(mWorkspace->title());
+    for (const Repo *repo : mWorkspace->model()->repos()) {
         const RepoState &state = repo->state();
         text += u"- %1, branch %2, %3 changed files%4\n"_s.arg(repo->path(), state.branch).arg(state.fileCount)
                 .arg(state.base.isEmpty() ? QString() : u" since "_s + state.base);
@@ -379,5 +343,5 @@ QString Agents::connectText() const
 {
     return u"You can work on the files without RepoWatch. To see what I have open now and to show me places in its window, "
            "connect to it with:\n%1 attach %2\nIf that does not work, for example in a sandbox, go on without it.\n"_s
-           .arg(shellQuoted(programPath()), mWindowId);
+           .arg(shellQuoted(programPath()), mTabId);
 }

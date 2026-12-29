@@ -31,12 +31,10 @@ int runAgentCommand(const QStringList &arguments);
 QString helpText(const QString &program);
 
 // Asks the window that is open already to come forward. Returns false when there is none.
-// With all it also opens the whole set of repositories again that the window is for.
-bool activateOther(const QString &window, const QStringList &folders, bool all = false);
+bool activateOther(const QStringList &paths); // Opens these in it
 
 // Shared with the window
-QString windowIdFor(const QString &settingsFile); // Windows with other settings are other ones
-QString socketPath(const QString &window);
+QString socketPath();
 QString programPath(); // For the commands that others are told to run
 QString shellQuoted(const QString &text);
 

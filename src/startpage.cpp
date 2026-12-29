@@ -18,22 +18,23 @@
     */
 
 #include "startpage.h"
+#include "actionlog.h"
 #include "agentclient.h"
 #include "repomodel.h"
+#include <QCheckBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
-#include <QMenu>
+#include <QLocale>
 #include <QPushButton>
 #include <QStyle>
 
 using namespace Qt::StringLiterals;
 
 namespace {
-constexpr int maxInMenu = 15;
 constexpr int maxWidth = 760;
 }
 
@@ -66,9 +67,9 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     add->setProperty("primary", true);
     auto *folder = addWay(tr("Open Working Folder…"), tr("The folder with your projects. Repository sets in it are listed below."),
                           tr("Looks for them in this folder and three levels down"));
-    auto *open = addWay(tr("Open File…"), tr("A repository set (.md) or a window that you saved (.repowatch)."),
-                        tr("Opens in its own window"));
-    auto *sets = new QLabel(tr("Repository sets"));
+    auto *open = addWay(tr("Open File…"), tr("A repository set (.md) or a tab that you saved (.repowatch)."),
+                        tr("Opens in its own tab"));
+    auto *sets = new QLabel(tr("Recent and nearby"));
     sets->setObjectName(u"startTitle"_s);
     mText = new QLabel;
     mText->setObjectName(u"hint"_s);
@@ -81,6 +82,23 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     mList->setCursor(Qt::PointingHandCursor);
     mList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
+    mLog = new QCheckBox(tr("Keep a log"));
+    mLog->setChecked(ActionLog::isEnabled());
+    mLogSize = new QLabel;
+    mLogSize->setObjectName(u"hint"_s);
+    mLogSize->setWordWrap(true);
+    mClearLogs = new QPushButton(tr("Clear Logs"));
+    mClearLogs->setToolTip(tr("Delete all logs"));
+    auto *logBar = new QHBoxLayout;
+    logBar->setSpacing(10);
+    logBar->addWidget(mLog);
+    logBar->addWidget(mLogSize, 1);
+    logBar->addWidget(mClearLogs);
+    for (QWidget *widget : {static_cast<QWidget *>(mLog), static_cast<QWidget *>(mLogSize)}) {
+        widget->setToolTip(tr("What you search for, open and use, with one file for each time that RepoWatch runs. An agent can read "
+                              "them to improve the search. They are only in %1").arg(QDir::toNativeSeparators(ActionLog::folder())));
+    }
+
     auto *content = new QWidget;
     content->setMaximumWidth(maxWidth);
     auto *layout = new QVBoxLayout(content);
@@ -92,12 +110,19 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     layout->addWidget(sets);
     layout->addWidget(mText);
     layout->addWidget(mList, 1);
+    layout->addStretch();
+    layout->addLayout(logBar);
     auto *outer = new QHBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->addStretch();
     outer->addWidget(content, 100);
     outer->addStretch();
 
+    connect(mLog, &QCheckBox::toggled, this, &ActionLog::setEnabled);
+    connect(mClearLogs, &QPushButton::clicked, this, [this]() {
+        ActionLog::clear();
+        showLogSize();
+    });
     connect(folder, &QPushButton::clicked, this, [this]() {
         const QString chosen = QFileDialog::getExistingDirectory(this, tr("Open Working Folder"), mFolder);
         if (!chosen.isEmpty()) {
@@ -129,8 +154,17 @@ void StartPage::setFolder(const QString &folder)
     find();
 }
 
+void StartPage::showLogSize()
+{
+    const ActionLog::Size size = ActionLog::size();
+    mLogSize->setText(tr("What you search for and open, to improve RepoWatch. It stays on this computer. ")
+                      + (size.count == 1 ? tr("1 log, %1") : tr("%1 logs, %2").arg(size.count)).arg(QLocale().formattedDataSize(size.bytes)));
+    mClearLogs->setEnabled(size.count > 0);
+}
+
 void StartPage::find()
 {
+    showLogSize();
     mPool.start([this, folder = mFolder, cancel = mCancel]() {
         const QList<RepoSetFile> sets = findRepoSets(folder, cancel);
         // The pool is a part of this, which waits for it before it is gone
@@ -146,27 +180,15 @@ void StartPage::show(const QList<RepoSetFile> &sets)
         auto *item = new QListWidgetItem(set.title + u"  –  "_s
                                          + (set.repos == 1 ? tr("1 repository") : tr("%1 repositories").arg(set.repos))
                                          + tr(", changed %1").arg(ageText(set.changed)) + u'\n'
-                                         + QDir::toNativeSeparators(set.path), mList);
-        item->setToolTip(tr("Open it in its own window, as it was the last time"));
+                                         + QDir::toNativeSeparators(set.where), mList);
+        item->setToolTip(tr("Opens in its own tab, as it was the last time"));
     }
     const QString folder = QDir::toNativeSeparators(mFolder);
     mList->setVisible(!sets.isEmpty());
     mText->setText(sets.isEmpty()
         ? tr("Repositories that belong together can be opened at once with a Markdown file. None was found around %1.\n\n"
-             "To make one, add the folders and choose Sets, Save the List as Markdown. Or write a list with links to the folders:\n"
+             "To make one, add the folders and choose Save as Repository Set in the menu. Or write a list with links to the folders:\n"
              "- [firmware](../firmware): What it is\n\n"
              "Or ask an agent: “Make a RepoWatch set of these repositories, see %2 --help”").arg(folder, programPath())
-        : tr("Click one to open its repositories. These were opened before or are around %1, the last changed first.").arg(folder));
-}
-
-void StartPage::fillMenu(QMenu *menu)
-{
-    for (const RepoSetFile &set : mSets.first(std::min<qsizetype>(mSets.size(), maxInMenu))) {
-        QAction *action = menu->addAction(QString(set.title).replace(u'&', "&&"_L1) + u'\t' + ageText(set.changed), this,
-                                          [this, path = set.path]() { emit chosen(path); });
-        action->setToolTip(QDir::toNativeSeparators(set.path));
-    }
-    if (mSets.isEmpty()) {
-        menu->addAction(tr("No sets of repositories were found"))->setEnabled(false);
-    }
+        : tr("Click one to open it. These were opened before or are repository sets around %1, the last changed first.").arg(folder));
 }

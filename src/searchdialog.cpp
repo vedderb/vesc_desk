@@ -18,10 +18,12 @@
     */
 
 #include "searchdialog.h"
+#include "actionlog.h"
 #include "repomodel.h"
 #include "theme.h"
 #include <QKeyEvent>
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -39,6 +41,8 @@ constexpr int maxShown = 200;
 constexpr int maxPerKind = 60; // From one repository, for files and for commits
 constexpr int maxPlaces = 100;
 constexpr int typingMs = 120;
+constexpr int lookedMs = 1500; // Hits that were shown for so long were looked at
+constexpr int maxLogged = 10;
 
 // One line: the repositories as colors, what was found, and at the right where it is
 class RowDelegate : public QStyledItemDelegate
@@ -210,6 +214,7 @@ SearchDialog::SearchDialog(const QList<Repo *> &repos, const Repo *current, cons
     mTimer.setInterval(typingMs);
     connect(&mTimer, &QTimer::timeout, this, [this]() { searchText(false); });
     connect(mText, &QLineEdit::textChanged, this, &SearchDialog::start);
+    connect(this, &QDialog::rejected, this, [this]() { log(u"closed without opening anything"_s); });
     connect(mTabs, &QTabBar::currentChanged, this, [this]() {
         mMoved = false;
         update();
@@ -247,8 +252,46 @@ SearchDialog::~SearchDialog()
     }
 }
 
+// Of a location or a hit, for the log
+static QString shortText(const SearchDialog::Row &row, const QList<QPointer<Repo>> &repos)
+{
+    const SearchDialog::Row::Place &place = row.places[row.chosen];
+    const Repo *repo = repos[place.repo];
+    const SearchHit &hit = row.hit;
+    const QString where = hit.kind == SearchHit::Line ? u"%1:%2 "_s.arg(hit.file).arg(place.line)
+                          : hit.kind == SearchHit::Commit ? hit.commit + u' ' : QString();
+    return u"%1: %2%3 (%4)"_s.arg(repo ? repo->name() : QString(), where, hit.text.left(120)).arg(hit.score);
+}
+
+void SearchDialog::log(const QString &result, int row)
+{
+    if (mLogged || mLoggedText.trimmed().isEmpty()) {
+        return;
+    }
+    mLogged = true;
+    QJsonArray shown;
+    for (const Row &one : mRows.first(std::min<qsizetype>(mRows.size(), maxLogged))) {
+        shown.append(shortText(one, mRepos));
+    }
+    QJsonObject details{{u"text"_s, mLoggedText}, {u"result"_s, result}, {u"hits"_s, mRows.size()}, {u"shown"_s, shown}};
+    if (row >= 0) {
+        details.insert(u"row"_s, row + 1);
+        details.insert(u"chosen"_s, shortText(mRows[row], mRepos));
+    }
+    if (mTabs->currentIndex() > 0) {
+        details.insert(u"only"_s, mTabs->tabText(mTabs->currentIndex()));
+    }
+    ActionLog::add(u"search"_s, details);
+}
+
 void SearchDialog::start()
 {
+    if (mSinceShown.isValid() && mSinceShown.elapsed() > lookedMs) {
+        log(u"changed to “%1”"_s.arg(mText->text()));
+    }
+    mLogged = false;
+    mLoggedText = mText->text();
+    mSinceShown.invalidate();
     emit textChanged(mText->text());
     if (mCancel) {
         *mCancel = true;
@@ -407,6 +450,7 @@ void SearchDialog::update()
         current = !selected.isEmpty() && key(hit) == selected ? int(i) : current;
     }
     mList->setCurrentRow(current);
+    mSinceShown.start();
     showDetails();
 }
 
@@ -449,6 +493,7 @@ void SearchDialog::choose(bool keep)
 {
     const int index = mList->currentRow();
     if (index >= 0 && index < mRows.size()) {
+        log(u"opened"_s, index);
         emit chosen(location(mRows[index]), keep);
         accept();
     }
@@ -464,6 +509,7 @@ void SearchDialog::list()
         }
     }
     if (!locations.isEmpty()) {
+        log(u"stepped through"_s);
         emit listed(mText->text().trimmed(), locations);
         accept();
     }

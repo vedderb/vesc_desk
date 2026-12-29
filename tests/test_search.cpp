@@ -17,9 +17,10 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
-#include "mainwindow.h"
+#include "actionlog.h"
 #include "searchdialog.h"
 #include "temprepo.h"
+#include "workspace.h"
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTabBar>
@@ -134,8 +135,10 @@ private slots:
         one.git({"worktree", "add", "-q", "-b", "work", "../kettle-work"});
         two.write(u"warm.cpp"_s, "int warmUp;\n");
         two.commit("Other");
+        TempHome home;
+        ActionLog::start();
         QTemporaryDir dir;
-        MainWindow window(dir.filePath(u"settings.ini"_s));
+        Workspace window(dir.filePath(u"settings.ini"_s));
         window.show();
         window.addRepo(one.path);
         window.addRepo(QDir::cleanPath(one.path + u"/../kettle-work"_s));
@@ -209,6 +212,7 @@ private slots:
         QCOMPARE(dialog->rows().size(), 1);
         QCOMPARE(dialog->rows()[0].hit.kind, SearchHit::Repository);
         delete dialog;
+        QVERIFY(ActionLog::searchReport().contains(u"“warmup”: opened number 1"_s) || ActionLog::searchReport().contains(u"first hit was opened"_s));
     }
 };
 

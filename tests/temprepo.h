@@ -89,4 +89,15 @@ inline QByteArray numbered(int from, int to)
     return data;
 }
 
+// So that a test has its own windows and nothing of the user
+struct TempHome
+{
+    TempHome()
+    {
+        qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+        qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8());
+    }
+    QTemporaryDir dir;
+};
+
 #endif // TEMPREPO_H

@@ -20,59 +20,42 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
-#include "agents.h"
-#include "repomodel.h"
-#include "viewer.h"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QMainWindow>
-#include <QSettings>
-#include <QThreadPool>
+#include <QSet>
 #include <QTimer>
 
-class CommentPanel;
-class QCheckBox;
-class QLabel;
-class QListWidget;
 class QMenu;
-class QSplitter;
 class QStackedWidget;
-class QTreeView;
+class QTabBar;
 class StartPage;
+class Workspace;
 
+// Home, and a tab for each set of repositories or folder that is open. Which ones are open is remembered, and a new window
+// goes on in the tab that was in front.
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
-    // Everything is remembered in the settings file: what is open, where it is scrolled to and how the window looks. It is
-    // written all the time, so that the next one goes on where this one was.
-    explicit MainWindow(const QString &settingsFile = QString(), QWidget *parent = nullptr);
+    explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
 
-    // Adds the repositories that the folders are in. Other worktrees of them are offered in a dialog.
-    void addFolders(const QStringList &folders, bool offerMore = true);
-    Repo *addRepo(const QString &path, bool wholeBranch = true, const QString &base = QString(), bool expanded = true);
+    // Repository sets (.md) and saved tabs (.repowatch) get a tab each, and all folders one together
+    void open(const QStringList &paths);
+    void openFolders(const QStringList &folders, bool offerMore = true); // Such as their other worktrees
+    void openFile(const QString &file);
 
-    void showChanges(Repo *repo, const QString &path); // Without a path those of all files
-    void setFollow(bool follow);
-    bool follow() const;
-    const RepoModel *model() const { return &mModel; }
-    Viewer *viewer() const { return mViewer; }
-    Agents *agents() const { return mAgents; }
-
-    // Places from an agent or a search, in a list that the user can step through
-    void showPlaces(const QString &title, const QList<Location> &places);
-    void clearPlaces();
+    const QList<Workspace *> &workspaces() const { return mWorkspaces; }
+    Workspace *current() const; // None when Home is in front
+    void setCurrent(Workspace *workspace);
+    // The one that an agent means: with this ID, or else the one with the repository that it works in
+    Workspace *workspaceFor(const QString &id, const QString &folder) const;
+    void closeTab(int index);
     void bringForward();
 
-    // A .md file with a set of repositories or a .repowatch file that was saved. Both have their own window.
-    void openFile(const QString &file);
-    void readSet(bool all); // Again, or all of them when it is opened by its name
-
-    // Whether the program should be started again after the window is gone
-    bool wantsRestart() const { return mWantsRestart; }
-    QStringList restartArguments() const;
+    bool wantsRestart() const { return mWantsRestart; } // After the window is gone
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -83,83 +66,33 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
-    void fillPlaces(const QString &title, const QList<Location> &places);
-
-    struct Offer { QString path, note; };
-
     void makeMenu();
-    void addToMenu();
-    void load();
-    void save();
-    void saveSoon();
-    void loadSession();
-    void saveSession();
-    void saveCopy();
-    void saveSet();
-    void chooseFile();
+    Workspace *addTab(const QString &stateFile);
+    void tabChanged();
+    void updateTab(Workspace *workspace);
     void chooseFolder();
-    void showStart(); // Instead of the viewer when there is nothing in the list
+    void chooseFile();
+    void addToMenu();
     void restart();
     void checkProgram(); // Whether there is a newer one to change to
-    void offerRepos(const QString &text, const QList<Offer> &offers);
-    void removeRepo(Repo *repo);
-    void repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const QString &newest);
-    void selectInTree(Repo *repo, const QString &path, bool scroll);
-    void selectCurrent(); // What the viewer shows
-    void showContextMenu(const QPoint &pos);
-    void userMoved(); // The view stays where the user went
-    void goToNewest(bool onlyWhenAllAreRead);
-    void followTo(Repo *repo, const QString &path);
-    void search();
-    void changeFile(int step); // To the next one in the list
-    QWidget *makePlacesPanel();
-    void changePlace(int step);
-    void leavePlaces(); // Back to where the user was before the agent came
-    void ask();
-    void updateAgents();
+    void saveTabs();
+    void saveGeometrySoon();
 
-    QSettings mSettings;
-    RepoModel mModel;
-    QThreadPool mStatePool;
-    QThreadPool mAddPool;
-    QTimer mAgeTimer;
-    QTimer mSaveTimer;
-    QString mSettingsFile; // Empty for the usual one
-    QString mSetFile; // The Markdown file that this window is for, if any
+    QTabBar *mTabs; // The first one is Home, and the others are as in the list
+    QStackedWidget *mPages;
+    StartPage *mStart;
+    QMenu *mMenu;
+    QList<QAction *> mActions; // Of the window, after those of the tab in the menu
+    QWidget *mRestartBar;
+    QList<Workspace *> mWorkspaces;
+    QSet<Workspace *> mMarked; // Something happened in them
+
+    QTimer mProgramTimer;
+    QTimer mGeometryTimer;
+    QElapsedTimer mSinceRefresh;
     QDateTime mProgramTime; // Of the file of this program when it was started
     bool mWantsRestart = false;
-    QString mSearchText;
-    QString mWish; // What was written to an agent but not sent
-    QElapsedTimer mSinceRefresh;
     bool mLoading = true;
-    bool mUpdatingTree = false; // The selection does not come from the user
-
-    QSplitter *mSplitter;
-    QTreeView *mTree;
-    QCheckBox *mFollow;
-    QMenu *mMenu;
-    Viewer *mViewer;
-    StartPage *mStart;
-    QWidget *mLeft; // Everything beside the viewer
-    QStackedWidget *mRight;
-
-    Agents *mAgents;
-    QCheckBox *mAllowAgents;
-    QLabel *mAgentStatus;
-    QWidget *mAskedBar; // When an agent that is not allowed yet wants something
-    QLabel *mAsked;
-    QWidget *mRestartBar; // When there is a newer program
-    QWidget *mPlacesPanel;
-    QLabel *mPlacesTitle;
-    QListWidget *mPlacesList;
-    QList<Location> mPlaces;
-    CommentPanel *mCommentPanel;
-    Location mBefore; // Where the user was
-    bool mFollowBefore = false;
-
-    QTimer mFollowTimer; // Runs for a moment after each jump, so that two agents do not make it flicker
-    QPointer<Repo> mFollowRepo; // Where to go when it is done
-    QString mFollowPath;
 };
 
 #endif // MAINWINDOW_H

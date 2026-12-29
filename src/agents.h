@@ -22,19 +22,18 @@
 
 #include "viewer.h"
 #include <QJsonObject>
-#include <QLocalServer>
 #include <QThreadPool>
 
-class MainWindow;
+class Workspace;
 class QLocalSocket;
 
-// Takes the commands of agents, see agentclient.h, and has those that wait for something from the user
+// Does what agents ask for in one tab, and has those that wait for something from the user
 class Agents : public QObject
 {
     Q_OBJECT
 
 public:
-    Agents(const QString &windowId, MainWindow *window);
+    Agents(const QString &tabId, Workspace *workspace);
     ~Agents() override;
 
     struct Waiting {
@@ -52,24 +51,23 @@ public:
 
     // What an agent has to know about something that is open
     static QString describe(const Location &location);
-    // For the clipboard, with how to connect to this window
+    // For the clipboard, with how to connect to this tab
     QString connectText() const;
+
+    void handle(QLocalSocket *socket, const QJsonObject &request);
+    static void answer(QLocalSocket *socket, bool ok, const QString &text);
 
 signals:
     void changed(); // Who waits and what was done last
     void asked(const QString &name); // An agent that is not allowed yet
 
 private:
-    void newConnection();
-    void handle(QLocalSocket *socket, const QJsonObject &request);
     void show(QLocalSocket *socket, const QString &name, const QJsonArray &places, bool onlyAdd);
     QString status() const;
     QString command(const QString &name) const; // The whole command line
-    static void answer(QLocalSocket *socket, bool ok, const QString &text);
 
-    QString mWindowId;
-    MainWindow *mWindow;
-    QLocalServer mServer;
+    QString mTabId;
+    Workspace *mWorkspace;
     QThreadPool mPool;
     bool mAllowed = false;
     QList<Waiting> mWaiting;

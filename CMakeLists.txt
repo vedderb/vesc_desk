@@ -26,6 +26,10 @@ add_library(core STATIC
     src/folderwatcher.cpp src/folderwatcher.h
     src/repo.cpp src/repo.h
     src/reposet.cpp src/reposet.h
+    src/actionlog.cpp src/actionlog.h
+    src/config.cpp src/config.h
+    src/workspace.cpp src/workspace.h
+    src/agentserver.cpp src/agentserver.h
     src/startpage.cpp src/startpage.h
     src/repomodel.cpp src/repomodel.h
     src/diffview.cpp src/diffview.h
@@ -75,7 +79,7 @@ if(BUILD_TESTING)
     enable_testing()
     file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/run) # The windows of the tests are not those of the user
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    foreach(test git highlight search reposet live window agents)
+    foreach(test git highlight actionlog search reposet live window agents)
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
         target_link_libraries(test_${test} PRIVATE core Qt6::Test)
         set(names ${test})

@@ -24,11 +24,12 @@
 #include <QThreadPool>
 #include <QWidget>
 
+class QCheckBox;
 class QLabel;
 class QListWidget;
-class QMenu;
+class QPushButton;
 
-// Shown while nothing is open: the sets of repositories that were opened before or are close to where this was started
+// The Home tab: how to start, what was opened before and the sets of repositories around the working folder
 class StartPage : public QWidget
 {
     Q_OBJECT
@@ -40,7 +41,6 @@ public:
     // Where to look, unless the program was started from a folder that says more than the home folder
     void setFolder(const QString &folder);
     void find(); // Again, in the background
-    void fillMenu(QMenu *menu); // With the same sets
 
 signals:
     void addWanted();
@@ -50,11 +50,15 @@ signals:
 
 private:
     void show(const QList<RepoSetFile> &sets);
+    void showLogSize();
 
     QString mFolder; // The working folder
     QList<RepoSetFile> mSets;
     QLabel *mText;
     QListWidget *mList;
+    QCheckBox *mLog;
+    QLabel *mLogSize;
+    QPushButton *mClearLogs;
     QThreadPool mPool;
     CancelFlag mCancel;
 };

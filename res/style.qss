@@ -55,6 +55,13 @@ QTabBar::tab:selected { background: @accentDim; color: @accentText; border-color
 QTabBar::close-button { image: url(:/close.png); width: 12px; height: 12px; border-radius: 6px; margin-right: 3px; }
 QTabBar::close-button:hover { image: url(:/close_hover.png); background: @accentFill; }
 
+#workspaces::tab {
+    background: transparent; color: @muted; border: none; border-bottom: 2px solid transparent; border-radius: 0px;
+    padding: 1px 7px 0px 9px; margin: 0px 1px 0px 0px; min-height: 20px; max-width: 220px; font-weight: 500;
+}
+#workspaces::tab:hover { background: @card; color: @title; }
+#workspaces::tab:selected { background: @card; color: @title; border-bottom: 2px solid @accent; }
+
 QAbstractItemView { background: @frame; color: @text; border: none; outline: none; }
 QTreeView { selection-background-color: transparent; }
 QTreeView::item, QTreeView::item:selected { background: transparent; }

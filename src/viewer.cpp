@@ -18,6 +18,7 @@
     */
 
 #include "viewer.h"
+#include "actionlog.h"
 #include "comments.h"
 #include "diffview.h"
 #include "theme.h"
@@ -115,11 +116,12 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mTabBar->setIconSize(QSize(10, 10));
     mTabBar->hide();
 
-    auto makeArrow = [](Qt::ArrowType arrow, const QString &tip) {
+    auto makeArrow = [this](Qt::ArrowType arrow, const QString &tip) {
         auto *button = new QToolButton;
         button->setArrowType(arrow);
         button->setAutoRaise(true);
         button->setToolTip(tip);
+        connect(button, &QToolButton::clicked, this, [tip]() { ActionLog::add(u"command"_s, {{u"name"_s, tip}}); });
         return button;
     };
     mBack = makeArrow(Qt::LeftArrow, tr("Back (Alt+Left)"));
@@ -233,6 +235,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
             mComments[mEdited] = mCommentBox->comment();
         } else {
             mComments.append(mCommentBox->comment());
+            ActionLog::add(u"comment"_s, {{u"file"_s, mComments.last().location.path}, {u"line"_s, mComments.last().location.firstLine}});
         }
         setComments(mComments);
         mView->setFocus();
@@ -635,6 +638,7 @@ void Viewer::startComment()
     comment.location.top = -1;
     comment.code = selection.code;
     mEdited = -1;
+    mView->hideCommentButton(); // The box takes over from it
     mCommentBox->start(comment, selection.rect.translated(mView->mapTo(this, QPoint())));
 }
 

@@ -17,7 +17,9 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
+#include "config.h"
 #include "mainwindow.h"
+#include "workspace.h"
 #include "reposet.h"
 #include "temprepo.h"
 #include <QDir>
@@ -93,8 +95,7 @@ private slots:
 
     void find()
     {
-        QTemporaryDir home;
-        qputenv("XDG_CONFIG_HOME", home.path().toUtf8());
+        TempHome home;
         TempRepo a(u"a"_s);
         QTemporaryDir dir;
         auto make = [&](const QString &name, qint64 age, const QString &target) {
@@ -111,7 +112,7 @@ private slots:
         make(u"here/pages.md"_s, 1, u"one"_s); // A folder, but not a repository
         make(u"far/opened.md"_s, 50, a.path);
         make(u"far/never.md"_s, 1, a.path);
-        QSettings(settingsForSet(dir.filePath(u"far/opened.md"_s)), QSettings::IniFormat)
+        QSettings(stateFileFor(dir.filePath(u"far/opened.md"_s)), QSettings::IniFormat)
             .setValue(u"set"_s, dir.filePath(u"far/opened.md"_s));
         QStringList titles;
         const QList<RepoSetFile> sets = findRepoSets(dir.filePath(u"here"_s), {});
@@ -123,13 +124,15 @@ private slots:
 
         // On the page that is there until something is open
         QDir::setCurrent(dir.filePath(u"here"_s));
-        MainWindow window(dir.filePath(u"settings.ini"_s));
+        MainWindow window;
         window.show();
         auto *list = window.findChild<QListWidget *>(u"sets"_s);
         QVERIFY(list->isVisible());
         QTRY_COMPARE(list->count(), 4);
-        window.addRepo(a.path);
+        emit list->itemClicked(list->item(1));
         QVERIFY(!list->isVisible());
+        QCOMPARE(window.current()->title(), u"other"_s);
+        QCOMPARE(window.current()->model()->repos().size(), 1);
         QDir::setCurrent(QDir::rootPath());
     }
 
@@ -142,7 +145,7 @@ private slots:
         const QString text = u"# Both\n- [a](%1): The first one\n- [b](%2)\n"_s;
         writeFile(file, text.arg(a.path, b.path));
         QSettings(settings, QSettings::IniFormat).setValue(u"set"_s, file);
-        auto paths = [](const MainWindow &window) {
+        auto paths = [](const Workspace &window) {
             QStringList list;
             for (const Repo *repo : window.model()->repos()) {
                 list.append(repo->path());
@@ -150,8 +153,8 @@ private slots:
             return list;
         };
         {
-            MainWindow window(settings);
-            QVERIFY(window.windowTitle().startsWith(u"Both"_s));
+            Workspace window(settings);
+            QVERIFY(window.title() == u"Both"_s);
             QCOMPARE(paths(window), QStringList({a.path, b.path}));
             QCOMPARE(window.model()->repos()[0]->about(), u"The first one"_s);
             window.addRepo(c.path);
@@ -161,13 +164,13 @@ private slots:
         TempRepo d(u"d"_s);
         writeFile(file, text.arg(a.path, d.path));
         {
-            MainWindow window(settings);
+            Workspace window(settings);
             QCOMPARE(paths(window), QStringList({a.path, c.path, d.path}));
             window.close();
         }
         // Without the file it goes on with what was there
         QFile::remove(file);
-        MainWindow window(settings);
+        Workspace window(settings);
         QCOMPARE(paths(window), QStringList({a.path, c.path, d.path}));
     }
 };

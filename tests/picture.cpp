@@ -18,9 +18,11 @@
     */
 
 // Makes the pictures for README.md with made-up repositories: QT_QPA_PLATFORM=offscreen build/picture doc
+#include "askdialog.h"
 #include "diffview.h"
 #include "mainwindow.h"
 #include "searchdialog.h"
+#include "workspace.h"
 #include "temprepo.h"
 #include "theme.h"
 #include <QApplication>
@@ -78,14 +80,14 @@ int main(int argc, char *argv[])
     kettle.write(u"../kettle.md"_s, "# The Kettle\n\n- [kettle](kettle): What runs in it\n- [kettle-whistle](kettle-whistle): With a whistle\n");
     qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
     QDir::setCurrent(QFileInfo(kettle.path).path());
-    MainWindow window(dir.filePath(u"settings.ini"_s));
-    window.resize(1100, 620);
-    window.show();
+    MainWindow main;
+    main.resize(1100, 620);
+    main.show();
     QTest::qWait(300);
-    window.grab().save(to + u"start.png"_s);
+    main.grab().save(to + u"start.png"_s);
 
-    window.addRepo(kettle.path);
-    window.addRepo(tree);
+    main.open({kettle.path + u"/../kettle.md"_s});
+    Workspace &window = *main.current();
     QTest::qWait(1000);
     window.viewer()->open({window.model()->repos()[1], u"src/kettle.h"_s}, Viewer::Keep);
     window.viewer()->open({window.model()->repos()[0], u"src/kettle.h"_s}, Viewer::Keep);
@@ -94,7 +96,7 @@ int main(int argc, char *argv[])
     QTest::qWait(300);
     kettle.write(u"src/kettle.cpp"_s, source(true));
     QTest::qWait(2500);
-    window.grab().save(to + u"window.png"_s);
+    main.grab().save(to + u"window.png"_s);
 
     // Comments, and places from an agent
     Repo *repo = window.model()->repos()[0];
@@ -115,7 +117,7 @@ int main(int argc, char *argv[])
     view->setTextCursor(cursor);
     window.viewer()->startComment();
     window.findChild<QPlainTextEdit *>(u"wish"_s)->setPlainText(u"Tell the display too"_s);
-    window.grab().save(to + u"agents.png"_s);
+    main.grab().save(to + u"agents.png"_s);
 
     SearchDialog search(window.model()->repos(), repo, u"heat"_s);
     search.setAttribute(Qt::WA_DeleteOnClose, false);
@@ -123,5 +125,11 @@ int main(int argc, char *argv[])
     search.show();
     QTest::qWait(700);
     search.grab().save(to + u"search.png"_s);
+
+    AskDialog ask(window.agents(), window.viewer(), {place, other}, QString());
+    ask.setAttribute(Qt::WA_DeleteOnClose, false);
+    ask.show();
+    QTest::qWait(200);
+    ask.grab().save(to + u"ask.png"_s);
     return 0;
 }

@@ -18,6 +18,7 @@
     */
 
 #include "askdialog.h"
+#include "actionlog.h"
 #include "diffview.h"
 #include <QClipboard>
 #include <QComboBox>
@@ -176,6 +177,11 @@ QString AskDialog::text() const
 // The comments stay in the list, in case that they are needed again
 void AskDialog::markSent()
 {
+    int checked = 0;
+    for (int i = 0; i < mList->count(); i++) {
+        checked += mList->item(i)->checkState() == Qt::Checked;
+    }
+    ActionLog::add(u"send"_s, {{u"places"_s, checked}, {u"letters"_s, text().size()}});
     if (!mViewer) {
         return;
     }

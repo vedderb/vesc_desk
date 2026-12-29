@@ -322,6 +322,11 @@ void DiffView::selectLines(int y, bool extend)
     setTextCursor(cursor);
 }
 
+void DiffView::hideCommentButton()
+{
+    mCommentButton->hide();
+}
+
 void DiffView::placeCommentButton()
 {
     const bool wanted = textCursor().hasSelection() && !mLines.isEmpty() && QGuiApplication::mouseButtons() == Qt::NoButton;

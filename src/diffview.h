@@ -54,6 +54,7 @@ public:
         QRect rect; // In the view
     };
     Selection selection() const;
+    void hideCommentButton();
     int findNumber(const QString &text, int near) const; // Of the closest line with this text, 0 when there is none
 
     struct Range { QString file; int first, last; };

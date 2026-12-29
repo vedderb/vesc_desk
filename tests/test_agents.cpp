@@ -21,7 +21,9 @@
 #include "askdialog.h"
 #include "diffview.h"
 #include "mainwindow.h"
-#include "reposet.h"
+#include "agentserver.h"
+#include "config.h"
+#include "workspace.h"
 #include "temprepo.h"
 #include <QSettings>
 #include <QCheckBox>
@@ -45,7 +47,8 @@ private:
 
     QTemporaryDir mDir;
     std::unique_ptr<TempRepo> mRepo;
-    std::unique_ptr<MainWindow> mWindow;
+    std::unique_ptr<MainWindow> mMain;
+    Workspace *mWindow = nullptr;
     QString mSettings;
     QString mTree;
 
@@ -63,8 +66,15 @@ private:
     QString program(const QString &command) const
     {
         const QStringList parts = command.split(u' ');
-        return u"%1 %2 --window %3 --name Tester %4"_s.arg(QStringLiteral(PROGRAM), parts[0], windowIdFor(mSettings),
+        return u"%1 %2 --tab %3 --name Tester %4"_s.arg(QStringLiteral(PROGRAM), parts[0], tabIdFor(mSettings),
                                                           parts.mid(1).join(u' '));
+    }
+    void start()
+    {
+        mMain = std::make_unique<MainWindow>();
+        new AgentServer(mMain.get());
+        mMain->show();
+        mWindow = mMain->current();
     }
     QString shown() const { return mWindow->viewer()->view()->toPlainText(); }
 
@@ -72,6 +82,7 @@ private slots:
     void initTestCase()
     {
         qputenv("XDG_RUNTIME_DIR", mDir.path().toUtf8());
+        qputenv("XDG_CONFIG_HOME", mDir.path().toUtf8());
         mRepo = std::make_unique<TempRepo>(u"with space"_s);
         mRepo->write(u"src/net.cpp"_s, numbered(1, 300));
         mRepo->write(u"other.txt"_s, "other\n");
@@ -79,13 +90,13 @@ private slots:
         mRepo->git({"worktree", "add", "-q", "-b", "work", "../tree"});
         mTree = QDir::cleanPath(mRepo->path + u"/../tree"_s);
         mRepo->write(u"src/net.cpp"_s, numbered(1, 100) + "retry\n" + numbered(101, 300));
-        mSettings = mDir.filePath(u"settings.ini"_s);
-        mWindow = std::make_unique<MainWindow>(mSettings);
-        mWindow->show();
-        mWindow->addRepo(mRepo->path);
+        start();
+        mMain->open({mRepo->path});
+        mWindow = mMain->current();
+        mSettings = mWindow->stateFile();
         QTRY_VERIFY(shown().contains(u"retry"_s));
     }
-    void cleanupTestCase() { mWindow.reset(); }
+    void cleanupTestCase() { mMain.reset(); }
 
     void needsTheUser()
     {
@@ -120,7 +131,7 @@ private slots:
         QCOMPARE(mWindow->model()->repos().size(), 2); // The worktree was added
         QVERIFY(!mWindow->follow());
 
-        auto next = [&](int key) { QTest::keyClick(mWindow.get(), Qt::Key(key), Qt::AltModifier); };
+        auto next = [&](int key) { QTest::keyClick(mMain.get(), Qt::Key(key), Qt::AltModifier); };
         next(Qt::Key_Down);
         QTRY_COMPARE(shown(), u"other"_s);
         QCOMPARE(mWindow->viewer()->current().repo->path(), mTree);
@@ -200,21 +211,20 @@ private slots:
         QVERIFY(mWindow->agents()->waiting().isEmpty());
 
         // One that is stopped does not wait any more, and turning off the access ends it
-        waiting.start(QStringLiteral(PROGRAM), {u"wait"_s, u"--window"_s, windowIdFor(mSettings)});
+        waiting.start(QStringLiteral(PROGRAM), {u"wait"_s, u"--tab"_s, tabIdFor(mSettings)});
         QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
         waiting.kill();
         QTRY_VERIFY(mWindow->agents()->waiting().isEmpty());
         waiting.waitForFinished();
-        waiting.start(QStringLiteral(PROGRAM), {u"wait"_s, u"--window"_s, windowIdFor(mSettings)});
+        waiting.start(QStringLiteral(PROGRAM), {u"wait"_s, u"--tab"_s, tabIdFor(mSettings)});
         QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
 
         // It comes back when the window was started again
         mWindow->agents()->sayRestart();
-        mWindow->close();
-        mWindow.reset();
+        mMain->close();
+        mMain.reset();
         QTest::qWait(300);
-        mWindow = std::make_unique<MainWindow>(mSettings);
-        mWindow->show();
+        start();
         QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
         QCOMPARE(waiting.state(), QProcess::Running);
 
@@ -267,10 +277,9 @@ private slots:
         QVERIFY(!AskDialog(mWindow->agents(), viewer, {}, QString()).text().contains(u"Only three times"_s));
 
         // Also after a restart
-        mWindow->close();
-        mWindow.reset();
-        mWindow = std::make_unique<MainWindow>(mSettings);
-        mWindow->show();
+        mMain->close();
+        mMain.reset();
+        start();
         QCOMPARE(mWindow->viewer()->comments().size(), 1);
         QCOMPARE(mWindow->viewer()->comments()[0].code, u"+ retry\n  line 101"_s);
         mWindow->viewer()->setComments({});
@@ -300,41 +309,41 @@ private slots:
         env.insert(u"XDG_CONFIG_HOME"_s, home.path());
         env.insert(u"XDG_RUNTIME_DIR"_s, home.path());
         mRepo->write(u"../two.md"_s, "# Two\n- [a](<with space>): The first\n- [b](tree)\n");
-        const QString set = QFileInfo(mRepo->path + u"/../two.md"_s).canonicalFilePath();
-        QString status;
         auto run = [&](const QStringList &arguments, const QString &command) {
             QProcess window;
             window.setProcessEnvironment(env);
             window.start(QStringLiteral(PROGRAM), arguments);
-            auto ready = [&]() { return shell(QStringLiteral(PROGRAM) + u" status"_s, env).err.contains(u"has not allowed"_s)
-                                        || shell(QStringLiteral(PROGRAM) + u" status"_s, env).code == 0; };
-            QTRY_VERIFY_WITH_TIMEOUT(ready(), 10000);
+            Output status;
+            auto ready = [&]() {
+                status = shell(QStringLiteral(PROGRAM) + u" status"_s, env);
+                return !status.err.contains(u"is not open"_s);
+            };
+            [&]() { QTRY_VERIFY_WITH_TIMEOUT(ready(), 10000); }();
             if (!command.isEmpty()) {
-                QCOMPARE(shell(QStringLiteral(PROGRAM) + command, env).code, 0);
-                QTest::qWait(1500); // Until it is saved
+                status = shell(QStringLiteral(PROGRAM) + command, env);
+                QTest::qWait(1300); // Until it is saved
             }
-            status = shell(QStringLiteral(PROGRAM) + u" status"_s, env).out;
             window.kill();
             window.waitForFinished();
+            return status;
         };
-        QSettings(settingsForSet(set).replace(QFileInfo(settingsForSet(u"x"_s)).dir().path(), home.path() + u"/RepoWatch/sets"_s),
-                  QSettings::IniFormat).setValue(u"agents"_s, true);
-        run({set}, u" show src/net.cpp:20 --note Here"_s);
-        QVERIFY(status.contains(u"net.cpp"_s));
-        run({}, {});
-        QVERIFY2(status.contains(u"net.cpp"_s) && status.contains(mTree), qPrintable(status));
-        run({u"--main"_s}, {});
-        QVERIFY(!status.contains(mTree));
-        run({}, {});
-        QVERIFY(!status.contains(mTree));
+        QVERIFY(run({}, {}).err.contains(u"No repositories are open"_s));
+        QVERIFY(run({mRepo->path + u"/../two.md"_s}, u" status"_s).err.contains(u"has not allowed"_s));
+        // As if the user had turned it on
+        const QStringList states = QDir(home.path() + u"/RepoWatch/tabs"_s).entryList({u"two-*"_s});
+        QCOMPARE(states.size(), 1);
+        QSettings(home.path() + u"/RepoWatch/tabs/"_s + states[0], QSettings::IniFormat).setValue(u"agents"_s, true);
+        QCOMPARE(run({}, u" show src/net.cpp:20 --note Here"_s).code, 0);
+        const QString status = run({}, {}).out;
+        QVERIFY2(status.contains(u"net.cpp line 20"_s) && status.contains(mTree), qPrintable(status));
     }
 
     void failsClearly()
     {
         Output output = shell(QStringLiteral(PROGRAM) + u" attach nothere"_s);
         QCOMPARE(output.code, 1);
-        QVERIFY(output.err.contains(u"No RepoWatch window with the ID nothere is open"_s));
-        QCOMPARE(QFile::permissions(socketPath(windowIdFor(mSettings))) & 0x0077, QFile::Permissions());
+        QVERIFY(output.err.contains(u"No tab with the ID nothere is open"_s));
+        QCOMPARE(QFile::permissions(socketPath()) & 0x0077, QFile::Permissions());
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         if (!QFileInfo(u"/proc/1/fd"_s).isReadable()) { // Root can read everything
             env.insert(u"XDG_RUNTIME_DIR"_s, u"/proc/1/fd"_s);
@@ -354,22 +363,26 @@ private slots:
 
     void startedAgain()
     {
-        mWindow->hide();
-        Output output = shell(QStringLiteral(PROGRAM) + u" --settings "_s + mSettings);
-        QCOMPARE(output.code, 0);
-        QVERIFY(mWindow->isVisible());
+        mMain->hide();
+        QCOMPARE(shell(QStringLiteral(PROGRAM)).code, 0);
+        QVERIFY(mMain->isVisible());
+
+        // A place in a tab that is not in front is in the one with the repository, and the user is told
+        QCOMPARE(shell(QStringLiteral(PROGRAM) + u" '"_s + mMain->current()->model()->repos()[0]->path() + u'\''
+                       + u" ../two.md"_s).code, 0);
+        QCOMPARE(mMain->workspaces().size(), 2);
     }
 
     void garbage()
     {
         QLocalSocket socket;
-        socket.connectToServer(socketPath(windowIdFor(mSettings)));
+        socket.connectToServer(socketPath());
         QVERIFY(socket.waitForConnected());
         socket.write("not json\n");
         QTRY_VERIFY(socket.canReadLine());
         QVERIFY(socket.readLine().contains("\"ok\":false"));
         QLocalSocket large;
-        large.connectToServer(socketPath(windowIdFor(mSettings)));
+        large.connectToServer(socketPath());
         QVERIFY(large.waitForConnected());
         large.write(QByteArray(3 << 20, 'x'));
         QTRY_COMPARE(large.state(), QLocalSocket::UnconnectedState);

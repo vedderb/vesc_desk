@@ -18,8 +18,8 @@
     */
 
 #include "agentclient.h"
+#include "agentserver.h"
 #include "mainwindow.h"
-#include "reposet.h"
 #include "theme.h"
 #include "version.h"
 #include <QApplication>
@@ -27,7 +27,6 @@
 #include <QFileInfo>
 #include <QIcon>
 #include <QProcess>
-#include <QSettings>
 #include <cstdio>
 #include <memory>
 
@@ -49,12 +48,6 @@ static void useConsole()
     }
 }
 #endif
-
-// Where the main window keeps its state. It also has which window was used last.
-static QSettings mainSettings()
-{
-    return QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral(APP_NAME), QStringLiteral(APP_NAME));
-}
 
 int main(int argc, char *argv[])
 {
@@ -87,65 +80,30 @@ int main(int argc, char *argv[])
 #endif
     QApplication::setWindowIcon(QIcon(u":/repowatch.png"_s));
     QApplication::setDesktopFileName(u"repowatch"_s);
-    QString settings;
-    QString set;
-    QStringList folders;
-    bool last = true; // Go on with the window that was used last
-    const QStringList arguments = QApplication::arguments();
-    for (qsizetype i = 1; i < arguments.size(); i++) {
-        last = false;
-        if (arguments[i] == "--main"_L1) {
-            continue;
-        } else if (arguments[i] == "--settings"_L1 && i + 1 < arguments.size()) {
-            settings = arguments[++i];
-        } else if (arguments[i].startsWith(u'-')) {
-            fprintf(stderr, "%s is not known. See --help.\n", qPrintable(arguments[i]));
+    QStringList paths;
+    const QStringList arguments = QApplication::arguments().mid(1);
+    for (const QString &argument : arguments) {
+        const QFileInfo info(argument);
+        const bool isFile = info.isFile() && (argument.endsWith(".md"_L1, Qt::CaseInsensitive) || argument.endsWith(".repowatch"_L1));
+        if (!isFile && !info.isDir()) {
+            fprintf(stderr, "%s is not a folder, a .md file or a .repowatch file. See --help.\n", qPrintable(argument));
             return 1;
-        } else if (arguments[i].endsWith(".repowatch"_L1) && QFileInfo(arguments[i]).isFile()) {
-            settings = QFileInfo(arguments[i]).absoluteFilePath();
-        } else if (arguments[i].endsWith(".md"_L1, Qt::CaseInsensitive) && QFileInfo(arguments[i]).isFile()) {
-            set = QFileInfo(arguments[i]).absoluteFilePath();
-            settings = settingsForSet(set);
-        } else if (!QFileInfo(arguments[i]).isDir()) {
-            fprintf(stderr, "%s is not a folder, a .md file or a .repowatch file. See --help.\n", qPrintable(arguments[i]));
-            return 1;
-        } else {
-            folders.append(QDir::current().absoluteFilePath(arguments[i]));
         }
+        paths.append(QDir::cleanPath(info.absoluteFilePath()));
     }
-    if (last) {
-        const QString file = mainSettings().value("lastWindow"_L1).toString();
-        settings = QFileInfo::exists(file) ? file : QString();
-    }
-    if (activateOther(windowIdFor(settings), folders, !set.isEmpty())) {
+    if (activateOther(paths)) {
         return 0;
-    }
-    if (!set.isEmpty()) {
-        QSettings file(settings, QSettings::IniFormat);
-        file.setValue("set"_L1, set);
-        file.setValue("openAll"_L1, true);
     }
 
     applyTheme(isLightWanted());
-    auto window = std::make_unique<MainWindow>(settings);
+    auto window = std::make_unique<MainWindow>();
+    new AgentServer(window.get());
     window->show();
-    auto rememberLast = [file = settings.isEmpty() ? QString() : QFileInfo(settings).absoluteFilePath()]() {
-        mainSettings().setValue("lastWindow"_L1, file);
-    };
-    rememberLast();
-    QObject::connect(&app, &QGuiApplication::applicationStateChanged, window.get(), [rememberLast](Qt::ApplicationState state) {
-        if (state == Qt::ApplicationActive) {
-            rememberLast();
-        }
-    });
-    if (!folders.isEmpty()) {
-        window->addFolders(folders, false);
-    }
+    window->open(paths);
     const int code = QApplication::exec();
     const bool restart = window->wantsRestart();
-    const QStringList restartArguments = window->restartArguments();
     window.reset(); // Everything is saved and the new one can have the socket
-    if (restart && !QProcess::startDetached(programPath(), restartArguments)) {
+    if (restart && !QProcess::startDetached(programPath(), {})) {
         fprintf(stderr, "%s could not be started\n", qPrintable(programPath()));
         return 1;
     }
