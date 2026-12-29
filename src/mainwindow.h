@@ -1,6 +1,7 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
+#include "agents.h"
 #include "repomodel.h"
 #include "viewer.h"
 #include <QElapsedTimer>
@@ -10,6 +11,8 @@
 #include <QTimer>
 
 class QCheckBox;
+class QLabel;
+class QListWidget;
 class QMenu;
 class QSplitter;
 class QTreeView;
@@ -31,6 +34,12 @@ public:
     bool follow() const;
     const RepoModel *model() const { return &mModel; }
     Viewer *viewer() const { return mViewer; }
+    Agents *agents() const { return mAgents; }
+
+    // Places that an agent points out, in a list that the user can step through
+    void showPlaces(const QString &by, const QList<Location> &places);
+    void clearPlaces();
+    void bringForward();
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -55,6 +64,11 @@ private:
     void followTo(Repo *repo, const QString &path);
     void searchFile();
     void changeFile(int step); // To the next one in the list
+    QWidget *makePlacesPanel();
+    void changePlace(int step);
+    void leavePlaces(); // Back to where the user was before the agent came
+    void ask();
+    void updateAgents();
 
     QSettings mSettings;
     RepoModel mModel;
@@ -71,6 +85,18 @@ private:
     QCheckBox *mFollow;
     QMenu *mMenu;
     Viewer *mViewer;
+
+    Agents *mAgents;
+    QCheckBox *mAllowAgents;
+    QLabel *mAgentStatus;
+    QWidget *mAskedBar; // When an agent that is not allowed yet wants something
+    QLabel *mAsked;
+    QWidget *mPlacesPanel;
+    QLabel *mPlacesTitle;
+    QListWidget *mPlacesList;
+    QList<Location> mPlaces;
+    Location mBefore; // Where the user was
+    bool mFollowBefore = false;
 
     QTimer mFollowTimer; // Runs for a moment after each jump, so that two agents do not make it flicker
     QPointer<Repo> mFollowRepo; // Where to go when it is done

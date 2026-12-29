@@ -1,9 +1,10 @@
+#include "agentclient.h"
 #include "mainwindow.h"
 #include <QApplication>
-#include <QCommandLineParser>
 #include <QDir>
 #include <QIcon>
 #include <QPainter>
+#include <cstdio>
 
 using namespace Qt::StringLiterals;
 
@@ -27,28 +28,49 @@ static QIcon makeIcon()
 
 int main(int argc, char *argv[])
 {
-    QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral(APP_NAME));
-    QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
-    QApplication::setWindowIcon(makeIcon());
+    QCoreApplication::setApplicationName(QStringLiteral(APP_NAME));
+    QCoreApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
 
-    QCommandLineParser parser;
-    parser.setApplicationDescription(u"Shows the changes in git repositories and worktrees while they are made."_s);
-    parser.addHelpOption();
-    parser.addVersionOption();
-    parser.addPositionalArgument(u"folders"_s, u"Repositories or worktrees to add to the list."_s, u"[folders...]"_s);
-    QCommandLineOption settings(u"settings"_s, u"Use this file for the settings."_s, u"file"_s);
-    parser.addOption(settings);
-    parser.process(app);
-
-    MainWindow window(parser.value(settings));
-    window.show();
-    QStringList folders = parser.positionalArguments();
-    if (!folders.isEmpty()) {
-        for (QString &folder : folders) {
-            folder = QDir::current().absoluteFilePath(folder);
+    // The commands do not need a display
+    if (argc > 1) {
+        const QString first = QString::fromLocal8Bit(argv[1]);
+        const bool help = first == "help"_L1 || first == "--help"_L1 || first == "-h"_L1;
+        if (help || first == "--version"_L1 || isAgentCommand(first)) {
+            QCoreApplication app(argc, argv);
+            if (help) {
+                fputs(helpText(u"repowatch"_s).toUtf8().constData(), stdout);
+                return 0;
+            } else if (first == "--version"_L1) {
+                printf(APP_NAME " " APP_VERSION "\n");
+                return 0;
+            }
+            return runAgentCommand(QCoreApplication::arguments().mid(1));
         }
+    }
+
+    QApplication app(argc, argv);
+    QApplication::setWindowIcon(makeIcon());
+    QString settings;
+    QStringList folders;
+    const QStringList arguments = QApplication::arguments();
+    for (qsizetype i = 1; i < arguments.size(); i++) {
+        if (arguments[i] == "--settings"_L1 && i + 1 < arguments.size()) {
+            settings = arguments[++i];
+        } else if (arguments[i].startsWith(u'-')) {
+            fprintf(stderr, "%s is not known. See --help.\n", qPrintable(arguments[i]));
+            return 1;
+        } else {
+            folders.append(QDir::current().absoluteFilePath(arguments[i]));
+        }
+    }
+    if (activateOther(windowIdFor(settings), folders)) {
+        return 0;
+    }
+
+    MainWindow window(settings);
+    window.show();
+    if (!folders.isEmpty()) {
         window.addFolders(folders, false);
     }
-    return app.exec();
+    return QApplication::exec();
 }

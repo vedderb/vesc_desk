@@ -1,9 +1,13 @@
 #include "mainwindow.h"
+#include "agentclient.h"
+#include "askdialog.h"
 #include "filesearch.h"
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -74,6 +78,26 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     menu->setStyleSheet(u"QToolButton::menu-indicator { image: none; }"_s);
     makeMenu();
 
+    mAllowAgents = new QCheckBox(tr("Agents"));
+    mAllowAgents->setToolTip(tr("Let agents on this computer see what is open here and show you places in this window"));
+    mAgentStatus = new QLabel;
+    mAgentStatus->setContentsMargins(8, 4, 8, 4);
+    mAgentStatus->setWordWrap(true);
+    mAgentStatus->setTextFormat(Qt::PlainText);
+
+    mAskedBar = new QWidget;
+    auto *askedLayout = new QHBoxLayout(mAskedBar);
+    askedLayout->setContentsMargins(8, 4, 8, 4);
+    mAsked = new QLabel;
+    mAsked->setWordWrap(true);
+    mAsked->setTextFormat(Qt::PlainText);
+    auto *allow = new QPushButton(tr("Allow"));
+    auto *refuse = new QPushButton(tr("Not Now"));
+    askedLayout->addWidget(mAsked, 1);
+    askedLayout->addWidget(allow);
+    askedLayout->addWidget(refuse);
+    mAskedBar->hide();
+
     auto *left = new QWidget;
     auto *leftLayout = new QVBoxLayout(left);
     auto *leftBar = new QHBoxLayout;
@@ -83,9 +107,14 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
     leftBar->addWidget(menu);
     leftBar->addWidget(add);
     leftBar->addStretch();
+    leftBar->addWidget(mAllowAgents);
+    leftBar->addSpacing(6);
     leftBar->addWidget(mFollow);
     leftLayout->addLayout(leftBar);
-    leftLayout->addWidget(mTree);
+    leftLayout->addWidget(mAskedBar);
+    leftLayout->addWidget(mTree, 3);
+    leftLayout->addWidget(makePlacesPanel(), 1);
+    leftLayout->addWidget(mAgentStatus);
 
     mSplitter = new QSplitter;
     mSplitter->addWidget(left);
@@ -148,14 +177,32 @@ MainWindow::MainWindow(const QString &settingsFile, QWidget *parent)
         }
     });
 
+    mAgents = new Agents(windowIdFor(settingsFile), this);
+    connect(mAllowAgents, &QCheckBox::toggled, this, [this](bool on) {
+        mAgents->setAllowed(on);
+        mAskedBar->hide();
+        save();
+    });
+    connect(allow, &QPushButton::clicked, this, [this]() { mAllowAgents->setChecked(true); });
+    connect(refuse, &QPushButton::clicked, mAskedBar, &QWidget::hide);
+    connect(mAgents, &Agents::changed, this, &MainWindow::updateAgents);
+    connect(mAgents, &Agents::asked, this, [this](const QString &name) {
+        mAsked->setText(tr("%1 wants to see what is open here and to show you places.").arg(name));
+        mAskedBar->show();
+        QApplication::alert(this);
+    });
+    connect(mViewer, &Viewer::askClicked, this, &MainWindow::ask);
+
     load();
     mLoading = false;
+    updateAgents();
     mSinceRefresh.start();
 }
 
 MainWindow::~MainWindow()
 {
     disconnect(mTree->selectionModel(), nullptr, this, nullptr);
+    delete mAgents;
     delete mViewer;
     qDeleteAll(findChildren<Repo *>()); // This also stops git, so that the pools do not have to wait
 }
@@ -182,6 +229,11 @@ void MainWindow::makeMenu()
     add(tr("Previous Tab"), Qt::CTRL | Qt::SHIFT | Qt::Key_Tab, [this]() { mViewer->changeTab(-1); });
     add(tr("Close Tab"), Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
     mMenu->addSeparator();
+    add(tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
+    add(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { changePlace(1); });
+    add(tr("Previous Place"), Qt::ALT | Qt::Key_Up, [this]() { changePlace(-1); });
+    add(tr("Back to Where You Were"), Qt::ALT | Qt::Key_Home, [this]() { leavePlaces(); });
+    mMenu->addSeparator();
     add(tr("Follow"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
     QAction *numbers = mMenu->addAction(tr("Repository 1 to 9 in the list\tCtrl+1 to 9"));
     numbers->setEnabled(false);
@@ -195,6 +247,158 @@ void MainWindow::makeMenu()
             }
         });
     }
+}
+
+QWidget *MainWindow::makePlacesPanel()
+{
+    mPlacesPanel = new QWidget;
+    auto *layout = new QVBoxLayout(mPlacesPanel);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    mPlacesTitle = new QLabel;
+    mPlacesTitle->setTextFormat(Qt::PlainText);
+    mPlacesTitle->setWordWrap(true);
+    mPlacesTitle->setStyleSheet(u"background: #f0b41e; color: black; padding: 5px 8px; font-weight: bold;"_s);
+    mPlacesList = new QListWidget;
+    mPlacesList->setFrameShape(QFrame::NoFrame);
+    mPlacesList->setWordWrap(true);
+    mPlacesList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *buttons = new QHBoxLayout;
+    buttons->setContentsMargins(6, 4, 6, 4);
+    auto *back = new QPushButton(tr("Back to Where You Were"));
+    back->setToolTip(tr("Alt+Home"));
+    auto *previous = new QToolButton;
+    auto *next = new QToolButton;
+    previous->setArrowType(Qt::UpArrow);
+    previous->setToolTip(tr("Previous place (Alt+Up)"));
+    next->setArrowType(Qt::DownArrow);
+    next->setToolTip(tr("Next place (Alt+Down)"));
+    auto *close = new QPushButton(tr("Close"));
+    close->setToolTip(tr("Remove this list and stay here"));
+    buttons->addWidget(back);
+    buttons->addWidget(previous);
+    buttons->addWidget(next);
+    buttons->addStretch();
+    buttons->addWidget(close);
+    layout->addWidget(mPlacesTitle);
+    layout->addWidget(mPlacesList);
+    layout->addLayout(buttons);
+    mPlacesPanel->hide();
+
+    connect(back, &QPushButton::clicked, this, &MainWindow::leavePlaces);
+    connect(previous, &QToolButton::clicked, this, [this]() { changePlace(-1); });
+    connect(next, &QToolButton::clicked, this, [this]() { changePlace(1); });
+    connect(close, &QPushButton::clicked, this, &MainWindow::clearPlaces);
+    connect(mPlacesList, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (row >= 0 && row < mPlaces.size()) {
+            userMoved();
+            mViewer->open(mPlaces[row]);
+        }
+    });
+    // Also when it is the current one but the user went somewhere else
+    connect(mPlacesList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+        mViewer->open(mPlaces[mPlacesList->row(item)]);
+    });
+    return mPlacesPanel;
+}
+
+void MainWindow::showPlaces(const QString &by, const QList<Location> &places)
+{
+    // Remember where the user was, but not when that is a place from an agent too
+    const Location current = mViewer->current();
+    const bool isPlace = std::any_of(mPlaces.cbegin(), mPlaces.cend(), [&](const Location &place) {
+        return place.isSamePlace(current);
+    });
+    if (!isPlace || !mBefore.repo) {
+        mBefore = current;
+        mFollowBefore = mFollow->isChecked();
+    }
+
+    mPlaces.clear(); // Nothing is opened while the list changes
+    mPlacesList->clear();
+    for (const Location &place : places) {
+        QString text = u"%1. %2"_s.arg(mPlacesList->count() + 1)
+                       .arg(place.path.isEmpty() ? tr("All changes") : place.path.section(u'/', -1));
+        if (place.firstLine > 0) {
+            text += u":%1"_s.arg(place.firstLine);
+        }
+        text += u"  –  "_s + place.repo->name();
+        if (!place.note.isEmpty()) {
+            text += u'\n' + place.note;
+        }
+        mPlacesList->addItem(new QListWidgetItem(colorIcon(place.repo->color()), text));
+    }
+    mPlaces = places;
+    mPlacesTitle->setText(places.size() == 1 ? tr("%1 shows you a place").arg(by)
+                                             : tr("%1 shows you %2 places").arg(by).arg(places.size()));
+    mPlacesPanel->show();
+    mPlacesList->setCurrentRow(0);
+    // Tells that something happened without taking the focus from where the user is
+    if (!isActiveWindow()) {
+        QApplication::alert(this);
+    }
+}
+
+void MainWindow::clearPlaces()
+{
+    mPlaces.clear();
+    mPlacesList->clear();
+    mPlacesPanel->hide();
+    mBefore = Location();
+}
+
+void MainWindow::changePlace(int step)
+{
+    const int row = mPlacesList->currentRow() + step;
+    if (row >= 0 && row < mPlaces.size()) {
+        mPlacesList->setCurrentRow(row);
+    }
+}
+
+void MainWindow::leavePlaces()
+{
+    if (mPlacesPanel->isHidden()) {
+        return;
+    }
+    const Location before = mBefore;
+    clearPlaces();
+    mViewer->open(before);
+    mFollow->setChecked(mFollowBefore);
+}
+
+void MainWindow::ask()
+{
+    auto *dialog = new AskDialog(mAgents, mViewer, mPlaces, this);
+    dialog->show();
+}
+
+void MainWindow::updateAgents()
+{
+    mAllowAgents->setChecked(mAgents->allowed());
+    QStringList names;
+    for (const Agents::Waiting &waiting : mAgents->waiting()) {
+        names.append(waiting.name);
+    }
+    QStringList lines;
+    if (!names.isEmpty()) {
+        lines.append(names.size() == 1 ? tr("● %1 waits for your request").arg(names[0])
+                                       : tr("● Waiting for your request: %1").arg(names.join(", "_L1)));
+    }
+    if (!mAgents->lastAction().isEmpty()) {
+        lines.append(mAgents->lastAction() + QDateTime::currentDateTime().toString(u" (HH:mm)"_s));
+    }
+    mAgentStatus->setText(lines.join(u'\n'));
+    mAgentStatus->setVisible(mAgents->allowed() && !lines.isEmpty());
+}
+
+void MainWindow::bringForward()
+{
+    if (isMinimized()) {
+        setWindowState(windowState() & ~Qt::WindowMinimized);
+    }
+    show();
+    raise();
+    activateWindow();
 }
 
 void MainWindow::searchFile()
@@ -233,6 +437,7 @@ void MainWindow::load()
     restoreGeometry(mSettings.value("geometry"_L1).toByteArray());
     mSplitter->restoreState(mSettings.value("splitter"_L1).toByteArray());
     mFollow->setChecked(mSettings.value("follow"_L1, true).toBool());
+    mAllowAgents->setChecked(mSettings.value("agents"_L1, false).toBool());
     const int count = mSettings.beginReadArray("repositories"_L1);
     for (int i = 0; i < count; i++) {
         mSettings.setArrayIndex(i);
@@ -261,6 +466,7 @@ void MainWindow::save()
         return;
     }
     mSettings.setValue("follow"_L1, mFollow->isChecked());
+    mSettings.setValue("agents"_L1, mAllowAgents->isChecked());
     mSettings.remove("repositories"_L1);
     mSettings.beginWriteArray("repositories"_L1, int(mModel.repos().size()));
     for (int i = 0; i < mModel.repos().size(); i++) {
@@ -460,6 +666,9 @@ void MainWindow::offerRepos(const QString &text, const QList<Offer> &offers)
 void MainWindow::removeRepo(Repo *repo)
 {
     mViewer->repoRemoved(repo);
+    if (std::any_of(mPlaces.cbegin(), mPlaces.cend(), [&](const Location &place) { return place.repo == repo; })) {
+        clearPlaces();
+    }
     mUpdatingTree = true;
     mModel.removeRepo(repo);
     mUpdatingTree = false;

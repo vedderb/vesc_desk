@@ -110,6 +110,11 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     placeBar->setContentsMargins(10, 0, 6, 5);
     placeBar->addWidget(mColor);
     placeBar->addWidget(mPlace, 1);
+    auto *ask = new QPushButton(tr("Ask an Agent…"));
+    ask->setToolTip(tr("Write what you want and send it with what is open or selected (Ctrl+Return)"));
+    ask->setFocusPolicy(Qt::NoFocus);
+    placeBar->addWidget(ask);
+    connect(ask, &QPushButton::clicked, this, &Viewer::askClicked);
     auto *bar = new QHBoxLayout;
     bar->setContentsMargins(4, 5, 6, 3);
     bar->setSpacing(4);
@@ -214,7 +219,11 @@ Viewer::~Viewer()
 
 Location Viewer::current() const
 {
-    return mCurrent >= 0 ? mTabs[mCurrent].location : Location();
+    Location location = mCurrent >= 0 ? mTabs[mCurrent].location : Location();
+    if (location.repo && mTargetInView == mTarget) {
+        location.top = mView->verticalScrollBar()->value();
+    }
+    return location;
 }
 
 QList<Location> Viewer::openTabs() const
@@ -564,6 +573,9 @@ void Viewer::startDiff()
     }
     const Location location = current();
     if (!location.repo) {
+        return;
+    } else if (!location.repo->hasState() && location.commit.isEmpty()) {
+        mShownAgainst.clear(); // It is read when it is known what to compare with
         return;
     }
 

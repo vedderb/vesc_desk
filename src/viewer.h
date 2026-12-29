@@ -67,7 +67,7 @@ public:
         Follow // As Preview, and jumps by themselves do not fill the history
     };
     void open(const Location &location, Mode mode = Preview);
-    Location current() const;
+    Location current() const; // Also with where it is scrolled to
     QList<Location> openTabs() const; // In their order
     QList<Location> keptTabs() const;
     DiffView *view() const { return mView; }
@@ -89,6 +89,7 @@ signals:
     void currentChanged();
     void historyChanged();
     void userMoved();
+    void askClicked();
     void compareChanged(); // Of the repository
 
 private:
