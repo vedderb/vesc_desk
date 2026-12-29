@@ -74,11 +74,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    useOwnPlatformTheme();
     QApplication app(argc, argv);
-#ifdef Q_OS_LINUX
-    qunsetenv("QT_QPA_PLATFORMTHEME"); // Not for the programs that are started from here
-#endif
     QApplication::setWindowIcon(QIcon(u":/repowatch.png"_s));
     QApplication::setDesktopFileName(u"repowatch"_s);
     QStringList paths;

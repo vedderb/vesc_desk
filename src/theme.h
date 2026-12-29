@@ -35,7 +35,6 @@ struct Colors {
 };
 const Colors &colors();
 
-void useOwnPlatformTheme(); // Before there is a QApplication
 void applyTheme(bool light); // Can be called again
 bool isLightWanted();
 void setLightWanted(bool light);

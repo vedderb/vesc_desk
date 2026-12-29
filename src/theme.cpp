@@ -121,18 +121,6 @@ void setLightWanted(bool light)
     QSettings(settingsFile(), QSettings::IniFormat).setValue("light"_L1, light);
 }
 
-void useOwnPlatformTheme()
-{
-#ifdef Q_OS_LINUX
-    // The desktop shows its own dialogs for files then. Without the second one all of GTK is loaded too, for colors that are
-    // not used here, which takes 20 MB and a fifth of the time to start.
-    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME")) {
-        qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
-        QGuiApplication::setDesktopSettingsAware(false);
-    }
-#endif
-}
-
 // Outside of a namespace, as the macro needs that. The files are in a library, where they are not found by themselves.
 static void addResources()
 {
