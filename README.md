@@ -113,8 +113,10 @@ is shown, and the line at the bottom left says when it was taken.
 
 **Terminals.** The button at the bottom, or F12, slides them up on Linux and macOS, and hides them again. What runs in them goes
 on while they are hidden, and the bottom line tells what that is. Each repository has one, **+** or Ctrl+Shift+T adds more, and
-**One per Repository** closes the others. Which ones there are, their folders and the height are saved with the tab. The programs
-are not, so you are asked before a restart ends them.
+**One per Repository** closes the others. Which ones there are, their folders and the height are saved with the tab.
+
+**Restart**, when there is a newer RepoWatch, keeps what runs in the terminals: Claude and all others go on in the new window, with what
+they wrote. When you close the tab or RepoWatch the programs end too, after a question, so none of them stay behind.
 
 They run what other Linux terminals do, also Claude Code, Codex and editors such as vim. **Ask** can send to an agent that runs in
 one: the text is written there, and you press Enter.

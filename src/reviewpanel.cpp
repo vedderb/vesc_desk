@@ -68,6 +68,7 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
     mPool.setExpiryTimeout(5000);
     mRepos = new QComboBox;
     mRepos->setIconSize(QSize(10, 10));
+    mRepos->setFocusPolicy(Qt::TabFocus); // Or the wheel and the arrows would choose another one
     mRepos->setToolTip(tr("The repository to review, with its branch"));
     mRepos->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     mSummary = new QLabel;
@@ -84,6 +85,7 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
     mTree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mTree->setExpandsOnDoubleClick(true);
+    setFocusProxy(mTree);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

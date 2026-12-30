@@ -19,6 +19,9 @@
 
 #include "agentclient.h"
 #include "agentserver.h"
+#ifdef HAS_TERMINAL
+#include "keptterminals.h"
+#endif
 #include "mainwindow.h"
 #include "reposet.h"
 #include "theme.h"
@@ -67,11 +70,9 @@ static void keepFilesFromPrograms()
 }
 #endif
 
-int main(int argc, char *argv[])
+// restart is set to the program that comes after this one, if any
+static int run(int argc, char *argv[], QString &restart)
 {
-#ifdef Q_OS_LINUX
-    keepFilesFromPrograms();
-#endif
     QCoreApplication::setApplicationName(QStringLiteral(APP_NAME));
 
     // The commands do not need a display
@@ -119,16 +120,44 @@ int main(int argc, char *argv[])
     }
 
     applyTheme(isLightWanted(), zoomWanted());
+#ifdef HAS_TERMINAL
+    receiveKeptTerminals();
+#endif
     auto window = std::make_unique<MainWindow>();
+#ifdef HAS_TERMINAL
+    endKeptTerminals(); // Their tab is not there any more
+#endif
     new AgentServer(window.get());
     window->show();
     window->open(paths);
     const int code = QApplication::exec();
-    const bool restart = window->wantsRestart();
-    window.reset(); // Everything is saved and the new one can have the socket
-    if (restart && !QProcess::startDetached(programPath(), {})) {
-        fprintf(stderr, "%s could not be started\n", qPrintable(programPath()));
-        return 1;
+    if (window->wantsRestart()) {
+        restart = programPath();
+        window->keepTerminals();
     }
-    return code;
+    return code; // Everything is saved then and the new one can have the socket
+}
+
+int main(int argc, char *argv[])
+{
+#ifdef Q_OS_LINUX
+    keepFilesFromPrograms();
+#endif
+    QString restart;
+    const int code = run(argc, argv, restart);
+    if (restart.isEmpty()) {
+        return code;
+    }
+#ifdef HAS_TERMINAL
+#ifdef Q_OS_LINUX
+    keepFilesFromPrograms(); // Whatever was opened meanwhile
+#endif
+    replaceProgram(restart);
+#else
+    if (QProcess::startDetached(restart, {})) {
+        return code;
+    }
+#endif
+    fprintf(stderr, "%s could not be started\n", qPrintable(restart));
+    return 1;
 }

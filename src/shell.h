@@ -24,8 +24,10 @@
 #include <QObject>
 #include <QProcess>
 #include <QSize>
+#include <QTimer>
 
 class QSocketNotifier;
+struct KeptTerminal;
 
 // The shell of the user, or another program, in a pseudo terminal. It ends with this.
 class Shell : public QObject
@@ -38,7 +40,12 @@ public:
 
     bool start(const QString &folder, QSize cells, const QStringList &command = {}); // Without a command the shell of the user
     bool isStarted() const { return mTerminal >= 0; }
-    QString error() const { return mProcess.errorString(); }
+    QString error() const { return mProcess ? mProcess->errorString() : QString(); }
+
+    // The program goes on, but not with this. Without a file when there is none that runs.
+    KeptTerminal release();
+    void takeOver(const KeptTerminal &terminal);
+    void read(); // What there is now
     void write(const QByteArray &bytes);
     void setSize(QSize cells);
 
@@ -51,11 +58,14 @@ signals:
     void ended();
 
 private:
-    void read();
+    void useTerminal(int file);
     void writeMore();
+    void checkEnd(); // Of a shell that was taken over
     qint64 programInFront() const;
 
-    QProcess mProcess;
+    QProcess *mProcess = nullptr; // Not for one that was taken over
+    qint64 mShell = 0; // Its process, 0 when it is not running
+    QTimer mEndTimer;
     int mTerminal = -1; // Our end of it
     QString mFolder; // Where it was started
     QByteArray mToWrite; // When the program does not read

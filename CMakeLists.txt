@@ -33,6 +33,7 @@ if(UNIX)
     set_target_properties(vterm PROPERTIES C_STANDARD 99)
     set(terminal $<TARGET_OBJECTS:vterm>
         src/shell.cpp src/shell.h
+        src/keptterminals.cpp src/keptterminals.h
         src/terminal.cpp src/terminal.h
         src/boxdrawing.cpp src/boxdrawing.h
         src/terminalpanel.cpp src/terminalpanel.h)

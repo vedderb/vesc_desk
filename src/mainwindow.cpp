@@ -108,7 +108,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     auto *newer = new QLabel(tr("There is a newer %1").arg(QStringLiteral(APP_NAME)));
     newer->setToolTip(tr("The program was built or downloaded again since this window was opened"));
     auto *restartButton = new QPushButton(tr("Restart"));
-    restartButton->setToolTip(tr("Everything that is open is there again after it"));
+    restartButton->setToolTip(tr("Everything that is open is there again after it, and what runs in terminals goes on"));
     restartLayout->addWidget(newer);
     restartLayout->addWidget(restartButton);
     mRestartBar->hide();
@@ -175,6 +175,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     mLoading = false;
     mStart->setFolder(saved.value("workingFolder"_L1).toString());
     mSinceRefresh.start();
+}
+
+void MainWindow::keepTerminals()
+{
+    const auto all = workspaces();
+    for (Workspace *workspace : all) {
+        workspace->keepTerminals();
+    }
 }
 
 MainWindow::~MainWindow()
@@ -434,8 +442,13 @@ void MainWindow::openFolders(const QStringList &folders, bool offerMore)
     if (!workspace) {
         QStringList names;
         for (const QString &folder : folders) {
-            names.append(QFileInfo(folder).fileName());
+            // A folder in a repository opens all of it, so that is the name
+            QDir repo(folder);
+            while (!repo.exists(u".git"_s) && repo.cdUp()) {
+            }
+            names.append(repo.exists(u".git"_s) ? repo.dirName() : QFileInfo(folder).fileName());
         }
+        names.removeDuplicates();
         QSettings state(file, QSettings::IniFormat);
         state.setValue("title"_L1, names.join(", "_L1));
         state.sync();
@@ -598,9 +611,6 @@ void MainWindow::restart()
     test.start(programPath(), {u"--version"_s});
     if (!test.waitForFinished(5000) || test.exitStatus() != QProcess::NormalExit || test.exitCode() != 0) {
         QMessageBox::warning(this, tr("Restart"), tr("%1 does not start now. Maybe it is still being built.").arg(programPath()));
-        return;
-    }
-    if (!mayEnd()) {
         return;
     }
     mWantsRestart = true;

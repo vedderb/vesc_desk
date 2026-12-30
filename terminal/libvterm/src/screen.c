@@ -986,6 +986,19 @@ size_t vterm_screen_get_text(const VTermScreen *screen, char *str, size_t len, c
 }
 
 /* Copy internal to external representation of a screen cell */
+/* RepoWatch */
+int vterm_screen_get_cell_of(VTermScreen *screen, int altscreen, VTermPos pos, VTermScreenCell *cell)
+{
+  ScreenCell *shown = screen->buffer;
+  if(!screen->buffers[altscreen ? BUFIDX_ALTSCREEN : BUFIDX_PRIMARY])
+    return 0;
+
+  screen->buffer = screen->buffers[altscreen ? BUFIDX_ALTSCREEN : BUFIDX_PRIMARY];
+  int ret = vterm_screen_get_cell(screen, pos, cell);
+  screen->buffer = shown;
+  return ret;
+}
+
 int vterm_screen_get_cell(const VTermScreen *screen, VTermPos pos, VTermScreenCell *cell)
 {
   ScreenCell *intcell = getcell(screen, pos.row, pos.col);

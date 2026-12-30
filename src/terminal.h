@@ -41,6 +41,9 @@ public:
     ~Terminal() override;
 
     void receive(const QByteArray &bytes); // From the program
+    QByteArray save(); // All that is needed to go on in another terminal, for the same program
+    bool restore(const QByteArray &saved); // Before anything else was received
+    bool isComplete() const; // And not in the middle of a character or a control sequence
     void paste(const QString &text); // As the user does
     QSize cells() const { return {mColumns, mRows}; }
     QString text() const; // All of it, with what scrolled away
@@ -120,6 +123,7 @@ private:
     int &keyMode() { return mKeyModes[mAlternate].last(); }
     QByteArray unambiguousKey(const QKeyEvent *event) const; // Empty when it is as usual
 
+    QByteArray toBytes(bool alternate); // What gives the same rows
     Cell fromScreen(const VTermScreenCell &cell);
     void toScreen(const Cell &cell, VTermScreenCell &to) const;
     QString toText(char32_t text) const;

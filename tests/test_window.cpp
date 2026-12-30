@@ -794,6 +794,22 @@ private slots:
         QTRY_COMPARE(model->rowCount(), 4);
     }
 
+    // A folder in a repository has the name of that, and one with repositories its own
+    void nameOfTab()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"dist/a.txt"_s, "a\n");
+        repo.commit();
+        MainWindow main;
+        main.show();
+        main.open({repo.path + u"/dist"_s});
+        QCOMPARE(main.current()->title(), QFileInfo(repo.path).fileName());
+        const QString above = QFileInfo(repo.path).path();
+        main.open({above});
+        QCOMPARE(main.current()->title(), QFileInfo(above).fileName());
+    }
+
     // Next to the last tab, also right after a start
     void addButton()
     {

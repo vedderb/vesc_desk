@@ -676,10 +676,16 @@ bool Workspace::isReviewing() const
 void Workspace::setReviewing(bool on)
 {
     mReviewButton->setChecked(on); // Comes back here when it was not
+    const QWidget *focus = QApplication::focusWidget();
+    const bool wasInList = focus && (focus == mTree || mReview->isAncestorOf(focus));
     mReview->setVisible(on);
     mTree->setVisible(!on);
     mView->setVisible(!on);
     mFollow->setVisible(!on);
+    setFocusProxy(on ? static_cast<QWidget *>(mReview) : mTree);
+    if (wasInList) {
+        setFocus();
+    }
     if (on) {
         userMoved();
         Repo *shown = mViewer->current().repo;
@@ -772,6 +778,13 @@ void Workspace::zoomChanged()
     if (mDescription) {
         mDescription->zoomChanged();
     }
+}
+
+void Workspace::keepTerminals()
+{
+#ifdef HAS_TERMINAL
+    mTerminals->keep(file());
+#endif
 }
 
 bool Workspace::mayEnd()

@@ -72,6 +72,7 @@ public:
     QString place() const override; // The file or the folder that this is for
     void readSet(bool all); // The file with the repositories, and also those that the user removed when it is opened by name
     void saveAll() override;
+    void keepTerminals(); // For the program that replaces this one. After it was saved.
     void setPaused(bool paused) override;
     void refresh() override;
     void colorsChanged() override;

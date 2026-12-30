@@ -60,6 +60,7 @@ public:
     void closeTab(int index);
     void bringForward();
 
+    void keepTerminals(); // For the program that comes after a restart
     bool wantsRestart() const { return mWantsRestart; } // After the window is gone
 
 protected:

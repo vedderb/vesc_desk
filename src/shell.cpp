@@ -18,7 +18,9 @@
     */
 
 #include "shell.h"
+#include "keptterminals.h"
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QSocketNotifier>
@@ -27,6 +29,7 @@
 #include <fcntl.h>
 #include <pwd.h>
 #include <sys/ioctl.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -70,14 +73,83 @@ winsize toWinsize(QSize cells)
 
 Shell::~Shell()
 {
-    mProcess.disconnect(this);
+    constexpr int endMs = 500;
+    if (mProcess) {
+        mProcess->disconnect(this);
+    }
     if (mTerminal >= 0) {
         delete mReadable;
         delete mWritable;
         ::close(mTerminal); // The programs in it are told that the terminal is gone
-        constexpr int endMs = 500;
-        mProcess.waitForFinished(endMs);
+        if (mProcess) {
+            mProcess->waitForFinished(endMs);
+        }
     }
+    delete mProcess; // Also ends the shell when it did not do that
+    if (!mProcess && mShell > 0) {
+        const pid_t shell = pid_t(mShell);
+        QElapsedTimer timer;
+        timer.start();
+        while (waitpid(shell, nullptr, WNOHANG) == 0) {
+            if (timer.elapsed() > endMs) {
+                kill(shell, SIGKILL);
+                waitpid(shell, nullptr, 0);
+                break;
+            }
+            usleep(2000);
+        }
+    }
+}
+
+KeptTerminal Shell::release()
+{
+    KeptTerminal kept;
+    if (mTerminal < 0 || mShell <= 0) {
+        return kept;
+    }
+    kept.folder = mFolder = folder();
+    kept.file = std::exchange(mTerminal, -1);
+    kept.process = std::exchange(mShell, 0);
+    kept.toWrite = std::exchange(mToWrite, {});
+    mEndTimer.stop();
+    delete std::exchange(mReadable, nullptr);
+    delete std::exchange(mWritable, nullptr);
+    if (mProcess) {
+        mProcess->disconnect(this);
+        mProcess = nullptr; // It is never deleted, as that would end the shell. This program is replaced now.
+    }
+    return kept;
+}
+
+void Shell::takeOver(const KeptTerminal &terminal)
+{
+    constexpr int checkMs = 300;
+    mShell = terminal.process;
+    mFolder = terminal.folder;
+    useTerminal(terminal.file);
+    connect(&mEndTimer, &QTimer::timeout, this, &Shell::checkEnd);
+    mEndTimer.start(checkMs);
+    write(terminal.toWrite);
+}
+
+void Shell::checkEnd()
+{
+    if (waitpid(pid_t(mShell), nullptr, WNOHANG) != 0) {
+        mEndTimer.stop();
+        mShell = 0;
+        read(); // What it wrote last
+        emit ended();
+    }
+}
+
+void Shell::useTerminal(int file)
+{
+    mTerminal = file;
+    mReadable = new QSocketNotifier(file, QSocketNotifier::Read, this);
+    connect(mReadable, &QSocketNotifier::activated, this, &Shell::read);
+    mWritable = new QSocketNotifier(file, QSocketNotifier::Write, this);
+    mWritable->setEnabled(false);
+    connect(mWritable, &QSocketNotifier::activated, this, &Shell::writeMore);
 }
 
 bool Shell::start(const QString &folder, QSize cells, const QStringList &command)
@@ -95,8 +167,9 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
     const winsize size = toWinsize(cells);
     ioctl(terminal, TIOCSWINSZ, &size);
 
+    mProcess = new QProcess;
     // Only what is allowed between fork and exec
-    mProcess.setChildProcessModifier([other = QByteArray(name)]() {
+    mProcess->setChildProcessModifier([other = QByteArray(name)]() {
         setsid();
         const int file = open(other.constData(), O_RDWR);
         if (file < 0) {
@@ -113,23 +186,21 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
             signal(number, SIG_DFL);
         }
     });
-    mProcess.setProcessChannelMode(QProcess::ForwardedChannels);
-    mProcess.setInputChannelMode(QProcess::ForwardedInputChannel);
-    mProcess.setProcessEnvironment(environment());
+    mProcess->setProcessChannelMode(QProcess::ForwardedChannels);
+    mProcess->setInputChannelMode(QProcess::ForwardedInputChannel);
+    mProcess->setProcessEnvironment(environment());
     mFolder = QFileInfo(folder).isDir() ? folder : QDir::homePath();
-    mProcess.setWorkingDirectory(mFolder);
-    connect(&mProcess, &QProcess::finished, this, [this]() {
+    mProcess->setWorkingDirectory(mFolder);
+    connect(mProcess, &QProcess::finished, this, [this]() {
+        mShell = 0;
         read(); // What it wrote last
         emit ended();
     });
-    mTerminal = terminal;
-    mReadable = new QSocketNotifier(terminal, QSocketNotifier::Read, this);
-    connect(mReadable, &QSocketNotifier::activated, this, &Shell::read);
-    mWritable = new QSocketNotifier(terminal, QSocketNotifier::Write, this);
-    mWritable->setEnabled(false);
-    connect(mWritable, &QSocketNotifier::activated, this, &Shell::writeMore);
-    mProcess.start(command.isEmpty() ? userShell() : command[0], command.mid(1));
-    return mProcess.waitForStarted();
+    useTerminal(terminal);
+    mProcess->start(command.isEmpty() ? userShell() : command[0], command.mid(1));
+    const bool started = mProcess->waitForStarted();
+    mShell = mProcess->processId();
+    return started;
 }
 
 void Shell::read()
@@ -184,13 +255,13 @@ void Shell::setSize(QSize cells)
 
 qint64 Shell::programInFront() const
 {
-    return mTerminal >= 0 && mProcess.state() == QProcess::Running ? tcgetpgrp(mTerminal) : -1;
+    return mTerminal >= 0 && mShell > 0 ? tcgetpgrp(mTerminal) : -1;
 }
 
 bool Shell::isInFront() const
 {
     const qint64 program = programInFront();
-    return program <= 0 || program == mProcess.processId();
+    return program <= 0 || program == mShell;
 }
 
 QString Shell::running() const
@@ -205,6 +276,6 @@ QString Shell::running() const
 
 QString Shell::folder() const
 {
-    const QString now = mProcess.state() == QProcess::Running ? QFile::symLinkTarget(u"/proc/%1/cwd"_s.arg(mProcess.processId())) : QString();
+    const QString now = mShell > 0 ? QFile::symLinkTarget(u"/proc/%1/cwd"_s.arg(mShell)) : QString();
     return QFileInfo(now).isDir() ? now : mFolder;
 }

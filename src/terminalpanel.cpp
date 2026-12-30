@@ -18,6 +18,7 @@
     */
 
 #include "terminalpanel.h"
+#include "keptterminals.h"
 #include "location.h"
 #include "repo.h"
 #include "repomodel.h"
@@ -37,6 +38,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QToolButton>
+#include <QThread>
 #include <QUrl>
 
 using namespace Qt::StringLiterals;
@@ -440,6 +442,11 @@ void TerminalPanel::load(QSettings &settings)
         for (int i = 0; i < count; i++) {
             settings.setArrayIndex(i);
             add(settings.value("repository"_L1).toString(), settings.value("folder"_L1).toString());
+            if (const KeptTerminal kept = takeKeptTerminal(settings.fileName(), i); kept.file >= 0) { // From before a restart
+                mPages.last().terminal->restore(kept.screen);
+                mPages.last().shell->takeOver(kept);
+                mTimer.start();
+            }
         }
         settings.endArray();
     } else {
@@ -451,6 +458,24 @@ void TerminalPanel::load(QSettings &settings)
     mHeight = settings.value("terminalHeight"_L1, 0).toInt();
     if (settings.value("terminalOpen"_L1, false).toBool()) {
         setOpen(true);
+    }
+}
+
+void TerminalPanel::keep(const QString &tab)
+{
+    for (int i = 0; i < mPages.size(); i++) {
+        const Page &page = mPages[i];
+        for (int tries = 0; tries < 20 && !page.terminal->isComplete(); tries++) { // The rest of it comes at once
+            QThread::msleep(1);
+            page.shell->read();
+        }
+        KeptTerminal kept = page.shell->release();
+        if (kept.file >= 0) {
+            kept.tab = tab;
+            kept.index = i;
+            kept.screen = page.terminal->save();
+            keepTerminal(kept);
+        }
     }
 }
 

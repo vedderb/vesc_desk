@@ -48,6 +48,7 @@ public:
     void setSplitter(QSplitter *splitter) { mSplitter = splitter; } // That has the panel as the last one
     void load(QSettings &settings); // When the repositories are there. Without anything saved each one gets a terminal.
     void save(QSettings &settings) const;
+    void keep(const QString &tab); // What runs goes on in the program that replaces this one, as they were saved
 
     void addRepo(const Repo *repo);
     void removeRepo(const Repo *repo); // Not when a program runs in its terminal

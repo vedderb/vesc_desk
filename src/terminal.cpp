@@ -21,6 +21,7 @@
 #include "agentclient.h"
 #include "boxdrawing.h"
 #include "theme.h"
+#include <QDataStream>
 #include <QApplication>
 #include <QClipboard>
 #include <QGlyphRun>
@@ -42,6 +43,7 @@ constexpr int frameMs = 8; // What is written meanwhile is drawn at once
 constexpr int longestWaitMs = 150; // For the rest of a picture
 constexpr int resizeMs = 40; // Programs draw everything again for each new size
 constexpr char32_t firstCluster = 0x110000;
+constexpr quint32 savedVersion = 1;
 constexpr quint32 indexed = 1u << 24, direct = 2u << 24;
 
 VTermModifier toModifier(Qt::KeyboardModifiers modifiers)
@@ -97,6 +99,13 @@ QColor mixed(const QColor &a, const QColor &b, double part)
 {
     auto mix = [part](int a, int b) { return qRound(a + (b - a) * part); };
     return {mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue())};
+}
+
+void removeEmptyEnd(auto &cells)
+{
+    while (!cells.isEmpty() && cells.last() == typename std::decay_t<decltype(cells)>::value_type()) {
+        cells.removeLast();
+    }
 }
 
 } // namespace
@@ -314,6 +323,132 @@ void Terminal::reset()
     emit typed("\x0c"); // So that the shell writes its line again
 }
 
+// ---- To go on in another one ----
+
+bool Terminal::isComplete() const
+{
+    return vterm_is_between_sequences(mTerm);
+}
+
+QByteArray Terminal::toBytes(bool alternate)
+{
+    const VTermState *state = vterm_obtain_state(mTerm);
+    QByteArray bytes;
+    Cell look; // The colors and the style that are set
+    for (int row = 0; row < mRows; row++) {
+        QList<Cell> cells;
+        for (int column = 0; column < mColumns; column++) {
+            VTermScreenCell cell = {};
+            vterm_screen_get_cell_of(mTermScreen, alternate, {row, column}, &cell);
+            cells.append(fromScreen(cell));
+        }
+        if (!vterm_state_is_continuation(state, alternate, row + 1)) {
+            removeEmptyEnd(cells);
+        }
+        // What belongs to the row before it is wrapped again, so that it is known to belong there
+        if (row == 0 || !vterm_state_is_continuation(state, alternate, row)) {
+            bytes += "\x1b[" + QByteArray::number(row + 1) + ";1H";
+        }
+        for (const Cell &cell : std::as_const(cells)) {
+            if (cell.width == 0) {
+                continue;
+            }
+            if (cell.front != look.front || cell.back != look.back || cell.style != look.style) {
+                look = cell;
+                bytes += "\x1b[0";
+                for (const auto &[style, number] : {std::pair(Bold, 1), {Dim, 2}, {Italic, 3}, {Underline, 4}, {Reverse, 7}, {Concealed, 8},
+                                                    {Strike, 9}, {TwoUnderlines, 21}}) {
+                    if (cell.style & style) {
+                        bytes += ';' + QByteArray::number(number);
+                    }
+                }
+                for (const auto &[color, number] : {std::pair(cell.front, 38), {cell.back, 48}}) {
+                    if (color & direct) {
+                        bytes += ';' + QByteArray::number(number) + ";2;" + QByteArray::number(color >> 16 & 0xff) + ';'
+                                 + QByteArray::number(color >> 8 & 0xff) + ';' + QByteArray::number(color & 0xff);
+                    } else if (color & indexed) {
+                        bytes += ';' + QByteArray::number(number) + ";5;" + QByteArray::number(color & 0xff);
+                    }
+                }
+                bytes += 'm';
+            }
+            bytes += cell.text ? toText(cell.text).toUtf8() : " "_ba;
+        }
+    }
+    return bytes + "\x1b[0m";
+}
+
+QByteArray Terminal::save()
+{
+    const VTermState *state = vterm_obtain_state(mTerm);
+    QByteArray screen = toBytes(false);
+    if (mAlternate) {
+        const VTermPos before = vterm_state_get_savedpos(state);
+        screen += "\x1b[" + QByteArray::number(before.row + 1) + ';' + QByteArray::number(before.col + 1) + "H\x1b[?1049h" + toBytes(true);
+    }
+    char modes[512];
+    screen += QByteArray(modes, qsizetype(vterm_state_write_modes(state, modes, sizeof(modes))));
+
+    QByteArray saved;
+    QDataStream stream(&saved, QIODevice::WriteOnly);
+    stream << savedVersion << quint32(sizeof(Cell)) << qint32(mColumns) << qint32(mRows) << screen << mKeyModes[0] << mKeyModes[1] << mClusters
+           << qint32(mHistory.size());
+    for (const Line &line : std::as_const(mHistory)) {
+        stream << line.goesOn << qint32(line.cells.size());
+        stream.writeRawData(reinterpret_cast<const char *>(line.cells.constData()), line.cells.size() * qsizetype(sizeof(Cell)));
+    }
+    return saved;
+}
+
+bool Terminal::restore(const QByteArray &saved)
+{
+    static_assert(std::is_trivially_copyable_v<Cell>);
+    QDataStream stream(saved);
+    quint32 version = 0, cellSize = 0;
+    qint32 columns = 0, rows = 0, count = 0;
+    QByteArray screen;
+    std::array<QList<int>, 2> keyModes;
+    QList<QString> clusters;
+    stream >> version >> cellSize;
+    if (version != savedVersion || cellSize != sizeof(Cell)) {
+        return false;
+    }
+    stream >> columns >> rows >> screen >> keyModes[0] >> keyModes[1] >> clusters >> count;
+    QList<Line> history;
+    for (int i = 0; i < count && stream.status() == QDataStream::Ok; i++) {
+        Line line;
+        qint32 size = 0;
+        stream >> line.goesOn >> size;
+        if (size < 0 || size > 1000) {
+            return false;
+        }
+        line.cells.resize(size);
+        stream.readRawData(reinterpret_cast<char *>(line.cells.data()), size * int(sizeof(Cell)));
+        history.append(line);
+    }
+    if (stream.status() != QDataStream::Ok || columns < 2 || columns > 1000 || rows < 2 || rows > 1000 || keyModes[0].isEmpty()
+        || keyModes[1].isEmpty()) {
+        return false;
+    }
+
+    mColumns = columns;
+    mRows = rows;
+    vterm_set_size(mTerm, rows, columns);
+    mClusters = clusters;
+    for (qsizetype i = 0; i < clusters.size(); i++) {
+        mClusterNumbers.insert(clusters[i], firstCluster + char32_t(i));
+    }
+    mHistory = history;
+    vterm_input_write(mTerm, screen.constData(), size_t(screen.size()));
+    vterm_screen_flush_damage(mTermScreen);
+    mKeyModes = keyModes;
+    mDirtyFrom = 0;
+    mDirtyTo = mRows;
+    updateScreen();
+    updateScrollBar(true);
+    return true;
+}
+
 // ---- Lines ----
 
 Terminal::Cell Terminal::fromScreen(const VTermScreenCell &cell)
@@ -377,13 +512,6 @@ void Terminal::toScreen(const Cell &cell, VTermScreenCell &to) const
     to.attrs.reverse = bool(cell.style & Reverse);
     to.attrs.conceal = bool(cell.style & Concealed);
     to.attrs.underline = cell.style & TwoUnderlines ? VTERM_UNDERLINE_DOUBLE : cell.style & Underline ? VTERM_UNDERLINE_SINGLE : 0;
-}
-
-static void removeEmptyEnd(auto &cells)
-{
-    while (!cells.isEmpty() && cells.last() == typename std::decay_t<decltype(cells)>::value_type()) {
-        cells.removeLast();
-    }
 }
 
 void Terminal::pushLine(const VTermScreenCell *cells, int count)

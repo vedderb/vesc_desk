@@ -19,6 +19,7 @@
 
 #include "repo.h"
 #include "repomodel.h"
+#include "keptterminals.h"
 #include "shell.h"
 #include "tabbar.h"
 #include "temprepo.h"
@@ -297,6 +298,111 @@ private slots:
         screen.typed.clear();
         QTest::mouseClick(view, Qt::LeftButton, {}, screen.place(1, 0));
         QCOMPARE(screen.typed, "\x1b[<0;2;1M\x1b[<0;2;1m");
+    }
+
+    // Another terminal goes on where the first one was
+    void saved()
+    {
+        auto same = [](Screen &one) {
+            Screen other;
+            const QByteArray saved = one.terminal.save();
+            if (!other.terminal.restore(saved)) {
+                return u"not restored"_s;
+            }
+            QTest::qWait(20);
+            auto picture = [](Screen &screen) {
+                screen.terminal.activateWindow(); // The cursor looks different without the keyboard
+                screen.terminal.setFocus();
+                QTest::qWait(20);
+                return screen.terminal.grab().toImage();
+            };
+            const QImage before = picture(one), after = picture(other);
+            if (one.terminal.text() != other.terminal.text()) {
+                return u"text: "_s + other.terminal.text();
+            }
+            // Both do the same with what comes next, and when the size changes
+            for (Screen *screen : {&one, &other}) {
+                screen->receive("next\x1b[5n\r\n");
+                screen->terminal.resize(440, 260);
+                QTest::qWait(100);
+            }
+            return before != after ? u"looks different"_s : one.terminal.text() != other.terminal.text() ? u"then: "_s + other.terminal.text()
+                 : one.press(Qt::Key_Up) != other.press(Qt::Key_Up) ? u"keys"_s : QString();
+        };
+        {
+            Screen screen;
+            QCOMPARE(same(screen), QString());
+        }
+        {
+            Screen screen;
+            QByteArray bytes;
+            for (int i = 0; i < 60; i++) {
+                bytes += "\x1b[3" + QByteArray::number(i % 8) + "mline \x1b[1;4m" + QByteArray::number(i) + "\x1b[0m " + QByteArray(3 * i, 'x') + "\r\n";
+            }
+            bytes += "\x1b[38;2;10;200;30;48;5;17m \xc3\xa5 \xe6\x97\xa5\xe6\x9c\xac e\xcc\x81 \x1b[0;7;3;9mback\x1b[0m\x1b[3;5H";
+            screen.receive(bytes);
+            QCOMPARE(same(screen), QString());
+        }
+        {
+            Screen screen; // A program with the whole screen, a region, other keys and a hidden cursor
+            screen.receive("$ edit\r\nabove\x1b[?1049h\x1b[2J\x1b[H\x1b(0lqqk\x1b(B\x1b[2;8r\x1b[?1h\x1b[?25l\x1b[?1000h\x1b[?1006h\x1b[4;3Hin it");
+            QCOMPARE(same(screen), QString());
+            Screen other;
+            QVERIFY(other.terminal.restore(screen.terminal.save()));
+            other.receive("\x1b[?1049l");
+            QCOMPARE(other.lines(), QStringList({u"$ edit"_s, u"above"_s}));
+        }
+        Screen screen;
+        screen.receive("a\x1b[3");
+        QVERIFY(!screen.terminal.isComplete());
+        screen.receive("1m\xc3");
+        QVERIFY(!screen.terminal.isComplete());
+        screen.receive("\xa5");
+        QVERIFY(screen.terminal.isComplete());
+        const QByteArray saved = screen.terminal.save();
+        QVERIFY(!Screen().terminal.restore(QByteArray()));
+        QVERIFY(!Screen().terminal.restore(saved.left(saved.size() / 2)));
+    }
+
+    void takenOver()
+    {
+        QTemporaryDir dir;
+        QByteArray received;
+        KeptTerminal kept;
+        {
+            Shell shell;
+            connect(&shell, &Shell::received, this, [&](const QByteArray &bytes) { received += bytes; });
+            QVERIFY(shell.start(dir.path(), {77, 11}, {u"/bin/sh"_s}));
+            shell.write("a=still; sleep 0.3; echo $a here\r");
+            QTest::qWait(50);
+            kept = shell.release();
+            QVERIFY(kept.file >= 0 && kept.process > 0);
+        }
+        Shell shell;
+        connect(&shell, &Shell::received, this, [&](const QByteArray &bytes) { received += bytes; });
+        QSignalSpy ended(&shell, &Shell::ended);
+        shell.takeOver(kept);
+        QVERIFY(shell.isStarted());
+        QTRY_VERIFY(received.contains("still here"));
+        shell.write("sleep 30\r");
+        QTRY_COMPARE(shell.running(), u"sleep"_s);
+        shell.write("\x03");
+        QTRY_VERIFY(shell.isInFront());
+        shell.write("exit\r");
+        QTRY_COMPARE(ended.size(), 1);
+
+        // It ends with the one that has it now
+        qint64 process = 0;
+        {
+            Shell first;
+            QVERIFY(first.start(dir.path(), {77, 11}, {u"/bin/sh"_s}));
+            kept = first.release();
+            process = kept.process;
+            QVERIFY(QFileInfo::exists(u"/proc/%1"_s.arg(process)));
+            Shell second;
+            second.takeOver(kept);
+        }
+        QVERIFY(!QFileInfo::exists(u"/proc/%1"_s.arg(process)));
     }
 
     void shell()
