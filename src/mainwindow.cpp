@@ -74,12 +74,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
 
     auto *menu = new QToolButton;
     menu->setObjectName(u"menu"_s);
+    menu->setFocusPolicy(Qt::TabFocus);
     menu->setText(tr("☰"));
     menu->setToolTip(tr("Menu, with all shortcuts"));
     connect(menu, &QToolButton::clicked, this, [this, menu]() { showMenu(menu->mapToGlobal(QPoint(0, menu->height() + 2))); });
     mAdd = new QToolButton;
     mAdd->setText(u"+"_s);
     mAdd->setObjectName(u"addTab"_s);
+    mAdd->setFocusPolicy(Qt::TabFocus);
     mAdd->setToolTip(tr("New tab (Ctrl+T). Each one has its own repositories, which are there again after a restart"));
     connect(mAdd, &QToolButton::clicked, this, &MainWindow::showAddMenu);
     mTabs = new TabBar;
@@ -377,6 +379,10 @@ void MainWindow::tabChanged()
 {
     Tab *tab = currentTab();
     mPages->setCurrentWidget(tab ? static_cast<QWidget *>(tab) : mStart);
+    if (tab && !tab->isAncestorOf(QApplication::focusWidget())) { // Where the keyboard was in it before
+        QWidget *last = tab->focusWidget();
+        (last ? last : tab)->setFocus();
+    }
     if (tab) {
         mMarked.remove(tab);
         updateTab(tab);

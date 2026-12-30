@@ -313,6 +313,9 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         save();
     });
     connect(mAllowAgents, &QCheckBox::toggled, this, [this](bool on) {
+        if (!mLoading) {
+            ActionLog::add(u"agents"_s, {{u"allowed"_s, on}});
+        }
         mAgents->setAllowed(on);
         mAllowPictures->setVisible(on);
         mAskedBar->hide();
@@ -377,6 +380,13 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         mDescriptionWanted = mSettings.value("describing"_L1).toBool(); // When the branch is known
     }
     updateAgents();
+    // A click on a button does not take the keyboard, or the next space would press it again. The Tab key still goes there.
+    for (auto *button : findChildren<QAbstractButton *>()) {
+        if (button->focusPolicy() != Qt::NoFocus) {
+            button->setFocusPolicy(Qt::TabFocus);
+        }
+    }
+    setFocusProxy(mTree);
 }
 
 Workspace::~Workspace()

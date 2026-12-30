@@ -676,6 +676,7 @@ void PageTab::setMode(Mode mode)
 {
     const double before = line();
     mMode = mode;
+    setFocusProxy(mode == Read ? static_cast<QWidget *>(mView) : mEdit);
     mModes->button(mode)->setChecked(true);
     mEdit->setVisible(mode != Read);
     mView->setVisible(mode != Edit);

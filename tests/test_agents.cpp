@@ -200,6 +200,23 @@ private slots:
         QCOMPARE(shell(program(u"screenshot"_s)).code, 1);
     }
 
+    // A space after a click on Agents does not turn it off again
+    void keepsAccess()
+    {
+        mWindow->agents()->setAllowed(false);
+        mMain->activateWindow();
+        const auto boxes = mWindow->findChildren<QCheckBox *>();
+        const auto box = std::find_if(boxes.cbegin(), boxes.cend(), [](const QCheckBox *one) { return one->text() == u"Agents"_s; });
+        QVERIFY(box != boxes.cend());
+        QTRY_VERIFY(QApplication::focusWidget());
+        QVERIFY(!qobject_cast<QAbstractButton *>(QApplication::focusWidget()));
+        QTest::mouseClick(*box, Qt::LeftButton, {}, QPoint(8, (*box)->height() / 2));
+        QVERIFY(mWindow->agents()->allowed());
+        QVERIFY(!(*box)->hasFocus());
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Space);
+        QVERIFY(mWindow->agents()->allowed());
+    }
+
     void copyAttachAndWait()
     {
         Viewer *viewer = mWindow->viewer();
