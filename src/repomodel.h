@@ -115,6 +115,8 @@ private:
     QPersistentModelIndex mUnderMouse, mPressed;
 };
 
+constexpr int rowMargin = 5; // At the sides
+
 // Draws the parts of a row, from the right and from the left. Restores the painter at the end.
 struct RowPainter {
     RowPainter(QPainter *painter, const QStyleOptionViewItem &option);

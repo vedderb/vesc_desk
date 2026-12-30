@@ -19,6 +19,8 @@
 
 #include "diffview.h"
 #include "filespanel.h"
+#include "commitdialog.h"
+#include "pageview.h"
 #include "logpanel.h"
 #include "logmodel.h"
 #include "repobox.h"
@@ -30,14 +32,15 @@
 #include <QAbstractItemModelTester>
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
-#include <QToolButton>
 #include <QScrollBar>
 #include <QSignalSpy>
+#include <QToolButton>
 
 using namespace Qt::StringLiterals;
 
@@ -298,6 +301,40 @@ private slots:
             click(model->index(2, 0));
             QTRY_VERIFY(text().contains(u"With more about it"_s));
             QCOMPARE(window.viewer()->current().commit, model->entry(model->index(2, 0))->hash);
+
+            // The button on it shows the whole message in a dialog, which stays open for the next ones
+            auto *button = tree->findChild<QToolButton *>(u"rowButton"_s);
+            const auto isAt = [&](const QModelIndex &index) { return button->isVisible() && tree->visualRect(index).contains(button->geometry()); };
+            QTRY_VERIFY(isAt(model->index(2, 0)));
+            button->click();
+            QTRY_VERIFY(panel->findChild<CommitDialog *>());
+            QPointer<CommitDialog> dialog = panel->findChild<CommitDialog *>();
+            const auto message = [&]() { return dialog->findChild<PageView *>()->toPlainText(); };
+            QTRY_VERIFY(dialog->isVisible());
+            QCOMPARE(message(), u"Two\nWith more about it"_s);
+            const auto copied = [&](const QString &what) {
+                for (QPushButton *one : dialog->findChildren<QPushButton *>()) {
+                    if (one->text() == what) {
+                        one->click();
+                    }
+                }
+                return QGuiApplication::clipboard()->text();
+            };
+            QCOMPARE(copied(u"Copy Message"_s), u"Two\n\nWith more about it"_s);
+            QCOMPARE(copied(u"Copy Hash"_s), QString::fromUtf8(repo.git({"rev-parse", "HEAD~2"})).trimmed());
+            QTest::mouseMove(tree->viewport(), tree->visualRect(model->index(4, 0)).center()); // It is on the one under the mouse
+            QTRY_VERIFY(isAt(model->index(4, 0)));
+            const QString subject = model->entry(model->index(4, 0))->subject;
+            button->click();
+            QTRY_COMPARE(message(), subject);
+            QCOMPARE(tree->currentIndex(), model->index(2, 0)); // That does not choose it
+            click(model->index(3, 0));
+            QTRY_COMPARE(message(), model->entry(model->index(3, 0))->subject);
+            dialog->reject();
+            QTRY_VERIFY(!dialog);
+            window.activateWindow(); // Nothing does that here after a dialog
+            QVERIFY(QTest::qWaitForWindowActive(&window));
+
             tree->expand(model->index(3, 0));
             QTRY_COMPARE(model->rowCount(model->index(3, 0)), 2);
             QVERIFY(tree->isExpanded(model->index(3, 0)));
@@ -381,6 +418,28 @@ private slots:
         find(menuOf(again), u"Remove from List"_s)->trigger();
         QCOMPARE(tree->model()->rowCount(), 0);
         QVERIFY(!again.findChild<LogPanel *>()->repo());
+    }
+
+    void messages()
+    {
+        // Lines that were broken to keep them short are one paragraph, and others stay
+        QCOMPARE(messageMarkdown(u"Fix *this* <T>"_s, QString()).trimmed(), u"### Fix \\*this\\* \\<T>"_s);
+        QCOMPARE(messageMarkdown(u"One"_s, u"The first line goes on in the\nsecond one. This one ends\nhere\n\nCloses: 12\nSigned-off-by: A B <a@b.c>"_s),
+                 u"### One\n\nThe first line goes on in the\nsecond one. This one ends\nhere\n\nCloses: 12  \nSigned-off-by: A B \\<a@b.c>\n"_s);
+        QCOMPARE(messageMarkdown(u"One"_s, u"All of these are short\nyes\nno"_s), u"### One\n\nAll of these are short\nyes  \nno\n"_s);
+        QCOMPARE(messageMarkdown(u"One"_s, u"- `QList<int>` and <b>\n- ![x](y.png)\n\n    a < b"_s),
+                 u"### One\n\n- `QList<int>` and \\<b>  \n- \\![x](y.png)\n\n    a < b\n"_s);
+        QVERIFY(messageMarkdown(u"Long "_s.repeated(40), QString()).startsWith(u"Long"_s)); // Not as a title
+
+        const TempRepo repo;
+        repo.write(u"a"_s, "a");
+        repo.commit("One two\n\nThree\n");
+        const Commit commit = readMessage(repo.path, u"HEAD"_s);
+        QCOMPARE(commit.subject, u"One two"_s);
+        QCOMPARE(commit.body, u"Three"_s);
+        QCOMPARE(commit.hash.size(), 40);
+        QVERIFY(commit.time > 0 && !commit.author.isEmpty());
+        QVERIFY(readMessage(repo.path, u"nothing"_s).hash.isEmpty());
     }
 
     // What the user looks at stays there when there are new commits above it

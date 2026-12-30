@@ -70,6 +70,7 @@ public:
     virtual QList<Branch> branches(const QString &path, const CancelFlag &cancel);
     virtual QList<Commit> commits(const QString &path, const QString &since, int most, const QString &folder, const CancelFlag &cancel);
     virtual QList<FileChange> commitFiles(const QString &path, const QString &commit, const QString &folder, const CancelFlag &cancel);
+    virtual Commit message(const QString &path, const QString &commit, const CancelFlag &cancel); // See readMessage
     virtual Log log(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel);
     virtual QStringList files(const QString &path, bool untracked, bool &ok, const CancelFlag &cancel);
     virtual QList<CommitInfo> subjects(const QString &path, const CancelFlag &cancel);

@@ -35,7 +35,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr qint64 recentMs = 60000; // Files that changed less than this ago are marked
-constexpr int rowMargin = 5;
+
 
 } // namespace
 

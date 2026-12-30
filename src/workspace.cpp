@@ -432,6 +432,7 @@ void Workspace::connectParts()
             addShowInFiles(menu, mLog->repo(), path);
             addLogAction(menu, mLog->repo(), path, true);
         }
+        menu->addAction(tr("Show Message"), this, [this, hash]() { mLog->showMessage(hash); });
         menu->addAction(tr("Copy Hash"), this, [hash]() { QGuiApplication::clipboard()->setText(hash); });
         menu->popup(pos);
     });

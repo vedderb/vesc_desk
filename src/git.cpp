@@ -650,6 +650,20 @@ QList<Commit> listCommits(const QString &path, const QString &since, int most, c
     return commits;
 }
 
+Commit readMessage(const QString &path, const QString &commit, const CancelFlag &cancel)
+{
+    const GitResult result = runGit(path, {u"show"_s, u"-s"_s, u"--no-show-signature"_s, u"--format=format:%H%x00%an%x00%ct%x00%s%x00%b%x00"_s,
+                                           u"--end-of-options"_s, commit, u"--"_s}, cancel);
+    Commit read;
+    qsizetype pos = 0;
+    read.hash = text(takeField(result.out, pos));
+    read.author = text(takeField(result.out, pos));
+    read.time = takeField(result.out, pos).toLongLong() * 1000;
+    read.subject = text(takeField(result.out, pos));
+    read.body = text(takeField(result.out, pos)).trimmed();
+    return read;
+}
+
 QList<FileChange> listCommitFiles(const QString &path, const QString &commit, const QString &folder, const CancelFlag &cancel)
 {
     const GitResult result = runGit(path, QStringList{u"show"_s, u"--raw"_s, u"--numstat"_s, u"-z"_s, u"-M"_s, u"--no-ext-diff"_s, u"--no-textconv"_s,

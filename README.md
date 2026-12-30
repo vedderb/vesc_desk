@@ -174,7 +174,12 @@ author, the hash and the names while you type.
 **Log of This File** and **Log of This Folder** in the right-click menu of all lists show only the commits that changed it, for a
 file also those from when it had another name.
 
+The button on a commit shows its **whole message** in a dialog, with buttons to copy the message or the hash. The dialog can stay open,
+and shows the message of each commit that you click then.
+
 ![The log of a repository](doc/log.png)
+
+![The message of a commit](doc/message.png)
 
 ### Markdown
 

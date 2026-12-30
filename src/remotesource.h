@@ -47,6 +47,7 @@ public:
     QList<Branch> branches(const QString &path, const CancelFlag &cancel) override;
     QList<Commit> commits(const QString &path, const QString &since, int most, const QString &folder, const CancelFlag &cancel) override;
     QList<FileChange> commitFiles(const QString &path, const QString &commit, const QString &folder, const CancelFlag &cancel) override;
+    Commit message(const QString &path, const QString &commit, const CancelFlag &cancel) override;
     Log log(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel) override;
     QStringList files(const QString &path, bool untracked, bool &ok, const CancelFlag &cancel) override;
     QList<CommitInfo> subjects(const QString &path, const CancelFlag &cancel) override;
@@ -61,7 +62,7 @@ signals:
     void programsChanged();
 
 private:
-    enum Kind : quint8 { AskDiff, AskBranches, AskCommits, AskFiles, AskSubjects, AskLines, AskFind, AskFolder, AskPicture, AskCommitFiles, AskLog };
+    enum Kind : quint8 { AskDiff, AskBranches, AskCommits, AskFiles, AskSubjects, AskLines, AskFind, AskFolder, AskPicture, AskCommitFiles, AskLog, AskMessage };
     struct Waiting {
         QByteArray question;
         QByteArray answer = {};

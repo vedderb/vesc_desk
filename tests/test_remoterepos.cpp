@@ -231,6 +231,7 @@ private slots:
         QList<Branch> branches;
         QList<FileChange> commitFiles;
         Log log, same;
+        Commit message;
         DiffRequest request{path, QString(), {}, true};
         request.commit = u"HEAD~1"_s;
         request.more = {{u"src/long.cpp"_s, 1, 5}};
@@ -246,6 +247,7 @@ private slots:
             log = source->log(path, {LogRequest::All}, {}, nullptr);
             same = source->log(path, {LogRequest::All}, log.key, nullptr);
             commitFiles = source->commitFiles(path, commits.value(0).hash, QString(), nullptr);
+            message = source->message(path, commits.value(0).hash, nullptr);
             found = source->find({QFileInfo(path).path(), mSecond->path}, false, nullptr);
             done = true;
         });
@@ -269,6 +271,8 @@ private slots:
         const Log localLog = local.log(path, {LogRequest::All}, {}, nullptr);
         QCOMPARE(log.entries, localLog.entries);
         QVERIFY(log.entries.size() >= 2 && log.key == localLog.key && log.isAll && same.isSame);
+        QCOMPARE(message.hash.size(), 40);
+        QCOMPARE(message, local.message(path, commits[0].hash, nullptr));
         QVERIFY(!commitFiles.isEmpty());
         QCOMPARE(commitFiles, local.commitFiles(path, commits[0].hash, QString(), nullptr));
         QCOMPARE(found.repos, QStringList{mSecond->path});

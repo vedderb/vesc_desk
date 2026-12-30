@@ -24,12 +24,16 @@
 #include "logmodel.h"
 #include <QStyledItemDelegate>
 #include <QThreadPool>
+#include <QTimer>
 #include <QWidget>
 
+class CommitDialog;
+class LogDelegate;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QSettings;
+class QToolButton;
 class RepoBox;
 class RepoModel;
 class RepoTree;
@@ -49,6 +53,7 @@ public:
     void updateRepos(); // They were added, removed or moved
     void repoUpdated(const Repo *repo);
     void setCurrent(const Location &location); // What is shown
+    void showMessage(const QString &hash); // Of a commit, in a dialog that stays open and also shows those that are chosen next
     void load(QSettings &settings);
     void save(QSettings &settings) const;
 
@@ -72,6 +77,8 @@ private:
     void updateSummary();
     void markCurrent();
     Location locationOf(const QModelIndex &index) const;
+    void placeButton(); // On the commit under the mouse, or else on the one that is chosen
+    void setUnderMouse(const QPoint &pos); // In the list
     template<typename Change> void keepPlace(Change change); // The rows that are open and what the user sees
 
     const RepoModel *mRepoModel;
@@ -91,6 +98,12 @@ private:
     QWidget *mOnly;
     QLabel *mOnlyText;
     RepoTree *mTree;
+    LogDelegate *mDelegate;
+    QToolButton *mMessageButton;
+    QPersistentModelIndex mUnderMouse;
+    QTimer mPlaceTimer;
+    QPointer<CommitDialog> mMessage;
+    QString mMessageHash; // Of the one that it shows, or will when it was read
     QThreadPool mPool;
     CancelFlag mClosed = std::make_shared<std::atomic_bool>(false);
     CancelFlag mCancel; // For what is read now
@@ -105,8 +118,13 @@ class LogDelegate : public QStyledItemDelegate
 
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+    void setButton(const QModelIndex &index) { mButton = index; } // The commit that has it
+    static QRect buttonRect(const QRect &row, const QFontMetrics &metrics);
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+
+private:
+    QPersistentModelIndex mButton;
 };
 
 #endif // LOGPANEL_H

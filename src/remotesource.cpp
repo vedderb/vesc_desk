@@ -455,6 +455,11 @@ QList<FileChange> RemoteSource::commitFiles(const QString &path, const QString &
     return ask<QList<FileChange>>(cancel, AskCommitFiles, path, commit, folder);
 }
 
+Commit RemoteSource::message(const QString &path, const QString &commit, const CancelFlag &cancel)
+{
+    return ask<Commit>(cancel, AskMessage, path, commit);
+}
+
 Log RemoteSource::log(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel)
 {
     return ask<Log>(cancel, AskLog, path, request, known);
@@ -559,6 +564,11 @@ QByteArray RemoteSource::answer(const QByteArray &question, const CancelFlag &ca
         QByteArray known;
         stream >> path >> request >> known;
         return packMessage(source.log(path, request, known, cancel));
+    }
+    case AskMessage: {
+        QString commit;
+        stream >> path >> commit;
+        return packMessage(source.message(path, commit, cancel));
     }
     default:
         return QByteArray();

@@ -99,6 +99,7 @@ add_library(core STATIC
     src/logpanel.cpp src/logpanel.h
     src/repobox.cpp src/repobox.h
     src/offerdialog.cpp src/offerdialog.h
+    src/commitdialog.cpp src/commitdialog.h
     src/placespanel.cpp src/placespanel.h
     src/comments.cpp src/comments.h
     src/viewer.cpp src/viewer.h

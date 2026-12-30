@@ -21,6 +21,7 @@
 #include "agentserver.h"
 #include "remotehost.h"
 #include "remotetab.h"
+#include "commitdialog.h"
 #include "logpanel.h"
 #include "markdownedit.h"
 #include "askdialog.h"
@@ -68,7 +69,9 @@ static void fillHistory(const TempRepo &repo)
     repo.git({"checkout", "-q", "main"});
     commit("Stop the pump when the tank is empty", u"src/pump.cpp"_s, 52);
     repo.git({"checkout", "-q", "-b", "battery"});
-    commit("Sleep between the readings", u"src/sleep.cpp"_s, 30);
+    commit("Sleep between the readings\n\nThe battery lasted for two days, as the processor waited for the next reading at\n"
+           "full speed. It sleeps now, and `wakeUp()` sets the clock again.\n\n- The pump is switched off before it sleeps\n"
+           "- A button press still wakes it\n\nMeasured: 0.2 mA instead of 38 mA\nCloses: 12", u"src/sleep.cpp"_s, 30);
     commit("Measure the battery", u"src/battery.cpp"_s, 22);
     repo.git({"checkout", "-q", "weather"});
     commit("Do not water when it is going to rain", u"src/pump.cpp"_s, 47);
@@ -437,5 +440,9 @@ int main(int argc, char *argv[])
     commits->expand(commits->model()->index(8, 0));
     QTest::qWait(700);
     main.grab().save(to + u"log.png"_s);
+    log->showMessage(QString::fromUtf8(garden.git({"rev-parse", "battery~1"})).trimmed());
+    QTest::qWait(500);
+    log->findChild<CommitDialog *>()->grab().save(to + u"message.png"_s);
+    log->findChild<CommitDialog *>()->close();
     return 0;
 }

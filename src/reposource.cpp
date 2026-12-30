@@ -50,6 +50,11 @@ QList<FileChange> RepoSource::commitFiles(const QString &path, const QString &co
     return listCommitFiles(path, commit, folder, cancel);
 }
 
+Commit RepoSource::message(const QString &path, const QString &commit, const CancelFlag &cancel)
+{
+    return readMessage(path, commit, cancel);
+}
+
 Log RepoSource::log(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel)
 {
     return readLog(path, request, known, cancel);

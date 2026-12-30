@@ -145,6 +145,7 @@ struct Commit {
 // change something in it, with only those files.
 QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder = {}, const CancelFlag &cancel = {});
 QList<FileChange> listCommitFiles(const QString &path, const QString &commit, const QString &folder = {}, const CancelFlag &cancel = {});
+Commit readMessage(const QString &path, const QString &commit, const CancelFlag &cancel = {}); // With the whole hash, and without files
 
 // The history of a repository, or of a file or folder in it
 struct LogRequest {

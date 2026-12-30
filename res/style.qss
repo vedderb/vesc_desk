@@ -111,6 +111,8 @@ QSplitter::handle:hover { background: @accent; }
 #lists QPushButton { background: @card; border-radius: 0px; padding: 1px 7px; }
 #lists QPushButton:hover { background: @raised; }
 #lists QPushButton:checked { background: @accentDim; }
+#rowButton { padding: 0px; min-width: 0px; min-height: 0px; }
+#rowButton:hover { background: @lightest; }
 #modes QToolButton:hover { background: @raised; }
 #page QToolButton:checked { background: @accentDim; color: @accentText; }
 #modes QToolButton:checked { background: @accentDim; color: @accentText; border-color: @accent; }
