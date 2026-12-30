@@ -34,6 +34,9 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
+#ifdef Q_OS_LINUX
+#include <fcntl.h>
+#endif
 
 using namespace Qt::StringLiterals;
 
@@ -50,8 +53,25 @@ static void useConsole()
 }
 #endif
 
+#ifdef Q_OS_LINUX
+// An AppImage gives the program a file that keeps it mounted while the file is open. The programs that are started from here must not
+// get it, or what was mounted would stay after each restart.
+static void keepFilesFromPrograms()
+{
+    const QStringList files = QDir(u"/proc/self/fd"_s).entryList(QDir::Files | QDir::System | QDir::NoDotAndDotDot);
+    for (const QString &file : files) {
+        if (const int number = file.toInt(); number > 2) {
+            fcntl(number, F_SETFD, FD_CLOEXEC);
+        }
+    }
+}
+#endif
+
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_LINUX
+    keepFilesFromPrograms();
+#endif
     QCoreApplication::setApplicationName(QStringLiteral(APP_NAME));
 
     // The commands do not need a display
