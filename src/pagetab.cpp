@@ -60,6 +60,7 @@ namespace {
 
 constexpr int checkMs = 150; // Programs write files in several steps
 constexpr int saveMs = 1000;
+constexpr int pictureMs = 50; // More of them can come
 constexpr double slowMs = 60; // Pages that take longer to draw get a new text size first when the user pauses
 constexpr int zoomPauseMs = 200;
 constexpr qint64 largestFile = 5 * 1024 * 1024; // The layout of a larger page would take minutes
@@ -110,7 +111,8 @@ QString PageTab::pageIn(const QString &stateFile)
     return QSettings(stateFile, QSettings::IniFormat).value("page"_L1).toString();
 }
 
-PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSettings(stateFile, QSettings::IniFormat)
+PageTab::PageTab(const QString &stateFile, QWidget *parent, const std::shared_ptr<RepoSource> &source)
+    : Tab(parent), mSettings(stateFile, QSettings::IniFormat), mSource(source)
 {
     setObjectName(u"page"_s);
     setAttribute(Qt::WA_StyledBackground);
@@ -122,6 +124,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
     mOutline->setFocusPolicy(Qt::NoFocus);
     mEdit = new MarkdownEdit;
     mView = new PageView;
+    mView->setSource(mSource);
     mSplitter = new SideSplitter(200);
     mSplitter->addWidget(mOutline);
     mSplitter->addWidget(mEdit);
@@ -151,8 +154,10 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
             // Large pages take longer, and typing should not have to wait for them
             mRenderTimer.start(qBound(120, int(mRenderMs * 3), 2000));
             mSaveTimer.start();
+            emit stateChanged();
         }
     });
+    connect(mView, &PageView::pictureCame, this, [this]() { mRenderTimer.start(pictureMs); });
     connect(mEdit->document(), &QTextDocument::modificationChanged, this, &PageTab::updateBar);
     // Both show the same place, no matter which one is scrolled
     connect(mEdit->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
@@ -161,7 +166,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
             mView->showLine(mEdit->topLine());
             mSyncing = false;
         }
-        showPlace();
+        scrolled();
     });
     connect(mView->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
         if (!mSyncing && mMode == Both) {
@@ -169,7 +174,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
             mEdit->showLine(mView->topLine());
             mSyncing = false;
         }
-        showPlace();
+        scrolled();
     });
 
     mCheckTimer.setSingleShot(true);
@@ -182,6 +187,12 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
     mSaveTimer.setSingleShot(true);
     mSaveTimer.setInterval(saveMs);
     connect(&mSaveTimer, &QTimer::timeout, this, &PageTab::saveAll);
+
+    if (!isLocal()) { // The rest comes with setShared
+        mVisits.append(Visit());
+        setMode(Mode(qBound(int(Read), mSettings.value("mode"_L1).toInt(), int(Edit))));
+        return;
+    }
 
     // As it was
     const QStringList paths = mSettings.value("visits"_L1).toStringList();
@@ -214,7 +225,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
         }
     }
     setMode(Mode(qBound(int(Read), mSettings.value("mode"_L1).toInt(), int(Edit))));
-    QTimer::singleShot(0, this, [this, line]() { showLine(line); }); // It has its size then
+    mFirstLine = line;
 }
 
 PageTab::~PageTab()
@@ -249,7 +260,7 @@ void PageTab::makeBar()
     mOpenSet = new QPushButton(tr("Open Repositories"));
     mOpenSet->setToolTip(tr("This page lists repositories. Opens them together in a tab, to see their changes"));
     mOpenSet->setFocusPolicy(Qt::NoFocus);
-    connect(mOpenSet, &QPushButton::clicked, this, [this]() { emit openWanted(mPath); });
+    connect(mOpenSet, &QPushButton::clicked, this, [this]() { isLocal() ? emit openWanted(mPath) : emit actionWanted(OpenSet); });
 
     mTools = new QWidget;
     auto *tools = new QHBoxLayout(mTools);
@@ -338,17 +349,8 @@ void PageTab::makeBar()
     changed->addWidget(mLoadIt);
     changed->addWidget(mKeepMine);
     mChangedBar->hide();
-    connect(mLoadIt, &QPushButton::clicked, this, [this]() {
-        QByteArray data;
-        if (readFile(mPath, &data)) {
-            loaded(data);
-        }
-    });
-    connect(mKeepMine, &QPushButton::clicked, this, [this]() {
-        readFile(mPath, &mDisk); // Saving writes over this one then
-        mChangedBar->hide();
-        saveAll();
-    });
+    connect(mLoadIt, &QPushButton::clicked, this, [this]() { act(Load); });
+    connect(mKeepMine, &QPushButton::clicked, this, [this]() { act(KeepMine); });
 
     mFindBar = new QWidget;
     auto *findLayout = new QHBoxLayout(mFindBar);
@@ -471,6 +473,7 @@ void PageTab::loaded(const QByteArray &data)
     mMissing = false;
     mEdit->changeText(text);
     mLoading = false;
+    emit stateChanged();
     if (encoded(mEdit->text(), data) != data) { // The editor made something else of it
         load(mPath);
         return;
@@ -500,6 +503,9 @@ void PageTab::watch()
 
 void PageTab::check()
 {
+    if (!isLocal()) {
+        return;
+    }
     watch();
     QByteArray data;
     if (!QFileInfo::exists(mPath)) {
@@ -539,6 +545,9 @@ bool PageTab::save()
 {
     if (!mCannotEdit.isEmpty() || (!isChanged() && !mMissing)) {
         return true;
+    } else if (!isLocal()) {
+        emit actionWanted(Save);
+        return true;
     }
     QByteArray now;
     if (QFileInfo::exists(mPath) && (!readFile(mPath, &now) || (now != mDisk && decoded(now) != mEdit->text()))) {
@@ -549,12 +558,7 @@ bool PageTab::save()
     QSaveFile file(mPath);
     file.setDirectWriteFallback(true); // When only the file can be written, and not its folder
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
-        const QString text = tr("%1 could not be saved: %2").arg(QDir::toNativeSeparators(mPath), file.errorString());
-        if (mMore) {
-            showBar(text); // It is saved all the time
-        } else {
-            warn(this, tr("Save"), text);
-        }
+        showBar(tr("%1 could not be saved: %2").arg(QDir::toNativeSeparators(mPath), file.errorString()));
         return false;
     }
     mDisk = data;
@@ -574,6 +578,9 @@ bool PageTab::mayClose()
     }
     const auto answer = showMessage(this, QMessageBox::Question, tr("Close"), tr("Save the changes in %1?").arg(QFileInfo(mPath).fileName()),
                                     QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Discard && !isLocal()) {
+        emit actionWanted(Discard);
+    }
     return answer == QMessageBox::Discard || (answer == QMessageBox::Save && save());
 }
 
@@ -612,6 +619,150 @@ void PageTab::saveAll()
     }
     mSettings.sync();
     mIsKept = mSettings.status() == QSettings::NoError;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The same page in a window on another computer
+// ---------------------------------------------------------------------------------------------------------------------
+
+QVariantMap PageTab::shared()
+{
+    QStringList paths, lines;
+    for (const Visit &visit : std::as_const(mVisits)) {
+        paths.append(visit.path);
+        lines.append(QString::number(visit.line));
+    }
+    // How it is shown is only for a new copy, as each window has its own
+    QVariantMap state{{u"line"_s, line()}, {u"mode"_s, int(mMode)}, {u"page/path"_s, mPath}, {u"page/disk"_s, mDisk}, {u"page/visits"_s, paths},
+                      {u"page/lines"_s, lines}, {u"page/visit"_s, mVisit}, {u"page/missing"_s, mMissing}, {u"page/cannotEdit"_s, mCannotEdit},
+                      {u"page/hasSet"_s, mHasSet}};
+    if (!mChangedBar->isHidden()) {
+        state.insert(u"page/bar"_s, QStringList{mChangedText->text(), mLoadIt->isHidden() ? QString() : mLoadIt->text(), mKeepMine->isHidden() ? QString() : mKeepMine->text()});
+    }
+    if (isChanged()) {
+        state.insert(u"page/text"_s, mEdit->text());
+    }
+    if (mBefore) {
+        state.insert(u"page/before"_s, *mBefore);
+    }
+    return state;
+}
+
+QVariantMap PageTab::alwaysTold(const QVariantMap &state) const
+{
+    QVariantMap told = state;
+    told.remove(u"line"_s);
+    told.remove(u"mode"_s);
+    return told;
+}
+
+QVariantMap PageTab::merged(const QVariantMap &before, const QVariantMap &theirs, const QVariantMap &mine)
+{
+    const QString text = u"page/text"_s, disk = u"page/disk"_s;
+    const auto textOf = [&](const QVariantMap &state) { return state.contains(text) ? state[text].toString() : decoded(state[disk].toByteArray()); };
+    if (theirs["page/path"_L1] != mine["page/path"_L1]) {
+        return theirs;
+    }
+    const QString old = textOf(before), here = textOf(mine), there = textOf(theirs);
+    if (here != old && there != old) { // One was typed and the other one is in the file now. The user is asked, as what was typed is for the file before.
+        return mine.contains(text) && !theirs.contains(text) ? mine : theirs;
+    }
+    // One of them can have saved it while the user went on in the other one
+    QVariantMap state = theirs[disk] != before[disk] ? theirs : mine;
+    const QString now = here != old ? here : there;
+    state.remove(text);
+    if (now != decoded(state[disk].toByteArray()) || state["page/missing"_L1].toBool()) {
+        state.insert(text, now);
+    }
+    return state;
+}
+
+void PageTab::setShared(const QVariantMap &state)
+{
+    const QString path = state["page/path"_L1].toString();
+    const bool isNew = path != mPath;
+    if (isLocal() && isNew) {
+        emit stateChanged(); // It went to another page meanwhile, which the other one has to know
+        return;
+    }
+    const double wanted = state["line"_L1].toDouble();
+    if (alwaysTold(state) == alwaysTold(shared())) { // Mostly it is only scrolled
+        if (wanted != line()) {
+            showLine(wanted);
+        }
+        return;
+    }
+    const QByteArray disk = std::exchange(mDisk, state["page/disk"_L1].toByteArray());
+    const bool isOther = isNew || disk != mDisk, hasText = state.contains(u"page/text"_s);
+    const QString text = hasText ? state["page/text"_L1].toString() : decoded(mDisk);
+    const bool isSame = !isNew && mEdit->text() == text;
+    mPath = path;
+    const QStringList paths = state["page/visits"_L1].toStringList(), lines = state["page/lines"_L1].toStringList();
+    if (!paths.isEmpty() && paths.size() == lines.size()) {
+        mVisits.clear();
+        for (qsizetype i = 0; i < paths.size(); i++) {
+            mVisits.append({paths[i], lines[i].toDouble()});
+        }
+        mVisit = qBound(0, state["page/visit"_L1].toInt(), int(mVisits.size()) - 1);
+    }
+    mBefore = state.contains(u"page/before"_s) ? std::optional(state["page/before"_L1].toString()) : std::nullopt;
+    if (!isLocal()) { // The other one knows these
+        mMissing = state["page/missing"_L1].toBool();
+        mCannotEdit = state["page/cannotEdit"_L1].toString();
+        mHasSet = state["page/hasSet"_L1].toBool();
+        mEdit->setReadOnly(!mCannotEdit.isEmpty());
+        const QStringList bar = state["page/bar"_L1].toStringList();
+        bar.size() == 3 ? showBar(bar[0], bar[1], bar[2]) : mChangedBar->hide();
+    }
+    mLoading = true;
+    isNew ? mEdit->setPlainText(text) : mEdit->changeText(text);
+    mLoading = false;
+    mEdit->document()->setModified(hasText);
+    if (isOther) {
+        mView->askAgain();
+    }
+    if (isSame) {
+        showChanges();
+    } else if (isNew || (isVisible() && mRenderMs < slowMs)) {
+        render();
+    } else {
+        mRenderTimer.start(qBound(120, int(mRenderMs * 3), 2000));
+    }
+    if (wanted != line()) {
+        showLine(wanted);
+    }
+    updateBar();
+    if (isLocal()) {
+        mSaveTimer.start();
+        if (isOther) {
+            check(); // What was changed there was for the file as it was before
+        }
+    }
+}
+
+void PageTab::act(Action action)
+{
+    if (!isLocal()) {
+        emit actionWanted(action);
+    } else if (action == Save) {
+        save();
+    } else if (action == Load) {
+        if (QByteArray data; readFile(mPath, &data)) {
+            loaded(data);
+        }
+    } else if (action == KeepMine) {
+        readFile(mPath, &mDisk); // Saving writes over this one then
+        mChangedBar->hide();
+        updateBar();
+        saveAll();
+    } else if (action == Discard) {
+        mEdit->document()->setModified(false); // It closes, or goes to another page
+    } else if (action == Back || action == Forward) {
+        const int to = mVisit + (action == Back ? -1 : 1);
+        if (to >= 0 && to < mVisits.size() && (!isChanged() || mVisits[to].path == mPath)) { // It could have not been saved
+            visit(to - mVisit);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -665,7 +816,7 @@ void PageTab::setDescription(const std::function<QString()> &more)
 
 AskDialog *PageTab::ask(Workspace *workspace)
 {
-    if (!save()) {
+    if (isLocal() && !save()) {
         return nullptr; // The user chooses what to keep first
     }
     const bool inPage = mMode == Read || (mMode == Both && mView->textCursor().hasSelection() && !mEdit->textCursor().hasSelection());
@@ -690,16 +841,20 @@ AskDialog *PageTab::ask(Workspace *workspace)
 void PageTab::updateBar()
 {
     const QFileInfo info(mPath);
-    mPlace->setPlace({QColor(), QString(), info.fileName(), info.path(), QString(), mPath});
+    mPlace->setPlace({QColor(), QString(), info.fileName(), info.path(), QString(), mPath, isLocal()});
     mBack->setEnabled(mVisit > 0);
     mForward->setEnabled(mVisit + 1 < mVisits.size());
-    mOpenSet->setVisible(!readRepoSet(mPath).repos.isEmpty());
+    if (isLocal()) {
+        mHasSet = !readRepoSet(mPath).repos.isEmpty();
+    }
+    mOpenSet->setVisible(mHasSet);
     mTools->setVisible(mMode != Read && mCannotEdit.isEmpty());
     const bool canSave = mCannotEdit.isEmpty() && (isChanged() || mMissing);
     mSave->setVisible((mMode != Read || canSave) && !mMore);
     mSave->setEnabled(canSave);
     setStyleProperty(mSave, "primary", canSave);
     emit titleChanged();
+    emit stateChanged();
 }
 
 void PageTab::setMode(Mode mode)
@@ -725,16 +880,17 @@ void PageTab::setMode(Mode mode)
     render();
     updateBar();
     mSaveTimer.start();
-    QTimer::singleShot(0, this, [this, before]() { showLine(before); }); // They have another size then
+    QTimer::singleShot(0, this, [this, before]() { showLine(mWasShown ? before : mFirstLine); }); // They have another size then
 }
 
 double PageTab::line() const
 {
-    return mMode == Read ? mView->topLine() : mEdit->topLine();
+    return !mWasShown ? mFirstLine : mMode == Read ? mView->topLine() : mEdit->topLine();
 }
 
 void PageTab::showLine(double line)
 {
+    mFirstLine = line;
     mSyncing = true;
     mEdit->showLine(line);
     if (mMode != Edit) {
@@ -811,6 +967,12 @@ void PageTab::zoomChanged()
 void PageTab::showEvent(QShowEvent *event)
 {
     Tab::showEvent(event);
+    if (!mWasShown) {
+        QTimer::singleShot(0, this, [this]() { // It has its size then
+            mWasShown = true;
+            showLine(mFirstLine);
+        });
+    }
     if (mZoomChanged) {
         zoomChanged();
     }
@@ -829,11 +991,26 @@ void PageTab::showBar(const QString &text, const QString &load, const QString &k
     mKeepMine->setText(keep);
     mKeepMine->setVisible(!keep.isEmpty());
     mChangedBar->show();
+    emit stateChanged();
+}
+
+void PageTab::scrolled()
+{
+    showPlace();
+    if (!mSyncing && !mLoading) {
+        emit stateChanged();
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Going somewhere
 // ---------------------------------------------------------------------------------------------------------------------
+
+QFileInfo PageTab::linked(const QUrl &url) const
+{
+    const QString relative = url.isLocalFile() ? url.toLocalFile() : url.path(QUrl::FullyDecoded);
+    return QFileInfo(relative.isEmpty() ? mPath : QDir::cleanPath(QFileInfo(mPath).dir().absoluteFilePath(relative)));
+}
 
 void PageTab::follow(const QUrl &url, bool newTab)
 {
@@ -848,10 +1025,20 @@ void PageTab::follow(const QUrl &url, bool newTab)
     const QString relative = url.isLocalFile() ? url.toLocalFile() : url.path(QUrl::FullyDecoded);
     const QString anchor = url.fragment(QUrl::FullyDecoded);
     if (relative.isEmpty()) {
-        newTab ? emit linkWanted(mPath, anchor, true) : showAnchor(anchor);
+        if (!newTab) {
+            showAnchor(anchor);
+        } else if (isLocal()) {
+            emit linkWanted(mPath, anchor, true);
+        } else {
+            emit actionWanted(Follow, url, true);
+        }
         return;
     }
-    const QFileInfo info(QDir::cleanPath(QFileInfo(mPath).dir().absoluteFilePath(relative)));
+    if (!isLocal()) {
+        emit actionWanted(Follow, url, newTab);
+        return;
+    }
+    const QFileInfo info = linked(url);
     if (isMarkdown(info.filePath()) && info.isFile()) {
         emit linkWanted(info.filePath(), anchor, newTab || isChanged());
         return;
@@ -876,8 +1063,24 @@ void PageTab::go(const QString &path, const QString &anchor)
     mVisits.append({path});
     mVisit++;
     load(path);
-    anchor.isEmpty() || !mView->showAnchor(anchor) ? showLine(1) : showPlace();
+    if (anchor.isEmpty() || !goTo(anchor)) {
+        showLine(1);
+    }
     saveAll();
+}
+
+bool PageTab::goTo(const QString &anchor)
+{
+    if (mMode == Edit) { // A link in another window, and the headings are not known here
+        mView->setPage(mEdit->text(), QFileInfo(mPath).path());
+    }
+    const double line = mView->lineOf(anchor);
+    if (line > 0) {
+        showLine(line);
+        mView->showAnchor(anchor);
+        showPlace();
+    }
+    return line > 0;
 }
 
 void PageTab::showAnchor(const QString &anchor)
@@ -886,7 +1089,7 @@ void PageTab::showAnchor(const QString &anchor)
         return;
     }
     const double before = line();
-    if (mView->showAnchor(anchor)) {
+    if (goTo(anchor)) {
         mVisits[mVisit].line = before;
         mVisits.resize(mVisit + 1);
         mVisits.append({mPath});
@@ -897,7 +1100,11 @@ void PageTab::showAnchor(const QString &anchor)
 
 void PageTab::visit(int step)
 {
-    if (mVisit + step < 0 || mVisit + step >= mVisits.size() || (mVisits[mVisit + step].path != mPath && !mayClose())) {
+    const QString path = mVisits.value(mVisit + step).path;
+    if (path.isEmpty() || (path != mPath && !mayClose()) || mVisits.value(mVisit + step).path != path) { // The other window can have gone there meanwhile
+        return;
+    } else if (!isLocal() && path != mPath) {
+        emit actionWanted(step < 0 ? Back : Forward);
         return;
     }
     mVisits[mVisit].line = line();

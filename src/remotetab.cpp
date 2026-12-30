@@ -22,7 +22,14 @@
 #include "chatpanel.h"
 #include "config.h"
 #include "dialogs.h"
+#include "askdialog.h"
+#include "browsedialog.h"
+#include "computers.h"
+#include "mainmenu.h"
+#include "menus.h"
+#include "repomodel.h"
 #include "lowerpanel.h"
+#include "pagetab.h"
 #include "remotechat.h"
 #include "remotesource.h"
 #include "shell.h"
@@ -36,7 +43,9 @@
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QDialog>
 #include <QLabel>
+#include <QMenu>
 #include <QTimer>
 #include <QMessageBox>
 #include <QLocale>
@@ -56,27 +65,10 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr int aliveMs = 5000;
+constexpr int noticeMs = 8000;
 constexpr int firstRetryMs = 1000, longestRetryMs = 15000;
 constexpr qsizetype largestMessage = 256 << 20; // The other program can have much history
 constexpr qsizetype longestStart = 1 << 20;
-
-// With its own settings, so that names, keys and ports from ~/.ssh/config work
-QStringList sshCommand(const QString &address, bool canAsk)
-{
-    // SSH wants the port apart, and no brackets
-    static const QRegularExpression withPort(u"^([^:]+@)?(?:\\[([^\\]]+)\\]|([^:]+))(?::(\\d+))?$"_s);
-    const QRegularExpressionMatch match = withPort.match(address);
-    const QString computer = match.hasMatch() ? match.captured(1) + match.captured(2) + match.captured(3) : address;
-    QStringList command{u"ssh"_s, u"-T"_s, u"-a"_s, u"-x"_s};
-    for (const QString &option : {u"ClearAllForwardings=yes"_s, u"ConnectTimeout=10"_s, u"ServerAliveInterval=3"_s, u"ServerAliveCountMax=2"_s,
-                                  u"EscapeChar=none"_s, canAsk ? u"BatchMode=no"_s : u"BatchMode=yes"_s}) {
-        command << u"-o"_s << option;
-    }
-    if (!match.captured(4).isEmpty()) {
-        command << u"-p"_s << match.captured(4);
-    }
-    return command << u"--"_s << computer << u"exec ~/.local/share/repowatch/repowatch link"_s;
-}
 
 } // namespace
 
@@ -113,6 +105,16 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
         return tabs;
     };
     mPlaceTabs = makeTabs();
+    mPlaceTabs->setObjectName(u"places"_s); // As those of the window
+    mPlaceTabs->setTabsClosable(true);
+    mPlaceTabs->setMovable(true);
+    mPlaceTabs->setElideMode(Qt::ElideRight);
+    mPlaceTabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    mAddPlace = new QToolButton;
+    mAddPlace->setText(u"+"_s);
+    mAddPlace->setObjectName(u"addTab"_s);
+    mAddPlace->setFocusPolicy(Qt::TabFocus);
+    mAddPlace->setToolTip(tr("New tab with something on the other computer"));
     mState = new QLabel;
     mState->setObjectName(u"hint"_s);
     mState->setTextFormat(Qt::PlainText);
@@ -129,6 +131,7 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     top->setContentsMargins(4, 0, 4, 0);
     top->setSpacing(4);
     top->addWidget(mPlaceTabs);
+    top->addWidget(mAddPlace);
     top->addWidget(mState, 1);
     top->addWidget(mUpdate);
     top->addWidget(mConnect);
@@ -178,6 +181,22 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     });
     connect(mTabs, &QTabBar::tabCloseRequested, this, &RemoteTab::closeTerminal);
     connect(mPlaceTabs, &QTabBar::currentChanged, this, [this](int index) { showPlace(mPlaceTabs->tabData(index).toString(), true); });
+    connect(mPlaceTabs, &QTabBar::tabCloseRequested, this, [this](int index) { closePlace(mPlaceTabs->tabData(index).toString()); });
+    connect(mPlaceTabs, &QTabBar::tabMoved, this, [this](int from, int to) {
+        mPlaces.move(from, to);
+        mMoved = mPlaces[to].id;
+    });
+    connect(mPlaceTabs, &TabBar::dropped, this, &RemoteTab::movePlaces);
+    connect(mPlaceTabs, &QTabBar::customContextMenuRequested, this, &RemoteTab::showPlaceMenu);
+    connect(mPlaceTabs, &TabBar::renamed, this, [this](int, const QString &name) {
+        if (mLink) {
+            mLink->send(MessageLink::RenameTab, mRenamed, name); // It can be at another place by now
+        }
+    });
+    connect(mAddPlace, &QToolButton::clicked, this, &RemoteTab::showAddMenu);
+    mNoticeTimer.setSingleShot(true);
+    mNoticeTimer.setInterval(noticeMs);
+    connect(&mNoticeTimer, &QTimer::timeout, this, [this]() { notice(QString()); });
     connect(new QShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_T, this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut), &QShortcut::activated,
             this, &RemoteTab::add);
     connect(new QShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_W, mStack, nullptr, nullptr, Qt::WidgetWithChildrenShortcut), &QShortcut::activated,
@@ -193,6 +212,7 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
 
     const QSettings state(mFile, QSettings::IniFormat);
     mPlace = state.value("place"_L1).toString();
+    mBrowsed = state.value("browsed"_L1).toString();
     mWantedNumber = state.value("terminal"_L1).toInt();
     mLower->loadSizes(state);
     showTerminals(state.value("terminals"_L1).toBool());
@@ -204,20 +224,45 @@ RemoteTab::~RemoteTab()
 {
     mSource->setLink(nullptr);
     mSource->close();
+    const bool isWritten = std::any_of(mPlaces.cbegin(), mPlaces.cend(), [](const Place &place) { return place.page && place.page->isChanged(); });
+    if (mLink && isWritten) { // The last words are still on their way
+        constexpr int longestMs = 1000;
+        mSsh->process()->closeWriteChannel();
+        mSsh->process()->waitForFinished(longestMs);
+    }
     delete std::exchange(mLink, nullptr);
     delete std::exchange(mSsh, nullptr); // Nothing comes from it while the terminals are removed
     for (const Place &place : std::as_const(mPlaces)) {
         if (place.workspace) {
             place.workspace->chats()->setLower(nullptr);
         }
-        delete place.workspace;
+        delete place.tab();
     }
+}
+
+bool RemoteTab::mayClose()
+{
+    QStringList names;
+    for (const Place &place : std::as_const(mPlaces)) {
+        const QString text = u"page/text"_s;
+        if (place.page && !place.isThere && place.page->isChanged() && place.page->shared().value(text) != place.peer.agreed().value(text)) {
+            names.append(place.title);
+        }
+    }
+    return names.isEmpty() || confirm(this, tr("Close"), tr("There is no connection to %1, and what you wrote last in %2 is not there yet. It is lost "
+                                                             "when you close this. Close it?").arg(mAddress, names.join(", "_L1)));
 }
 
 void RemoteTab::saveAll()
 {
+    for (const Place &place : std::as_const(mPlaces)) {
+        if (place.shared) {
+            place.shared->tellNow();
+        }
+    }
     QSettings state(mFile, QSettings::IniFormat);
     state.setValue("place"_L1, mPlace);
+    state.setValue("browsed"_L1, mBrowsed);
     const QList<RemoteTerminal> terminals = terminalsIn(mPlace);
     for (int i = 0; i < terminals.size(); i++) {
         mWantedNumber = terminals[i].id == mCurrent.value(mPlace) ? i : mWantedNumber;
@@ -246,15 +291,15 @@ void RemoteTab::refresh()
 void RemoteTab::zoomChanged()
 {
     for (const Place &place : std::as_const(mPlaces)) {
-        if (place.workspace) {
-            place.workspace->zoomChanged();
+        if (place.tab()) {
+            place.tab()->zoomChanged();
         }
     }
 }
 
 const Commands &RemoteTab::commands() const
 {
-    return workspace() ? workspace()->commands() : mCommands;
+    return front() ? front()->commands() : mCommands;
 }
 
 void RemoteTab::colorsChanged()
@@ -263,8 +308,8 @@ void RemoteTab::colorsChanged()
         terminal->colorsChanged();
     }
     for (const Place &place : std::as_const(mPlaces)) {
-        if (place.workspace) {
-            place.workspace->colorsChanged();
+        if (place.tab()) {
+            place.tab()->colorsChanged();
         }
     }
     fillTabs();
@@ -277,8 +322,8 @@ void RemoteTab::focusInEvent(QFocusEvent *event)
         mQuestions->setFocus();
     } else if (mIsInTerminals && current() && current()->isEnabled()) {
         giveKeyboard(current(), true);
-    } else if (!mIsInTerminals && workspace() && workspace()->isEnabled()) {
-        workspace()->setFocus();
+    } else if ((!mIsInTerminals || page()) && front() && front()->isEnabled()) {
+        front()->setFocus();
     }
 }
 
@@ -309,6 +354,14 @@ void RemoteTab::showState(const QString &text, bool canConnect)
     mConnect->setVisible(canConnect);
     mAdd->setVisible(mLower->isOpen());
     mAdd->setEnabled(mLink);
+    mAddPlace->setEnabled(mLink);
+}
+
+void RemoteTab::notice(const QString &text)
+{
+    mNotice = text;
+    text.isEmpty() ? mNoticeTimer.stop() : mNoticeTimer.start();
+    showHint();
 }
 
 void RemoteTab::connectNow(bool canAsk)
@@ -344,7 +397,7 @@ void RemoteTab::connectNow(bool canAsk)
         }
     }, Qt::QueuedConnection);
     showState(tr("Connecting to %1…").arg(mAddress), false);
-    if (!mSsh->start(QDir::homePath(), mQuestions->cells(), sshCommand(mAddress, canAsk), true)) {
+    if (!mSsh->start(QDir::homePath(), mQuestions->cells(), sshCommand(mAddress, {canAsk ? u"BatchMode=no"_s : u"BatchMode=yes"_s}), true)) {
         mSaid = tr("SSH does not start: %1").arg(mSsh->error()).toUtf8();
         mQuestions->receive(mSaid);
         ended();
@@ -387,6 +440,7 @@ void RemoteTab::readStart()
         return;
     }
     mTries = 0;
+    Computers::setHasKey(mAddress, mSaid.isEmpty()); // It asked nothing
     mLink = new MessageLink(process, largestMessage, this);
     connect(mLink, &MessageLink::received, this, &RemoteTab::handle);
     connect(mLink, &MessageLink::broken, process, &QProcess::kill);
@@ -408,6 +462,11 @@ void RemoteTab::readStart()
     mAliveTimer.start();
     showState(QString(), false);
     showPlace(mPlace);
+    for (Place &place : mPlaces) {
+        if (place.tab()) {
+            openPlace(place); // There can be something that was written in it
+        }
+    }
     if (hadFocus) {
         setFocus();
     }
@@ -507,6 +566,10 @@ void RemoteTab::ended()
     mSource->setLink(nullptr);
     delete std::exchange(mLink, nullptr);
     mAliveTimer.stop();
+    mAskAbout.clear();
+    mFolderToAdd.clear();
+    mFolderTab.clear();
+    mMoved.clear();
     const bool hadFocus = hasKeyboard();
     for (Place &place : mPlaces) {
         place.isThere = false;
@@ -514,7 +577,12 @@ void RemoteTab::ended()
             place.workspace->setEnabled(false);
             place.workspace->chats()->setEnabled(false); // They can be below
             place.workspace->agents()->disconnected();
+        } else if (place.page) {
+            place.page->setEnabled(false);
         }
+    }
+    for (QDialog *dialog : findChildren<QDialog *>()) {
+        dialog->setEnabled(true); // They would be gray too, and could not be answered
     }
     for (Terminal *terminal : std::as_const(mShown)) {
         terminal->setEnabled(false); // It is gray, and nothing that is typed gets lost on the way
@@ -554,7 +622,7 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
         }
     } else if (type == MessageLink::Tabs) {
         QList<RemotePlace> places;
-        if (QString front; readMessage(bytes, places, front)) {
+        if (QString front; readMessage(bytes, places, front, mBefore)) {
             setPlaces(places, front);
         }
     } else if (type == MessageLink::State) {
@@ -595,6 +663,32 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
         if (bool isTaken = false; readMessage(bytes, tab, number, isTaken) && find(tab) && find(tab)->workspace) {
             find(tab)->workspace->agents()->sent(number, isTaken ? Agents::Taken : Agents::NotTaken);
         }
+    } else if (type == MessageLink::Opened) {
+        QString tab, error;
+        if (readMessage(bytes, tab, error)) {
+            notice(error);
+            if (find(tab)) {
+                mFolderTab = tab;
+                showPlace(tab, true);
+                addFolder();
+            } else {
+                mFolderToAdd.clear();
+            }
+        }
+    } else if (type == MessageLink::CloseAsked) {
+        QString tab, question;
+        if (readMessage(bytes, tab, question)) { // Not from here, as nothing else would come until the user answers
+            QMetaObject::invokeMethod(this, [this, tab, question]() {
+                const QPointer<RemoteTab> self(this);
+                if (confirm(this, tr("Close"), question) && self && mLink) {
+                    mLink->send(MessageLink::CloseTab, tab, question);
+                }
+            }, Qt::QueuedConnection);
+        }
+    } else if (type == MessageLink::AskNow) {
+        if (readMessage(bytes, mAskAbout, mAskIn)) {
+            askAbout();
+        }
     } else if (type == MessageLink::Answer) {
         mSource->answered(bytes);
     } else if (type == MessageLink::File) {
@@ -626,20 +720,46 @@ RemoteTab::Place *RemoteTab::find(const QString &id)
     return found == mPlaces.end() ? nullptr : &*found;
 }
 
-Workspace *RemoteTab::workspace() const
+Tab *RemoteTab::Place::tab() const
+{
+    return workspace ? static_cast<Tab *>(workspace) : page;
+}
+
+Tab *RemoteTab::front() const
 {
     const auto found = std::find_if(mPlaces.cbegin(), mPlaces.cend(), [this](const Place &place) { return place.id == mPlace; });
-    return found == mPlaces.cend() ? nullptr : found->workspace;
+    return found == mPlaces.cend() ? nullptr : found->tab();
+}
+
+Workspace *RemoteTab::workspace() const
+{
+    return qobject_cast<Workspace *>(front());
+}
+
+PageTab *RemoteTab::page() const
+{
+    return qobject_cast<PageTab *>(front());
 }
 
 void RemoteTab::setPlaces(const QList<RemotePlace> &places, const QString &front)
 {
+    QHash<QString, qsizetype> order;
+    for (const Place &place : std::as_const(mPlaces)) {
+        order.insert(place.id, order.size());
+    }
     QList<Place> before = std::exchange(mPlaces, {});
+    const auto last = std::find_if(before.cbegin(), before.cend(), [this](const Place &place) { return place.id == mPlace; });
+    const qsizetype lastIndex = last == before.cend() ? -1 : last - before.cbegin();
     for (const RemotePlace &place : places) {
         const auto same = std::find_if(before.begin(), before.end(), [&](const Place &one) { return one.id == place.id; });
         mPlaces.append(same == before.end() ? Place{place.id, {}, {}} : before.takeAt(same - before.begin()));
         mPlaces.last().title = place.title;
         mPlaces.last().place = place.place;
+        mPlaces.last().isPage = place.isPage;
+        mPlaces.last().usualTitle = place.usualTitle;
+    }
+    if (!mMoved.isEmpty()) { // The other one does not know it yet
+        std::stable_sort(mPlaces.begin(), mPlaces.end(), [&](const Place &a, const Place &b) { return order.value(a.id, order.size()) < order.value(b.id, order.size()); });
     }
     const bool hadFocus = hasKeyboard();
     for (const Place &closed : std::as_const(before)) {
@@ -649,12 +769,16 @@ void RemoteTab::setPlaces(const QList<RemotePlace> &places, const QString &front
             closed.workspace->chats()->setLower(nullptr);
             closed.workspace->chats()->button()->deleteLater(); // It is not in there
             closed.workspace->deleteLater(); // It can have a menu or a question open
+        } else if (closed.page) {
+            closed.page->hide();
+            closed.page->deleteLater();
         }
     }
     if (!find(mPlace)) {
         mWantedNumber = 0;
     }
-    showPlace(find(mPlace) ? mPlace : find(front) ? front : mPlaces.isEmpty() ? QString() : mPlaces[0].id);
+    const bool isClosed = lastIndex >= 0 && !find(mPlace) && !mPlaces.isEmpty(); // Then the next one is shown, as in the window there
+    showPlace(find(mPlace) ? mPlace : isClosed ? mPlaces[qMin(lastIndex, mPlaces.size() - 1)].id : find(front) ? front : mPlaces.isEmpty() ? QString() : mPlaces[0].id);
     if (hadFocus && !hasKeyboard()) {
         setFocus();
     }
@@ -665,17 +789,156 @@ void RemoteTab::showPlace(const QString &id, bool byUser)
 {
     mPlace = id;
     Place *place = find(id);
-    if (place && mLink && !place->isAsked) {
-        place->isAsked = true;
-        mLink->send(MessageLink::OpenTab, id);
+    if (place) {
+        openPlace(*place);
     }
     const bool hadFocus = hasKeyboard();
-    mWork->setCurrentWidget(place && place->workspace ? static_cast<QWidget *>(place->workspace) : mWork->widget(0));
+    mWork->setCurrentWidget(place && place->tab() ? place->tab() : mWork->widget(0));
+    mLower->setVisible(!place || !place->isPage); // The terminals belong to the repositories
     placeChats();
     pickTerminal();
     fillTabs();
     if (byUser && hadFocus) {
         setFocus();
+    }
+}
+
+void RemoteTab::openPlace(Place &place)
+{
+    if (mLink && !place.isAsked) {
+        place.isAsked = true;
+        mLink->send(MessageLink::OpenTab, place.id);
+    }
+}
+
+// The user has seen what is not saved, or it was not looked at. Then it is shown when there is something.
+void RemoteTab::closePlace(const QString &id)
+{
+    const Place *place = find(id);
+    if (place && place->page && !place->isThere) {
+        showPlace(id, true); // It is not known what is there now
+    } else if (place && !place->isPage && mLink) {
+        mLink->send(MessageLink::CloseTab, id, QString()); // It asks when something runs in it
+    } else if (place && (!place->page || place->page->mayClose()) && mLink) {
+        mLink->sendLarge(MessageLink::PageAction, packMessage(id, quint8(PageTab::Close), QUrl(), false));
+    }
+}
+
+void RemoteTab::movePlaces()
+{
+    const QString id = std::exchange(mMoved, QString());
+    if (const Place *place = id.isEmpty() ? nullptr : find(id); place && mLink) {
+        const qsizetype next = place - mPlaces.constData() + 1;
+        mLink->send(MessageLink::MoveTab, id, next < mPlaces.size() ? mPlaces[next].id : QString());
+    }
+}
+
+void RemoteTab::showPlaceMenu(const QPoint &pos)
+{
+    const int index = mPlaceTabs->tabAt(pos);
+    const Place *place = index < 0 ? nullptr : find(mPlaceTabs->tabData(index).toString());
+    if (!place || !mLink) {
+        return;
+    }
+    auto *menu = makeMenu(this);
+    if (!place->isPage) { // The name of a page is that of its file
+        QAction *rename = menu->addAction(tr("Rename"), this, [this, index, id = place->id, title = place->title, usual = place->usualTitle]() {
+            if (mPlaceTabs->tabData(index).toString() == id) {
+                mPlaceTabs->rename(index, title, usual);
+                mRenamed = id;
+            }
+        });
+        rename->setToolTip(tr("Only the name of the tab. Folders and files keep theirs."));
+    }
+    menu->addAction(tr("Close"), this, [this, id = place->id]() { closePlace(id); });
+    menu->popup(mPlaceTabs->mapToGlobal(pos));
+}
+
+void RemoteTab::showAddMenu()
+{
+    auto *owner = new QWidget(this); // Of the commands, until the menu is closed
+    owner->hide();
+    Commands commands(owner);
+    commands.startGroup(tr("New Tab from %1").arg(mAddress));
+    commands.add(u"plus"_s, tr("Repository, Folder or Markdown…"), QKeySequence(), [this]() {
+        auto *dialog = new BrowseDialog(mSource, tr("New Tab from %1").arg(mAddress), mBrowsed, true, this);
+        connect(dialog, &BrowseDialog::chosen, this, [this](const QString &path, const QString &in) {
+            mBrowsed = in;
+            open(path);
+        });
+        dialog->open();
+    });
+    commands.startGroup(tr("Opened Before or Nearby"));
+    for (const RemotePlace &before : std::as_const(mBefore)) {
+        commands.add(u"tabs"_s, before.title, QKeySequence(), [this, path = before.id]() { open(path); })->setToolTip(plainTip(before.place));
+    }
+    auto *menu = new MainMenu(commands.entries(), QString(), this);
+    connect(menu, &QObject::destroyed, owner, &QObject::deleteLater);
+    menu->popup(mAddPlace->mapToGlobal(QPoint(0, mAddPlace->height() + 2)));
+}
+
+void RemoteTab::open(const QString &path)
+{
+    if (mLink) {
+        mFolderToAdd = path;
+        mLink->send(MessageLink::Open, path, false);
+    }
+}
+
+void RemoteTab::addFolder()
+{
+    if (const Place *place = find(mFolderTab); place && place->isThere) {
+        const QString folder = std::exchange(mFolderToAdd, QString());
+        mFolderTab.clear();
+        if (place->workspace && !folder.isEmpty() && place->workspace->model()->repos().isEmpty()) {
+            place->workspace->addFolders({folder});
+        }
+    }
+}
+
+void RemoteTab::share(Place &place)
+{
+    place.shared = new SharedTab(place.tab(), false);
+    mWork->addWidget(place.tab());
+    connect(place.shared, &SharedTab::changed, this, [this, id = place.id](const QVariantMap &state) {
+        if (Place *place = find(id); place && mLink && place->isThere) {
+            mLink->sendLarge(MessageLink::State, place->peer.pack(id, state), id);
+        }
+    });
+}
+
+void RemoteTab::makePage(Place &place, const QVariantMap &state)
+{
+    const QString file = mFolder.filePath(u"%1.repowatch"_s.arg(++mFiles));
+    QSettings(file, QSettings::IniFormat).setValue("mode"_L1, state["mode"_L1]);
+    place.page = new PageTab(file, nullptr, mSource);
+    place.page->setShared(state);
+    share(place);
+    const auto act = [this, id = place.id](PageTab::Action action, const QUrl &link, bool newTab) {
+        if (Place *place = find(id); place && mLink && place->isThere) {
+            place->shared->tellNow(); // What was written until now comes first
+            mLink->sendLarge(MessageLink::PageAction, packMessage(id, quint8(action), link, newTab));
+        }
+    };
+    connect(place.page, &PageTab::actionWanted, this, act);
+    connect(place.page, &PageTab::askWanted, this, [act]() { act(PageTab::Ask, QUrl(), false); });
+    connect(place.page, &PageTab::closeWanted, this, [this, id = place.id]() { closePlace(id); });
+}
+
+// The dialog has the agents of that tab, which was maybe not looked at yet
+void RemoteTab::askAbout()
+{
+    Place *in = find(mAskIn);
+    if (!page() || mAskAbout != mPlace) {
+        mAskAbout.clear(); // The user is somewhere else now
+        return;
+    } else if (in && !in->workspace) {
+        openPlace(*in); // This comes again then
+        return;
+    }
+    mAskAbout.clear();
+    if (const AskDialog *dialog = page()->ask(in ? in->workspace : nullptr)) {
+        connect(dialog, &AskDialog::sentToTerminal, this, [this, id = mAskIn]() { showPlace(id, true); }); // The user presses Enter there
     }
 }
 
@@ -700,13 +963,7 @@ void RemoteTab::makeWorkspace(Place &place, const QVariantMap &state)
     }
     auto *workspace = new Workspace(file, nullptr, mSource);
     place.workspace = workspace;
-    place.shared = new SharedTab(workspace, false);
-    mWork->addWidget(workspace);
-    connect(place.shared, &SharedTab::changed, this, [this, id = place.id](const QVariantMap &state) {
-        if (Place *place = find(id); place && mLink && place->isThere) {
-            mLink->sendLarge(MessageLink::State, place->peer.pack(id, state), id);
-        }
-    });
+    share(place);
     connect(workspace, &Workspace::terminalWanted, this, [this, id = place.id](const QString &repo, const QString &agent, const QString &folder) {
         if (repo.isEmpty() && agent.isEmpty()) {
             toggleTerminals();
@@ -728,9 +985,11 @@ void RemoteTab::makeWorkspace(Place &place, const QVariantMap &state)
             agents->sent(number, Agents::NotTaken);
         }
     });
-    auto refuse = [this]() { showState(tr("This file on %1 can not be opened from here yet").arg(mAddress), false); };
-    connect(workspace, &Workspace::pageWanted, this, refuse);
-    connect(workspace, &Workspace::openWanted, this, refuse);
+    connect(workspace, &Workspace::pageWanted, this, [this](const QString &file) {
+        if (mLink) {
+            mLink->send(MessageLink::Open, file, true);
+        }
+    });
 }
 
 void RemoteTab::takeState(const QByteArray &bytes)
@@ -743,33 +1002,42 @@ void RemoteTab::takeState(const QByteArray &bytes)
     if (!SharedPeer::read(bytes, id, number, taken, state) || !(place = find(id)) || !place->peer.isUpToDate(taken)) {
         return; // It does not have what was changed here since then. When that is there it answers.
     }
+    place->peer.wasTaken(taken);
     const bool isFirst = !place->isThere;
     place->isThere = true;
     QVariantMap merged = state;
-    if (place->workspace) {
-        merged = place->peer.merge(number, state, place->workspace->shared());
+    if (Tab *tab = place->tab()) {
+        merged = place->peer.merge(number, state, tab->shared());
         place->shared->take(merged);
-        place->workspace->setEnabled(true);
-        place->workspace->chats()->setEnabled(true);
+        tab->setEnabled(true);
+        if (place->workspace) {
+            place->workspace->chats()->setEnabled(true);
+        }
     } else {
         place->peer.merge(number, state, {});
-        makeWorkspace(*place, state);
+        place->isPage ? makePage(*place, state) : makeWorkspace(*place, state);
     }
     if (merged != state) {
         mLink->sendLarge(MessageLink::State, place->peer.pack(id, merged), id);
     } else {
         mLink->send(MessageLink::StateTaken, id, number);
     }
-    if (isFirst) {
+    if (isFirst && place->workspace) {
         place->workspace->chats()->connected();
+        if (id == mAskIn && !mAskAbout.isEmpty()) {
+            askAbout();
+        }
     }
     if (isFirst && id == mPlace) {
         const bool hadFocus = hasKeyboard();
-        mWork->setCurrentWidget(place->workspace);
+        mWork->setCurrentWidget(place->tab());
         placeChats();
-        if (hadFocus && !mIsInTerminals) {
+        if (hadFocus && (!mIsInTerminals || place->isPage)) {
             setFocus();
         }
+    }
+    if (isFirst && id == mFolderTab) {
+        addFolder();
     }
 }
 
@@ -888,7 +1156,7 @@ void RemoteTab::showHint()
     }
     mSummary->setText(mLower->isOpen() ? text : running.join(u", "_s));
     if (mLink) {
-        showState(mPlaces.isEmpty() ? tr("No repositories are open there") : QString(), false);
+        showState(!mNotice.isEmpty() ? mNotice : mPlaces.isEmpty() ? tr("Nothing is open there") : QString(), false);
     }
 }
 

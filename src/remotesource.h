@@ -47,11 +47,13 @@ public:
     QList<CommitInfo> subjects(const QString &path, const CancelFlag &cancel) override;
     QList<SearchHit> lines(const QString &path, const SearchQuery &query, bool allowMistake, const CancelFlag &cancel) override;
     FoundRepos find(const QStringList &folders, bool withWorktrees, const CancelFlag &cancel) override;
+    FolderNow folder(const QString &path, bool withFiles, const CancelFlag &cancel) override;
+    FileNow picture(const QString &path, const QDateTime &known, const CancelFlag &cancel) override;
 
     static QByteArray answer(const QByteArray &question, const CancelFlag &cancel); // On the computer that has them
 
 private:
-    enum Kind : quint8 { AskDiff, AskBranches, AskCommits, AskFiles, AskSubjects, AskLines, AskFind };
+    enum Kind : quint8 { AskDiff, AskBranches, AskCommits, AskFiles, AskSubjects, AskLines, AskFind, AskFolder, AskPicture };
     struct Waiting {
         QByteArray question;
         QByteArray answer = {};

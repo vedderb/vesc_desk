@@ -553,7 +553,7 @@ void Viewer::updateHeader()
     mWholeFile->setVisible(repo && !location.path.isEmpty() && isText);
     mWholeFile->setChecked(location.wholeFile);
     mSidesButton->setVisible(repo && isText);
-    mPage->setVisible(repo && repo->isLocal() && live && isMarkdown(location.path) && QFileInfo::exists(repo->path() + u'/' + location.path));
+    mPage->setVisible(repo && live && isMarkdown(location.path) && repo->hasFile(location.path));
     mFolder->setVisible(live && location.path.isEmpty());
     if (!repo) {
         PlaceLabel::Place none;

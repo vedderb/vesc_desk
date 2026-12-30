@@ -81,8 +81,9 @@ public:
     QString usualTitle() const; // Without a name from the user
     void rename(const QString &name); // Empty for the usual title
     QString place() const override; // The file or the folder that this is for
-    QVariantMap shared(); // What is open, for the same tab in a window on another computer
-    void setShared(const QVariantMap &state);
+    QVariantMap shared() override; // What is open
+    void setShared(const QVariantMap &state) override;
+    QVariantMap alwaysTold(const QVariantMap &state) const override; // Others can also be opened with a command
     static bool isShared(const QString &key); // Of the settings
     Agents::State agentsState() const; // For the same window
     void takeAgents(const Agents::State &state);
@@ -94,6 +95,7 @@ public:
     void refresh() override;
     void colorsChanged() override;
     bool mayClose() override { return mayEnd(); }
+    QString endQuestion() const; // Before it is closed. Empty when nothing would be lost
     bool mayEnd() override;
     bool mayRestart(); // Asks when a chat would be interrupted
     void zoomChanged() override;
@@ -111,7 +113,6 @@ public:
     ChatPanel *chats() const { return mChats; } // Nothing on Windows
 
 signals:
-    void stateChanged(); // Something in shared()
     void repoChanged(Repo *repo); // It was read again
     void placesShown(); // By an agent or from a search
     void terminalWanted(const QString &repo, const QString &agent = QString(), const QString &folder = QString()); // On the other computer, and to start

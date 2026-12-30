@@ -21,9 +21,12 @@
 #define PAGEVIEW_H
 
 #include "../markdown/markdown.h"
+#include "reposource.h"
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 #include <QTextBrowser>
+#include <QThreadPool>
 #include <functional>
 
 // The page with what function gives for each of its pictures
@@ -37,6 +40,10 @@ class PageView : public QTextBrowser
 
 public:
     explicit PageView(QWidget *parent = nullptr);
+    ~PageView() override;
+
+    void setSource(const std::shared_ptr<RepoSource> &source) { mSource = source; } // Where the files are
+    void askAgain() { mAsked.clear(); } // Whether pictures from another computer were changed there
 
     void setPage(const QString &text, const QString &folder); // Links and pictures are relative to the folder
     const QString &folder() const { return mFolder; }
@@ -49,11 +56,13 @@ public:
     double lineAt(double y) const;
     std::pair<double, double> rangeOf(int first, int last) const; // Of the paragraphs that have these lines
     bool showAnchor(const QString &name);
+    int lineOf(const QString &anchor) const; // 0 when there is none
     void setChanges(const QList<int> &lines); // Points out the paragraphs that have them
     std::pair<int, int> selectedLines() const; // Those that the paragraphs begin with, and 0 without a selection
 
 signals:
     void linkClicked(const QUrl &url, bool newTab);
+    void pictureCame(); // From another computer, and the page has to be set again to show it
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -77,7 +86,9 @@ private:
     };
 
     int pictureIndex(const QUrl &url) const; // -1 when it is not one of this page
+    static Picture read(const QString &name, const FileNow &file);
     const Picture &picture(const QString &address);
+    void askFor(const QString &path);
     QSize sizeOf(int index); // As it is shown
     QImage drawn(int index);
     void placeText(); // In the middle when there is a lot of room
@@ -92,6 +103,10 @@ private:
     QHash<QString, int> mAnchors;
     QList<int> mPicturePositions;
     QHash<QString, Picture> mPictures;
+    std::shared_ptr<RepoSource> mSource = RepoSource::local();
+    QSet<QString> mAsked; // The pictures
+    QThreadPool mPool; // To wait for them
+    CancelFlag mClosed = std::make_shared<std::atomic_bool>(false);
 };
 
 #endif // PAGEVIEW_H

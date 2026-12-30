@@ -814,7 +814,7 @@ void TerminalPanel::updateInBackground()
     mInBackground.removeIf([](const auto &session) { return !runsInBackground(session.key()); });
 }
 
-bool TerminalPanel::mayEnd(const QString &question, const QStringList &chats)
+QString TerminalPanel::endQuestion(const QString &question, const QStringList &chats)
 {
     updateInBackground();
     QStringList names = chats;
@@ -837,7 +837,7 @@ bool TerminalPanel::mayEnd(const QString &question, const QStringList &chats)
         text.append(tr("Claude was moved to the background and does not end with its terminal. To end it, write this in a terminal:")
                     + u'\n' + commands.join(u'\n') + (names.isEmpty() ? u'\n' + tr("Close anyway?") : QString()));
     }
-    return text.isEmpty() || confirm(this, tr("Terminal"), text.join("\n\n"_L1));
+    return text.join("\n\n"_L1);
 }
 
 void TerminalPanel::openLink(const Terminal *terminal, const QString &link)

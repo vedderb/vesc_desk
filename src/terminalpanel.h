@@ -90,7 +90,7 @@ public:
     void closeShared(const Terminal *terminal, const QString &program); // Not when another program runs in it than the user knows
     Terminal *sharedFor(const QString &repo); // Any one when it is empty
     FileLink find(const Terminal *terminal, const QString &link) const; // That the program in it wrote
-    bool mayEnd(const QString &question, const QStringList &chats); // Asks the user when programs run or chats work
+    QString endQuestion(const QString &question, const QStringList &chats); // When programs run or chats work, and empty otherwise
 
 signals:
     void changed(); // What is saved

@@ -24,6 +24,7 @@
 #include "theme.h"
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
+#include <QBuffer>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDir>
@@ -49,7 +50,6 @@ constexpr int widest = 840; // Longer lines are hard to read
 constexpr int margin = 16;
 constexpr double tallest = 10000; // Of pictures, as those that are only a line would take all memory at full width
 constexpr int phoneHeight = 640; // Of pictures from phones, which have many pixels
-constexpr qint64 largestPicture = 50 * 1024 * 1024;
 const QString codeFont = u"Roboto Mono"_s;
 
 // The drawings of the VESC documentation have the colors of its dark theme
@@ -110,6 +110,7 @@ QString withPictures(const MarkdownPage &page, const std::function<QString(int i
 
 PageView::PageView(QWidget *parent) : QTextBrowser(parent)
 {
+    mPool.setMaxThreadCount(2);
     setOpenLinks(false);
     setAcceptDrops(false); // They go to the window
     setFrameShape(QFrame::NoFrame);
@@ -118,6 +119,12 @@ PageView::PageView(QWidget *parent) : QTextBrowser(parent)
     connect(this, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
         emit linkClicked(url, QApplication::keyboardModifiers() & Qt::ControlModifier);
     });
+}
+
+PageView::~PageView()
+{
+    *mClosed = true;
+    mPool.waitForDone();
 }
 
 void PageView::setPage(const QString &text, const QString &folder)
@@ -222,6 +229,13 @@ void PageView::showLine(double line)
     verticalScrollBar()->setValue(qRound(yAt(line)) - margin);
 }
 
+int PageView::lineOf(const QString &anchor) const
+{
+    const auto position = mAnchors.constFind(anchor);
+    const auto next = std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return position != mAnchors.cend() && place.position <= *position; });
+    return position == mAnchors.cend() ? 0 : next == mPlaces.cbegin() ? 1 : (next - 1)->line;
+}
+
 bool PageView::showAnchor(const QString &name)
 {
     const auto position = mAnchors.constFind(name);
@@ -275,36 +289,61 @@ int PageView::pictureIndex(const QUrl &url) const
     return isNumber && url.scheme() == "picture"_L1 && index >= 0 && index < mPage.pictures.size() ? index : -1;
 }
 
-const PageView::Picture &PageView::picture(const QString &address)
+PageView::Picture PageView::read(const QString &name, const FileNow &file)
 {
-    const QString name = QUrl::fromPercentEncoding(address.section(u'#', 0, 0).section(u'?', 0, 0).toUtf8());
-    const QString path = QDir(mFolder).absoluteFilePath(name);
-    Picture &picture = mPictures[path];
-    if (isNetworkPath(name) || mFolder.isEmpty()) { // Without a folder the page is from another computer
-        return picture;
-    }
-    const QFileInfo info(path);
-    if (picture.time == info.lastModified() || !info.isFile() || info.size() > largestPicture) {
-        return picture;
-    }
-    picture = {info.lastModified(), {}, {}, {}};
-    if (info.suffix().toLower().startsWith("svg"_L1)) {
-        QFile file(path);
-        if (file.open(QIODevice::ReadOnly)) {
-            picture.svg = file.readAll();
-            if (!isAlone(picture.svg)) {
-                picture.svg.clear();
-                return picture;
-            }
-            picture.size = QSvgRenderer(picture.svg).defaultSize();
+    Picture picture{file.time, {}, {}, {}};
+    if (QFileInfo(name).suffix().toLower().startsWith("svg"_L1)) {
+        picture.svg = file.bytes;
+        if (!isAlone(picture.svg)) {
+            picture.svg.clear();
+            return picture;
         }
+        picture.size = QSvgRenderer(picture.svg).defaultSize();
     } else {
-        QImageReader reader(path);
+        QBuffer buffer;
+        buffer.setData(file.bytes);
+        QImageReader reader(&buffer);
         reader.setAutoTransform(true);
         picture.image = reader.read();
         picture.size = picture.image.size();
     }
     return picture;
+}
+
+const PageView::Picture &PageView::picture(const QString &address)
+{
+    const QString name = QUrl::fromPercentEncoding(address.section(u'#', 0, 0).section(u'?', 0, 0).toUtf8());
+    const QString path = !mSource->isLocal() && name.startsWith(u'/') ? name : QDir(mFolder).filePath(name);
+    Picture &picture = mPictures[path];
+    if (isNetworkPath(name) || mFolder.isEmpty()) { // Without a folder the page is from another computer
+        return picture;
+    }
+    if (!mSource->isLocal()) {
+        askFor(path); // It is shown when it is there
+        return picture;
+    }
+    if (const FileNow file = mSource->picture(path, picture.time, {}); file.time.isValid() && file.time != picture.time) {
+        picture = read(path, file);
+    }
+    return picture;
+}
+
+void PageView::askFor(const QString &path)
+{
+    if (mAsked.contains(path)) {
+        return;
+    }
+    mAsked.insert(path);
+    mPool.start([this, path, source = mSource, closed = mClosed, known = mPictures[path].time]() {
+        const FileNow file = source->picture(path, known, closed);
+        if (*closed || !file.time.isValid() || file.time == known) {
+            return;
+        }
+        QMetaObject::invokeMethod(this, [this, path, picture = read(path, file)]() {
+            mPictures[path] = picture;
+            emit pictureCame();
+        });
+    });
 }
 
 QSize PageView::sizeOf(int index)

@@ -259,11 +259,21 @@ With **Show in Network** on the work computer the other one lists it on its Home
 the names of the computer and of your user are sent to all computers in the network, but no names of repositories. It is off each time
 that RepoWatch starts. Anybody in the network can send such a name, so look at the question of SSH the first time that you open one.
 
+The computers that you used before are on the Home tab too, also when they do not show themselves. A green dot means that RepoWatch is
+open there, a green ring that the computer is on, and a gray one that it does not answer. While Home is in front they are asked over
+SSH about once a minute. That logs in only where your key was enough the last time, and otherwise just sees that SSH answers, so
+nothing asks you for a password. Remove one with a right-click.
+
 ![The repositories, a chat and a terminal of another computer](doc/computer.png)
 
 - **Everything is on the work computer**: the repositories, git, the terminals and the agents. The other one only shows them.
 - **Both windows show the same**: open files and where they are scrolled to, the lists, what is compared, comments, places and chats.
   What you do in one is in the other one right after that. Each has its own tab in front, and its own sizes and zoom.
+- **The tabs of the work computer** are in a row at the top, and are closed, moved, named and added in both windows. The **+** beside
+  them and the **Add…** button above the repositories show the folders on the work computer. It asks before closing a tab stops something
+  that runs there.
+- **Markdown pages** can be read and written in both windows, also what is not saved yet. Each has its own view of it, such as only the
+  text or both. Only the work computer reads and saves the file, and tells both when it was changed there.
 - **Chats go on in either window.** You can write, answer questions, start and close them in both, and begin a message in one and
   finish it in the other. Files and pictures that you add on the other computer are copied to the work computer, 32 MB for each
   message, and are removed there when RepoWatch is closed.
@@ -279,8 +289,7 @@ that RepoWatch starts. Anybody in the network can send such a name, so look at t
   Enter. That is for agents that use the commands of RepoWatch. It does not stop a program that runs as you and wants to get around
   it, for example one that can log in with SSH itself, as that one can change your files and run what it wants anyway.
 
-Not from the other computer yet: Markdown pages and the description of a pull request, and programs with windows, which open on the
-work computer.
+Not from the other computer yet: the description of a pull request, and programs with windows, which open on the work computer.
 
 ### The log
 
@@ -390,7 +399,7 @@ sequences. It is in `terminal/libvterm`, with some additions that are marked wit
 For another computer, SSH runs `repowatch link` there, which only connects its input and output to the local socket that also the
 commands of agents use. No port is opened. The bytes that a program writes go to both windows. One that can not follow gets how the
 terminal looks instead, so the program never waits for it. Repositories are only read on the computer where they are: the other window
-asks for each diff, list and search. Large answers are sent in small parts, so that keys do not wait for them.
+asks for each diff, list, folder and search. Large answers are sent in small parts, so that keys do not wait for them.
 
 Very long diffs are cut: 50 000 lines for one file, 2000 for each file when all are shown, and the 2000 files that changed last.
 

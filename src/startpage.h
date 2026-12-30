@@ -44,7 +44,12 @@ public:
     const QList<RepoSetFile> &sets() const { return mSets; } // Those that were found
     void find(); // Again, in the background
     void showOthers(bool allowed, const QStringList &connected); // Other computers. Without this they can not be let in.
-    void showNearby(const QList<std::pair<QString, QString>> &computers); // The names and addresses of those in the same network
+    struct Computer {
+        QString address, name;
+        int state; // See Computers
+        bool operator==(const Computer &) const = default;
+    };
+    void showComputers(const QList<Computer> &known, const QList<Computer> &nearby); // Used before, and others in the same network
 
 signals:
     void addWanted();
@@ -53,6 +58,7 @@ signals:
     void folderChosen(const QString &folder);
     void computerWanted();
     void computerChosen(const QString &address);
+    void computerRemoved(const QString &address); // From those that were used before
     void othersAllowed(bool allowed);
     void announceWanted(bool announce); // In the network
 
@@ -71,8 +77,14 @@ private:
     QCheckBox *mOthers;
     QLabel *mOthersHint;
     QPushButton *mAnnounce;
-    QLabel *mNearbyTitle;
-    QHBoxLayout *mNearby;
+    struct ComputerRow {
+        QLabel *title;
+        QHBoxLayout *buttons;
+        QList<Computer> computers = {}; // Those that are shown
+    };
+    void fill(ComputerRow *row, const QList<Computer> &computers);
+
+    ComputerRow mKnown, mNearby;
     QCheckBox *mLog;
     QLabel *mLogSize;
     QPushButton *mClearLogs;

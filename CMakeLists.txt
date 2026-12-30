@@ -42,9 +42,9 @@ if(UNIX)
         src/chatentries.cpp src/chatentries.h
         src/chatpage.cpp src/chatpage.h
         src/chatpanel.cpp src/chatpanel.h
-        src/remotechat.cpp src/remotechat.h
+        src/remotechat.cpp src/remotechat.h src/browsedialog.cpp src/browsedialog.h
         src/filelink.cpp src/filelink.h
-        src/nearby.cpp src/nearby.h
+        src/nearby.cpp src/nearby.h src/computers.cpp src/computers.h
         src/partsplitter.cpp src/partsplitter.h
         src/remotehost.cpp src/remotehost.h
         src/remotelink.cpp src/remotelink.h
@@ -148,7 +148,7 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     set(tests git highlight actionlog search reposet live window page agents)
     if(UNIX)
-        list(APPEND tests terminal chat remote remoterepos remotechat update)
+        list(APPEND tests terminal chat remote remoterepos remotechat remotepage remotetabs update)
     endif()
     foreach(test ${tests})
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
@@ -181,7 +181,7 @@ if(BUILD_TESTING)
             target_compile_definitions(${user} PRIVATE FAKE_AGENT="$<TARGET_FILE:fakeagent>")
             add_dependencies(${user} fakeagent)
         endforeach()
-        foreach(user test_remote test_remoterepos test_remotechat test_update picture)
+        foreach(user test_remote test_remoterepos test_remotechat test_remotepage test_remotetabs test_update picture)
             target_compile_definitions(${user} PRIVATE PROGRAM="$<TARGET_FILE:${PROGRAM}>")
             add_dependencies(${user} ${PROGRAM})
         endforeach()

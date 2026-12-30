@@ -38,11 +38,12 @@
 
 class MainWindow;
 class Repo;
+class Tab;
 class Terminal;
 class TerminalPanel;
 class Workspace;
 
-// Lets a RepoWatch on another computer show the tabs with repositories and the terminals of this one, and work in them, see RemoteTab for
+// Lets a RepoWatch on another computer show the tabs with repositories and pages and the terminals of this one, and work in them, see RemoteTab for
 // its side. The programs only know this one: they go on when the other one is gone, and never wait for it.
 // Agents can open the same socket, but they must not press Enter. So this is off until the user turns it on, and only a program that
 // the SSH server of the system started is let in.
@@ -85,6 +86,7 @@ private:
         QMap<int, Watched> watched = {}; // The ID of the terminal
         QList<RemoteTerminal> told = {}; // The last list that it got
         QList<RemotePlace> places = {}; // The same for the tabs
+        QList<RemotePlace> before = {};
         QHash<QString, SharedPeer> open = {}; // The tabs that it shows
         QHash<quint32, CancelFlag> questions = {}; // That are not answered yet
         QSet<QString> chats = {}; // That it shows. They can come here before the tab has them.
@@ -109,10 +111,14 @@ private:
     void sendScreen(Client *client, int id); // When it needs one and can take it
     bool handleTab(Client *client, MessageLink::Type type, const QByteArray &bytes); // Whether it is about one
     bool handleChat(Client *client, MessageLink::Type type, const QByteArray &bytes);
+    bool handlePage(Client *client, MessageLink::Type type, const QByteArray &bytes);
+    void open(Client *client, const QString &path, bool asPage);
+    void opened(Client *client, const Tab *tab);
+    void notOpened(Client *client, const QString &path);
     void openTab(Client *client, const QString &id);
     void shareChats(Client *client, Workspace *tab); // And the agents
     void sendTo(Client *client, Workspace *tab, quint32 number, quint64 agent, bool isInTerminal, const QString &text);
-    SharedTab *share(Workspace *tab);
+    SharedTab *share(Tab *tab);
     void sendState(Client *client, const QString &tab, const QVariantMap &state);
     void sendRepo(Client *client, const QString &tab, const Repo *repo);
     void answer(const std::shared_ptr<Client> &client, quint32 number, const QByteArray &question);
@@ -124,6 +130,7 @@ private:
     QHash<QString, QElapsedTimer> mGone; // The clients whose connection was lost. They keep the size for a while.
     QList<RemoteTerminal> mList;
     QList<RemotePlace> mPlaces;
+    QList<RemotePlace> mBefore; // What can be opened again, with its file as the ID
     QString mFront; // The tab where the user was last
     int mLastId = 0;
     QString mRun; // Another one each time that the program is started, where the terminals have other numbers

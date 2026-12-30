@@ -193,10 +193,10 @@ QDataStream &operator>>(QDataStream &stream, RemoteTerminal &terminal)
 
 QDataStream &operator<<(QDataStream &stream, const RemotePlace &place)
 {
-    return stream << place.id << place.title << place.place;
+    return stream << place.id << place.title << place.place << place.isPage << place.usualTitle;
 }
 
 QDataStream &operator>>(QDataStream &stream, RemotePlace &place)
 {
-    return stream >> place.id >> place.title >> place.place;
+    return stream >> place.id >> place.title >> place.place >> place.isPage >> place.usualTitle;
 }

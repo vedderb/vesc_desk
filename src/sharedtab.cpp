@@ -18,6 +18,7 @@
     */
 
 #include "sharedtab.h"
+#include "pagetab.h"
 #include "remotelink.h"
 #include "workspace.h"
 #include <QApplication>
@@ -27,31 +28,21 @@ using namespace Qt::StringLiterals;
 
 namespace {
 constexpr int tellMs = 100; // While the user scrolls
-
-QStringList reposIn(const QVariantMap &state)
-{
-    QStringList paths;
-    for (auto it = state.lowerBound(u"repositories/"_s); it != state.cend() && it.key().startsWith("repositories/"_L1); ++it) {
-        if (it.key().endsWith("/path"_L1)) {
-            paths.append(it.value().toString());
-        }
-    }
-    paths.sort();
-    return paths;
-}
 }
 
-SharedTab::SharedTab(Workspace *tab, bool leads) : QObject(tab), mTab(tab), mKnown(tab->shared()), mLeads(leads)
+SharedTab::SharedTab(Tab *tab, bool leads) : QObject(tab), mTab(tab), mKnown(tab->shared()), mLeads(leads)
 {
     mTimer.setSingleShot(true);
     mTimer.setInterval(tellMs);
     connect(&mTimer, &QTimer::timeout, this, &SharedTab::tellNow);
-    connect(tab, &Workspace::stateChanged, this, [this]() {
+    connect(tab, &Tab::stateChanged, this, [this]() {
         if (!mTimer.isActive()) {
             mTimer.start();
         }
     });
-    connect(tab, &Workspace::placesShown, this, [this]() { mLeads = true; }); // The user asked an agent for it here
+    if (auto *workspace = qobject_cast<Workspace *>(tab)) {
+        connect(workspace, &Workspace::placesShown, this, [this]() { mLeads = true; }); // The user asked an agent for it here
+    }
     qApp->installEventFilter(this);
 }
 
@@ -70,7 +61,7 @@ bool SharedTab::eventFilter(QObject *object, QEvent *event)
 
 bool SharedTab::isKnown(const Repo *repo) const
 {
-    return reposIn(mKnown).contains(repo->path());
+    return mTab->alwaysTold(mKnown).value("repositories"_L1).toStringList().contains(repo->path());
 }
 
 QVariantMap SharedTab::state()
@@ -91,8 +82,7 @@ void SharedTab::tellNow()
 {
     mTimer.stop();
     const QVariantMap state = mTab->shared();
-    // Others can also be opened with a command
-    if (state != mKnown && (mLeads || reposIn(state) != reposIn(mKnown))) {
+    if (state != mKnown && (mLeads || mTab->alwaysTold(state) != mTab->alwaysTold(mKnown))) {
         mLeads = true;
         mKnown = state;
         emit changed(state);
@@ -124,6 +114,7 @@ void SharedPeer::wasTaken(quint32 number)
 void SharedPeer::startAgain()
 {
     mSent = mTaken = 0;
+    mUnsure += mOnTheWay.values();
     mOnTheWay.clear();
 }
 
@@ -132,9 +123,10 @@ QVariantMap SharedPeer::merge(quint32 number, const QVariantMap &theirs, const Q
     // What belongs together, and in a list how to find one of it again
     struct Part { QStringList groups; QString key; };
     static const QList<Part> parts{{{u"repositories"_s}, u"path"_s}, {{u"comments"_s}, u"text"_s}, {{u"wish"_s}, {}},
-                                   {{u"chats"_s}, u"id"_s}, {{u"agents"_s, u"pictures"_s}, {}},
+                                   {{u"page"_s}, {}}, {{u"chats"_s}, u"id"_s}, {{u"agents"_s, u"pictures"_s}, {}},
                                    {{u"before"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s, u"followBefore"_s}, {}}};
     const QVariantMap before = std::exchange(mAgreed, theirs);
+    const QList<QVariantMap> unsure = std::exchange(mUnsure, {});
     mTaken = number;
     QVariantMap merged = theirs;
     for (const Part &part : parts) {
@@ -143,12 +135,20 @@ QVariantMap SharedPeer::merge(quint32 number, const QVariantMap &theirs, const Q
             found.removeIf([&](const auto &one) { return !part.groups.contains(one.key().section(u'/', 0, 0)); });
             return found;
         };
-        const QVariantMap old = in(before), here = in(mine), there = in(theirs);
+        const QVariantMap here = in(mine), there = in(theirs);
+        const bool isPage = part.groups.contains(u"page"_s);
+        const auto sent = std::find_if(unsure.cbegin(), unsure.cend(), [&](const QVariantMap &state) {
+            return isPage ? state["page/text"_L1] == theirs["page/text"_L1] && state["page/disk"_L1] == theirs["page/disk"_L1] : in(state) == there;
+        });
+        const QVariantMap old = in(sent == unsure.cend() ? before : *sent);
         if (here == old || here == there) {
             continue;
         } else if (there == old) {
             merged.removeIf([&](const auto &one) { return there.contains(one.key()); });
             merged.insert(here);
+        } else if (isPage) {
+            merged.removeIf([&](const auto &one) { return there.contains(one.key()); });
+            merged.insert(PageTab::merged(old, there, here));
         } else if (!part.key.isEmpty()) { // Both changed it, so what is new here comes after the others
             const QString size = part.groups[0] + "/size"_L1;
             const auto keyOf = [&](int i) { return u"%1/%2/"_s.arg(part.groups[0]).arg(i); };
@@ -180,8 +180,9 @@ QVariantMap SharedPeer::merge(quint32 number, const QVariantMap &theirs, const Q
     const QString drafts = u"drafts/"_s;
     for (const QVariantMap *state : {&before, &mine}) {
         for (auto it = state->lowerBound(drafts); it != state->cend() && it.key().startsWith(drafts); ++it) {
-            const QVariant old = before.value(it.key()), here = mine.value(it.key());
-            if (theirs.value(it.key()) == old && here != old) {
+            const QVariant old = before.value(it.key()), here = mine.value(it.key()), there = theirs.value(it.key());
+            const bool isFromHere = std::any_of(unsure.cbegin(), unsure.cend(), [&](const QVariantMap &sent) { return sent.value(it.key()) == there; });
+            if ((there == old || isFromHere) && here != there) {
                 here.isValid() ? void(merged.insert(it.key(), here)) : void(merged.remove(it.key()));
             }
         }

@@ -26,7 +26,7 @@
 #include <QVariantMap>
 
 class Repo;
-class Workspace;
+class Tab;
 
 // One side of the link knows with this what the other one has of a tab. Both count what they send, and say which one they took last.
 class SharedPeer
@@ -40,21 +40,23 @@ public:
     QVariantMap merge(quint32 number, const QVariantMap &theirs, const QVariantMap &mine);
     quint32 lastTaken() const { return mTaken; }
     void startAgain(); // In a new connection
+    const QVariantMap &agreed() const { return mAgreed; }
 
 private:
     quint32 mSent = 0, mTaken = 0;
     QMap<quint32, QVariantMap> mOnTheWay;
     QVariantMap mAgreed; // The last one that both had
+    QList<QVariantMap> mUnsure; // Sent before the connection was lost, so the other one can have one of them
 };
 
-// Keeps a tab with repositories the same in two windows. Only the one where the user did something last tells the other one what is
+// Keeps a tab the same in two windows. Only the one where the user did something last tells the other one what is
 // open, and that one shows it. Otherwise each of them would also answer what it only does because of the other one.
 class SharedTab : public QObject
 {
     Q_OBJECT
 
 public:
-    SharedTab(Workspace *tab, bool leads);
+    SharedTab(Tab *tab, bool leads);
 
     QVariantMap state();
     void take(const QVariantMap &state); // From another window
@@ -68,7 +70,7 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override; // What the user does
 
 private:
-    Workspace *mTab;
+    Tab *mTab;
     QVariantMap mKnown; // By both
     bool mLeads;
     QTimer mTimer;

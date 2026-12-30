@@ -21,6 +21,7 @@
 #include "actionlog.h"
 #include "agentclient.h"
 #include "askdialog.h"
+#include "browsedialog.h"
 #include "comments.h"
 #include "config.h"
 #include "dialogs.h"
@@ -54,7 +55,6 @@
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLineEdit>
 #include <QLabel>
 #include <QMenu>
@@ -775,13 +775,19 @@ bool Workspace::mayRestart()
 #endif
 }
 
-bool Workspace::mayEnd()
+QString Workspace::endQuestion() const
 {
 #ifdef HAS_TERMINAL
-    return mTerminals->mayEnd(tr("They end too. Go on?"), mChats->working());
+    return mTerminals->endQuestion(tr("They end too. Go on?"), mChats->working());
 #else
-    return true;
+    return QString();
 #endif
+}
+
+bool Workspace::mayEnd()
+{
+    const QString question = endQuestion();
+    return question.isEmpty() || confirm(this, tr("Terminal"), question);
 }
 
 void Workspace::showFile(const QString &path, int line)
@@ -1035,6 +1041,18 @@ void Workspace::setShared(const QVariantMap &state)
     }
 #endif
     emit titleChanged();
+}
+
+QVariantMap Workspace::alwaysTold(const QVariantMap &state) const
+{
+    QStringList paths;
+    for (auto it = state.lowerBound(u"repositories/"_s); it != state.cend() && it.key().startsWith("repositories/"_L1); ++it) {
+        if (it.key().endsWith("/path"_L1)) {
+            paths.append(it.value().toString());
+        }
+    }
+    paths.sort();
+    return {{u"repositories"_s, paths}};
 }
 
 Agents::State Workspace::agentsState() const
@@ -1346,13 +1364,10 @@ void Workspace::chooseFolder()
         return;
     }
     // Only the other computer knows its folders
-    bool ok = false;
-    const QString near = mModel.repos().isEmpty() ? QString() : mModel.repos().last()->path().section(u'/', 0, -2) + u'/';
-    const QString folder = QInputDialog::getText(this, tr("Add Folder"), tr("A git repository on the other computer, or a folder with several:"),
-                                                 QLineEdit::Normal, near, &ok).trimmed();
-    if (ok && !folder.isEmpty()) {
-        addFolders({folder});
-    }
+    const QString near = mModel.repos().isEmpty() ? QString() : mModel.repos().last()->path().section(u'/', 0, -2);
+    auto *dialog = new BrowseDialog(mSource, tr("Add Folder on the Other Computer"), near, false, this);
+    connect(dialog, &BrowseDialog::chosen, this, [this](const QString &folder) { addFolders({folder}); });
+    dialog->open();
 }
 
 void Workspace::readSet(bool all)
@@ -1785,7 +1800,7 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
 {
     auto *menu = makeMenu(this);
     const QString path = repo->path() + u'/' + file;
-    const bool exists = isLocal() && QFileInfo::exists(path);
+    const bool exists = repo->hasFile(file);
     const Location location{repo, file, mList == Files};
     menu->addAction(tr("Open in a New Tab"), this, [this, location]() { mViewer->open(location, Viewer::Keep); });
     if (isMarkdown(path) && exists) {

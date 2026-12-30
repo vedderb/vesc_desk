@@ -20,7 +20,9 @@
 #include "startpage.h"
 #include "actionlog.h"
 #include "agentclient.h"
+#include "computers.h"
 #include "dialogs.h"
+#include "menus.h"
 #include "placelabel.h"
 #include "repomodel.h"
 #include "theme.h"
@@ -33,6 +35,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QShortcut>
@@ -92,6 +95,28 @@ private:
     const QList<RepoSetFile> *mSets;
 };
 }
+
+namespace {
+
+constexpr int longestComputer = 170;
+
+// Filled where RepoWatch is open, a ring where the computer is on, and gray when it does not answer
+QIcon stateIcon(int state)
+{
+    constexpr int size = 16, scale = 2;
+    QPixmap pixmap(size * scale, size * scale);
+    pixmap.setDevicePixelRatio(scale);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const bool answers = state == Computers::Open || state == Computers::On;
+    painter.setPen(QPen(answers ? colors().added : colors().disabled, 1.5));
+    painter.setBrush(state == Computers::Open ? QBrush(colors().added) : QBrush(Qt::NoBrush));
+    painter.drawEllipse(QRectF(4, 4, 8, 8));
+    return pixmap;
+}
+
+} // namespace
 
 StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPath()), mCancel(std::make_shared<std::atomic_bool>(false))
 {
@@ -161,11 +186,15 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     mAnnounce->hide();
     connect(mOthers, &QCheckBox::toggled, this, &StartPage::othersAllowed);
     connect(mAnnounce, &QPushButton::toggled, this, &StartPage::announceWanted);
-    mNearbyTitle = new QLabel(tr("In this network"));
-    mNearbyTitle->hide();
-    mNearby = new QHBoxLayout;
-    mNearby->setSpacing(6);
-    mNearby->addStretch();
+    auto makeRow = [](const QString &text) {
+        ComputerRow row{new QLabel(text), new QHBoxLayout};
+        row.title->hide();
+        row.buttons->setSpacing(6);
+        row.buttons->addStretch();
+        return row;
+    };
+    mKnown = makeRow(tr("Used before"));
+    mNearby = makeRow(tr("In this network"));
 
     mLog = new QCheckBox(tr("Keep a log"));
     mLog->setChecked(ActionLog::isEnabled());
@@ -180,15 +209,17 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     switches->setHorizontalSpacing(10);
     switches->setVerticalSpacing(4);
     switches->setColumnStretch(1, 1);
-    switches->addWidget(mNearbyTitle, 0, 0);
-    switches->addLayout(mNearby, 0, 1, 1, 3);
-    switches->addWidget(mOthers, 1, 0);
-    switches->addWidget(mOthersHint, 1, 1, 1, 2);
-    switches->addWidget(mAnnounce, 1, 3);
-    switches->addWidget(mLog, 2, 0);
-    switches->addWidget(logHint, 2, 1);
-    switches->addWidget(mLogSize, 2, 2);
-    switches->addWidget(mClearLogs, 2, 3);
+    switches->addWidget(mKnown.title, 0, 0);
+    switches->addLayout(mKnown.buttons, 0, 1, 1, 3);
+    switches->addWidget(mNearby.title, 1, 0);
+    switches->addLayout(mNearby.buttons, 1, 1, 1, 3);
+    switches->addWidget(mOthers, 2, 0);
+    switches->addWidget(mOthersHint, 2, 1, 1, 2);
+    switches->addWidget(mAnnounce, 2, 3);
+    switches->addWidget(mLog, 3, 0);
+    switches->addWidget(logHint, 3, 1);
+    switches->addWidget(mLogSize, 3, 2);
+    switches->addWidget(mClearLogs, 3, 3);
     for (QWidget *widget : {static_cast<QWidget *>(mLog), static_cast<QWidget *>(logHint), static_cast<QWidget *>(mLogSize)}) {
         widget->setToolTip(tr("What you search for, open and use, with one file for each time that RepoWatch runs. An agent can read "
                               "them to improve the search. They are only in %1").arg(QDir::toNativeSeparators(ActionLog::folder())));
@@ -280,22 +311,49 @@ void StartPage::showOthers(bool allowed, const QStringList &connected)
 }
 
 // Above the switches, where nothing else moves when one is found
-void StartPage::showNearby(const QList<std::pair<QString, QString>> &computers)
+void StartPage::showComputers(const QList<Computer> &known, const QList<Computer> &nearby)
 {
-    while (mNearby->count() > 1) {
-        QLayoutItem *item = mNearby->takeAt(0);
+    constexpr qsizetype most = 4; // The others are in the list of Another Computer
+    fill(&mKnown, known.first(qMin(most, known.size())));
+    fill(&mNearby, nearby.first(qMin(most, nearby.size())));
+}
+
+void StartPage::fill(ComputerRow *row, const QList<Computer> &computers)
+{
+    if (computers == row->computers) {
+        return;
+    }
+    row->computers = computers;
+    while (row->buttons->count() > computers.size() + 1) {
+        QLayoutItem *item = row->buttons->takeAt(int(computers.size()));
         item->widget()->hide();
         item->widget()->deleteLater(); // It can be the one that was clicked
         delete item;
     }
-    for (const auto &[name, address] : computers) {
-        auto *button = new QPushButton(QString(name).replace(u'&', "&&"_L1));
-        button->setToolTip(plainTip(tr("RepoWatch is open there. Opens %1 with SSH, which asks you the first time whether it is the right computer.")
-                                    .arg(address)));
-        connect(button, &QPushButton::clicked, this, [this, address]() { emit computerChosen(address); });
-        mNearby->insertWidget(mNearby->count() - 1, button);
+    for (int i = 0; i < computers.size(); i++) {
+        if (i == row->buttons->count() - 1) {
+            auto *button = new QPushButton;
+            button->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(button, &QPushButton::clicked, this, [this, row, i]() { emit computerChosen(QString(row->computers[i].address)); });
+            connect(button, &QWidget::customContextMenuRequested, this, [this, row, i, button](const QPoint &pos) {
+                if (row == &mKnown) {
+                    QMenu *menu = makeMenu(this);
+                    menu->addAction(tr("Remove from This List"), this, [this, address = row->computers[i].address]() { emit computerRemoved(address); });
+                    menu->popup(button->mapToGlobal(pos));
+                }
+            });
+            row->buttons->insertWidget(i, button);
+        }
+        const Computer &computer = computers[i];
+        const QString state = computer.state == Computers::Open ? tr("RepoWatch is open there.")
+                              : computer.state == Computers::On ? tr("It is on. Whether RepoWatch is open there is seen when you connect.")
+                              : computer.state == Computers::Silent ? tr("It does not answer now.") : tr("It is not known yet if it is on.");
+        auto *button = static_cast<QPushButton *>(row->buttons->itemAt(i)->widget());
+        button->setText(button->fontMetrics().elidedText(computer.name, Qt::ElideMiddle, qRound(longestComputer * textZoom())).replace(u'&', "&&"_L1));
+        button->setIcon(stateIcon(computer.state));
+        button->setToolTip(plainTip(state + u'\n' + tr("Opens %1 with SSH, which asks you the first time whether it is the right computer.").arg(computer.address)));
     }
-    mNearbyTitle->setVisible(!computers.isEmpty());
+    row->title->setVisible(!computers.isEmpty());
 }
 
 void StartPage::showLogSize()

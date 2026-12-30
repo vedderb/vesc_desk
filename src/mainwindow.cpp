@@ -27,6 +27,7 @@
 #include "menus.h"
 #include "pagetab.h"
 #ifdef HAS_TERMINAL
+#include "computers.h"
 #include "nearby.h"
 #include "remotehost.h"
 #include "remotetab.h"
@@ -49,6 +50,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMimeData>
+#include <QPointer>
 #include <QProcess>
 #include <QPushButton>
 #include <QSaveFile>
@@ -173,7 +175,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
 
     connect(restartButton, &QPushButton::clicked, this, &MainWindow::restart);
     connect(mTabs, &QTabBar::currentChanged, this, &MainWindow::tabChanged);
-    connect(mTabs, &QTabBar::tabCloseRequested, this, &MainWindow::closeTab);
+    connect(mTabs, &QTabBar::tabCloseRequested, this, [this](int index) { closeTab(index); });
     connect(mTabs, &QTabBar::tabMoved, this, [this](int from, int to) {
         mOpen.move(from - 1, to - 1);
         saveTabs();
@@ -187,7 +189,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     });
     connect(mStart, &StartPage::addWanted, this, &MainWindow::chooseFolder);
     connect(mStart, &StartPage::openWanted, this, &MainWindow::chooseFile);
-    connect(mStart, &StartPage::chosen, this, &MainWindow::openFile);
+    connect(mStart, &StartPage::chosen, this, [this](const QString &file) { openFile(file); });
 #ifdef HAS_TERMINAL
     mHost = new RemoteHost(this);
     connect(mHost, &RemoteHost::programReplaced, mRestartBar, &QWidget::show);
@@ -196,13 +198,19 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     connect(mStart, &StartPage::computerWanted, this, &MainWindow::chooseComputer);
     connect(mStart, &StartPage::computerChosen, this, &MainWindow::openComputer);
     connect(mStart, &StartPage::announceWanted, mNearby, &Nearby::setAnnounced);
-    connect(mNearby, &Nearby::changed, this, [this]() {
-        QList<std::pair<QString, QString>> found;
-        for (const Nearby::Computer &computer : mNearby->computers()) {
-            found.append({computer.name, computer.address});
+    mComputers = new Computers(this);
+    mComputers->connected = [this]() {
+        QStringList addresses;
+        for (const Tab *tab : std::as_const(mOpen)) {
+            if (const auto *computer = qobject_cast<const RemoteTab *>(tab); computer && computer->isConnected()) {
+                addresses.append(computer->title());
+            }
         }
-        mStart->showNearby(found);
-    });
+        return addresses;
+    };
+    connect(mStart, &StartPage::computerRemoved, mComputers, &Computers::remove);
+    connect(mNearby, &Nearby::changed, this, &MainWindow::showComputers);
+    connect(mComputers, &Computers::changed, this, &MainWindow::showComputers);
     if (RemoteHost::isPossible()) {
         connect(mStart, &StartPage::othersAllowed, mHost, &RemoteHost::setAllowed);
         auto show = [this]() { mStart->showOthers(mHost->isAllowed(), mHost->names()); };
@@ -246,7 +254,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     mLoading = false;
     mStart->setFolder(saved.value("workingFolder"_L1).toString());
 #ifdef HAS_TERMINAL
-    mNearby->setLooking(!currentTab());
+    showComputers();
+    lookForComputers();
 #endif
     mSinceRefresh.start();
 }
@@ -362,6 +371,12 @@ void MainWindow::setCurrent(Tab *tab)
     mTabs->setCurrentIndex(int(mOpen.indexOf(tab)) + 1);
 }
 
+Tab *MainWindow::tabFor(const QString &id) const
+{
+    const auto found = std::find_if(mOpen.cbegin(), mOpen.cend(), [&](const Tab *tab) { return tabIdFor(tab->file()) == id; });
+    return found == mOpen.cend() ? nullptr : *found;
+}
+
 Workspace *MainWindow::workspaceFor(const QString &id, const QString &folder) const
 {
     QList<Workspace *> list = workspaces();
@@ -420,8 +435,8 @@ Tab *MainWindow::addTab(const QString &stateFile)
     mTabs->addTab(QString());
     updateTab(tab);
     connect(tab, &Tab::titleChanged, this, [this, tab]() { updateTab(tab); });
-    connect(tab, &Tab::openWanted, this, &MainWindow::openFile);
-    connect(tab, &Tab::pageWanted, this, &MainWindow::openPage);
+    connect(tab, &Tab::openWanted, this, [this](const QString &file) { openFile(file); });
+    connect(tab, &Tab::pageWanted, this, [this](const QString &file) { openPage(file); });
     connect(tab, &Tab::attention, this, [this, tab](bool places) {
         // The user can be busy in another tab, and otherwise this is what they asked an agent for
         if (places && !isActiveWindow()) {
@@ -488,7 +503,7 @@ void MainWindow::tabChanged()
         mStart->find();
     }
 #ifdef HAS_TERMINAL
-    mNearby->setLooking(!tab && !mLoading);
+    lookForComputers();
 #endif
     if (!mLoading) {
         ActionLog::add(u"tab"_s, {{u"title"_s, tab ? tab->title() : u"Home"_s}});
@@ -505,8 +520,10 @@ void MainWindow::showTabMenu(const QPoint &pos)
     }
     auto *menu = makeMenu(this);
     if (const auto *workspace = qobject_cast<Workspace *>(tab)) { // The name of a page is that of its file
-        QAction *rename = menu->addAction(tr("Rename"), this, [this, index, workspace]() {
-            mTabs->rename(index, workspace->title(), workspace->usualTitle());
+        QAction *rename = menu->addAction(tr("Rename"), this, [this, workspace = QPointer(workspace)]() {
+            if (workspace) {
+                mTabs->rename(int(mOpen.indexOf(workspace.data())) + 1, workspace->title(), workspace->usualTitle());
+            }
         });
         rename->setToolTip(tr("Only the name of the tab here. Folders and files keep theirs."));
     }
@@ -514,12 +531,22 @@ void MainWindow::showTabMenu(const QPoint &pos)
     menu->popup(mTabs->mapToGlobal(pos));
 }
 
-void MainWindow::closeTab(int index)
+void MainWindow::moveTab(Tab *tab, Tab *before)
 {
-    if (index < 1 || index > mOpen.size() || !mOpen[index - 1]->mayClose()) {
+    const int from = int(mOpen.indexOf(tab)) + 1, to = before ? int(mOpen.indexOf(before)) + 1 : int(mOpen.size()) + 1;
+    if (from > 0 && to > 0) {
+        mTabs->moveTab(from, from < to ? to - 1 : to);
+    }
+}
+
+void MainWindow::closeTab(int index, bool ask)
+{
+    Tab *tab = mOpen.value(index - 1);
+    if (!tab || (ask && !tab->mayClose()) || !mOpen.contains(tab)) {
         return;
     }
-    Tab *tab = mOpen.takeAt(index - 1);
+    index = int(mOpen.indexOf(tab)) + 1; // The others could be moved and closed while the user was asked
+    mOpen.removeAt(index - 1);
     mMarked.remove(tab);
     tab->saveAll();
     if (!qobject_cast<Workspace *>(tab)) {
@@ -536,14 +563,32 @@ void MainWindow::open(const QStringList &paths)
     // From the command line, so there is no question about more of them
     QStringList folders;
     for (const QString &path : paths) {
-        QFileInfo(path).isDir() ? folders.append(QFileInfo(path).absoluteFilePath()) : openFile(path);
+        if (QFileInfo(path).isDir()) {
+            folders.append(QFileInfo(path).absoluteFilePath());
+        } else {
+            openFile(path);
+        }
     }
     if (!folders.isEmpty()) {
         openFolders(folders, false);
     }
 }
 
+const QList<RepoSetFile> &MainWindow::openedBefore() const
+{
+    return mStart->sets();
+}
+
 void MainWindow::openFolders(const QStringList &folders, bool offerMore)
+{
+    Workspace *workspace = tabForFolders(folders);
+    setCurrent(workspace);
+    if (workspace->model()->repos().isEmpty()) {
+        workspace->addFolders(folders, offerMore);
+    }
+}
+
+Workspace *MainWindow::tabForFolders(const QStringList &folders)
 {
     const QString file = stateFileFor(folders.join(u'+'));
     const QList<Workspace *> all = workspaces();
@@ -564,26 +609,24 @@ void MainWindow::openFolders(const QStringList &folders, bool offerMore)
         state.sync();
         workspace = qobject_cast<Workspace *>(addTab(file));
     }
-    setCurrent(workspace);
-    if (workspace->model()->repos().isEmpty()) {
-        workspace->addFolders(folders, offerMore);
-    }
+    return workspace;
 }
 
-void MainWindow::openFile(const QString &path)
+Tab *MainWindow::openFile(const QString &path, bool inFront)
 {
     const bool isSet = isMarkdown(path);
     if (isSet && readRepoSet(path).repos.isEmpty()) {
-        openPage(path);
-        return;
+        return openPage(path, inFront);
     }
     const QString file = stateFileFor(path);
     const QList<Workspace *> all = workspaces();
     for (Workspace *workspace : all) {
         if (workspace->file() == file) {
-            setCurrent(workspace);
+            if (inFront) {
+                setCurrent(workspace);
+            }
             workspace->readSet(true);
-            return;
+            return workspace;
         }
     }
     if (isSet) {
@@ -597,13 +640,48 @@ void MainWindow::openFile(const QString &path)
             state.remove(key);
         }
     }
-    setCurrent(addTab(file));
+    Tab *tab = addTab(file);
+    if (inFront) {
+        setCurrent(tab);
+    }
+    return tab;
+}
+
+void MainWindow::showComputers()
+{
+#ifdef HAS_TERMINAL
+    QList<StartPage::Computer> known, others;
+    const QStringList before = Computers::addresses();
+    for (const QString &address : before) {
+        known.append({address, address, mComputers->state(address)});
+    }
+    for (const Nearby::Computer &computer : mNearby->computers()) {
+        if (const qsizetype i = before.indexOf(computer.address); i >= 0) {
+            known[i].state = Computers::Open;
+        } else {
+            others.append({computer.address, computer.name, Computers::Open});
+        }
+    }
+    mStart->showComputers(known, others);
+#endif
+}
+
+void MainWindow::lookForComputers()
+{
+#ifdef HAS_TERMINAL
+    const bool isHome = !currentTab() && !mLoading;
+    mNearby->setLooking(isHome);
+    mComputers->setLooking(isHome && isActiveWindow());
+    if (isHome) {
+        showComputers(); // A connection can have been made or lost
+    }
+#endif
 }
 
 void MainWindow::chooseComputer()
 {
 #ifdef HAS_TERMINAL
-    const QStringList before = settings().value("computers"_L1).toStringList();
+    const QStringList before = Computers::addresses();
     bool ok = false;
     const QString address = QInputDialog::getItem(this, tr("Another Computer"), tr("Its address for SSH, such as name@192.168.1.20 or a "
         "name from ~/.ssh/config.\nRepoWatch has to be open there, with Other Computers turned on at its Home tab."), before, 0, true, &ok).trimmed();
@@ -618,11 +696,7 @@ void MainWindow::chooseComputer()
 void MainWindow::openComputer(const QString &address)
 {
 #ifdef HAS_TERMINAL
-    constexpr int most = 10;
-    QStringList before = settings().value("computers"_L1).toStringList();
-    before.removeAll(address);
-    before.prepend(address);
-    settings().setValue("computers"_L1, QStringList(before.first(qMin<qsizetype>(most, before.size()))));
+    mComputers->add(address);
     for (Tab *tab : std::as_const(mOpen)) {
         if (auto *computer = qobject_cast<RemoteTab *>(tab); computer && computer->title() == address) {
             setCurrent(tab);
@@ -642,29 +716,34 @@ void MainWindow::openComputer(const QString &address)
 #endif
 }
 
-PageTab *MainWindow::openPage(const QString &file)
+PageTab *MainWindow::openPage(const QString &file, bool inFront)
 {
     const QString path = QFileInfo(file).absoluteFilePath();
-    for (Tab *tab : std::as_const(mOpen)) {
-        auto *page = qobject_cast<PageTab *>(tab);
-        if (page && page->path() == path) {
-            setCurrent(page);
-            return page;
-        }
+    const auto found = std::find_if(mOpen.cbegin(), mOpen.cend(), [&](Tab *tab) {
+        const auto *page = qobject_cast<PageTab *>(tab);
+        return page && page->path() == path;
+    });
+    auto *page = qobject_cast<PageTab *>(found == mOpen.cend() ? addTab(PageTab::newState(path)) : *found);
+    if (inFront && page) {
+        setCurrent(page);
     }
-    Tab *tab = addTab(PageTab::newState(path));
-    setCurrent(tab);
-    return qobject_cast<PageTab *>(tab);
+    return page;
 }
 
 // In the same tab as in a browser, unless another one has it
-void MainWindow::openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab)
+PageTab *MainWindow::openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab, bool inFront)
 {
     const bool isOpen = std::any_of(mOpen.cbegin(), mOpen.cend(), [&](Tab *tab) {
         const auto *page = qobject_cast<PageTab *>(tab);
         return page && page->path() == file;
     });
-    newTab || isOpen ? openPage(file)->showAnchor(anchor) : from->go(file, anchor);
+    if (!newTab && !isOpen) {
+        from->go(file, anchor);
+        return from;
+    }
+    PageTab *page = openPage(file, inFront);
+    page->showAnchor(anchor);
+    return page;
 }
 
 void MainWindow::chooseFolder()
@@ -801,8 +880,11 @@ void MainWindow::restart()
         warn(this, tr("Restart"), tr("%1 does not start now. Maybe it is still being built.").arg(programPath()));
         return;
     }
-    const QList<Workspace *> open = workspaces();
-    if (!std::all_of(open.cbegin(), open.cend(), [](Workspace *workspace) { return workspace->mayRestart(); })) {
+    const QList<Tab *> open = mOpen; // Some can be closed while a question is shown
+    if (!std::all_of(open.cbegin(), open.cend(), [this](Tab *tab) {
+            auto *workspace = mOpen.contains(tab) ? qobject_cast<Workspace *>(tab) : nullptr;
+            return workspace ? workspace->mayRestart() : !mOpen.contains(tab) || tab->mayEnd();
+        })) {
         return;
     }
     mWantsRestart = true;
@@ -847,6 +929,11 @@ bool MainWindow::eventFilter(QObject *object, QEvent *event)
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
+#ifdef HAS_TERMINAL
+    if (event->type() == QEvent::ActivationChange) {
+        lookForComputers();
+    }
+#endif
     if (event->type() == QEvent::WindowStateChange) {
         updatePaused();
     } else if (event->type() == QEvent::ActivationChange && isActiveWindow() && !mLoading

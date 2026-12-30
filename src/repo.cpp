@@ -18,6 +18,7 @@
     */
 
 #include "repo.h"
+#include <QFileInfo>
 #include <QCoreApplication>
 #include <QPointer>
 
@@ -46,6 +47,12 @@ Repo::Repo(const QString &path, const Compare &compare, QThreadPool *pool, QObje
 Repo::~Repo()
 {
     *mCancel = true;
+}
+
+bool Repo::hasFile(const QString &path) const
+{
+    const FileChange *change = file(path);
+    return isLocal() ? QFileInfo::exists(mPath + u'/' + path) : !change || change->status != 'D';
 }
 
 const FileChange *Repo::file(const QString &path) const

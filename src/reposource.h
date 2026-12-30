@@ -22,6 +22,7 @@
 
 #include "diff.h"
 #include "search.h"
+#include <QDateTime>
 #include <memory>
 
 // What is found where the user wants to add repositories
@@ -34,6 +35,22 @@ struct FoundRepos {
     QStringList without; // Folders that are in no repository
     QList<Repo> worktrees; // Others of those that were found
     QList<Repo> inside; // In the folders that are in none
+};
+
+// To choose one on another computer
+struct FolderNow {
+    enum Kind : quint8 { Folder, Repository, File };
+    struct Entry {
+        QString name;
+        Kind kind;
+    };
+    QString path; // Empty when it is not there
+    QList<Entry> entries; // By name, and files are last
+};
+
+struct FileNow {
+    QDateTime time; // None when it can not be read
+    QByteArray bytes; // Only when it is not as it was at the time that is known
 };
 
 // Where the repositories of a tab are: here, or on another computer, see RemoteSource. Everything waits until it is there, so it is
@@ -52,6 +69,9 @@ public:
     virtual QList<CommitInfo> subjects(const QString &path, const CancelFlag &cancel);
     virtual QList<SearchHit> lines(const QString &path, const SearchQuery &query, bool allowMistake, const CancelFlag &cancel);
     virtual FoundRepos find(const QStringList &folders, bool withWorktrees, const CancelFlag &cancel);
+    // The home folder without a path. The files are Markdown and saved tabs.
+    virtual FolderNow folder(const QString &path, bool withFiles, const CancelFlag &cancel);
+    virtual FileNow picture(const QString &path, const QDateTime &known, const CancelFlag &cancel); // Of a page
 };
 
 #endif // REPOSOURCE_H

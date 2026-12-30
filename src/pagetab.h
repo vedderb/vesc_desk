@@ -20,10 +20,13 @@
 #ifndef PAGETAB_H
 #define PAGETAB_H
 
+#include "reposource.h"
 #include "tab.h"
+#include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QSettings>
 #include <QTimer>
+#include <QUrl>
 #include <functional>
 #include <optional>
 
@@ -42,6 +45,7 @@ class QToolButton;
 
 // A Markdown file to read and to edit. It is only written when the user saves it. What is not saved is in the state of the tab,
 // so that it is still there after a restart.
+// In a window on another computer it is a copy of the one that has the file, and what the user wants to do with the file is done there.
 class PageTab : public Tab
 {
     Q_OBJECT
@@ -49,7 +53,9 @@ class PageTab : public Tab
 public:
     enum Mode { Read, Both, Edit };
 
-    explicit PageTab(const QString &stateFile, QWidget *parent = nullptr);
+    enum Action : quint8 { Save, Load, KeepMine, Discard, Back, Forward, Follow, OpenSet, Ask, Close };
+
+    explicit PageTab(const QString &stateFile, QWidget *parent = nullptr, const std::shared_ptr<RepoSource> &source = RepoSource::local());
     ~PageTab() override;
 
     // The state of a new tab for the page
@@ -65,6 +71,12 @@ public:
     void zoomChanged() override;
     bool mayClose() override;
     bool mayEnd() override; // Only asks when the text could not be kept for the next time
+    QVariantMap shared() override; // What is in the file and in the editor, and where the user is
+    void setShared(const QVariantMap &state) override;
+    QVariantMap alwaysTold(const QVariantMap &state) const override;
+    // When both windows changed something since before, which has "page/" in front of all of its keys
+    static QVariantMap merged(const QVariantMap &before, const QVariantMap &theirs, const QVariantMap &mine);
+    void act(Action action); // For a copy of it. Those from Follow on are for the window.
 
     const QString &path() const { return mPath; }
     void go(const QString &path, const QString &anchor); // To another page, in the same tab
@@ -74,6 +86,7 @@ public:
     void setMode(Mode mode);
     bool isChanged() const;
     bool save();
+    QFileInfo linked(const QUrl &url) const; // The file that a link is for
 
     // The page is the description of a pull request, which is saved by itself and can be copied. More is for the agent.
     void setDescription(const std::function<QString()> &more);
@@ -90,6 +103,7 @@ signals:
     void askWanted();
     void linkWanted(const QString &path, const QString &anchor, bool newTab);
     void closeWanted();
+    void actionWanted(PageTab::Action action, const QUrl &link = QUrl(), bool newTab = false); // From a copy
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -101,6 +115,7 @@ private:
         double line = 1;
     };
 
+    bool isLocal() const { return mSource->isLocal(); }
     void makeBar();
     void makeCommands();
     void load(const QString &path);
@@ -113,6 +128,8 @@ private:
     void showPlace(); // The heading of what is in view
     void follow(const QUrl &url, bool newTab);
     void visit(int step); // Back or forward
+    bool goTo(const QString &anchor); // False when there is none
+    void scrolled();
     void showBar(const QString &text, const QString &load = QString(), const QString &keep = QString());
     void showMissing();
     void startFind();
@@ -120,6 +137,7 @@ private:
     void showChanges(); // What another program changed
 
     QSettings mSettings;
+    std::shared_ptr<RepoSource> mSource;
     QString mPath;
     std::function<QString()> mMore; // Only for a description
     std::optional<QString> mBefore; // The text before another program changed it, until the user edits it
@@ -128,10 +146,13 @@ private:
     QString mCannotEdit; // Why, or nothing when it can be edited
     bool mMissing = false;
     bool mUnreadable = false; // For now
+    bool mHasSet = false; // It lists repositories
     bool mIsKept = true; // The state could be written
     Mode mMode = Read;
     QList<Visit> mVisits;
     int mVisit = 0;
+    double mFirstLine = 1; // Where it is until it was shown, as the text has no places before that
+    bool mWasShown = false;
     bool mSyncing = false;
     bool mLoading = false;
     bool mZoomChanged = false; // While another tab was in front

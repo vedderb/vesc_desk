@@ -40,12 +40,14 @@ public:
 
 signals:
     void renamed(int index, const QString &name);
+    void dropped(); // The user let go of the mouse, also when nothing was moved
 
 protected:
     void changeEvent(QEvent *event) override;
     bool eventFilter(QObject *object, QEvent *event) override; // Escape while a name is edited
     void mouseMoveEvent(QMouseEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
     void tabInserted(int index) override;
     void tabLayoutChange() override;
     void tabRemoved(int index) override;

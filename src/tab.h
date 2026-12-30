@@ -21,6 +21,7 @@
 #define TAB_H
 
 #include "commands.h"
+#include <QVariantMap>
 #include <QWidget>
 
 // Something that has a tab in the window: repositories, see Workspace, or a Markdown file, see PageTab
@@ -43,7 +44,14 @@ public:
     virtual bool mayEnd() { return true; } // The same when the program ends, where nothing that is written gets lost
     virtual const Commands &commands() const { return mCommands; }
 
+    // For the same tab in a window on another computer, see SharedTab
+    virtual QVariantMap shared() { return {}; }
+    virtual void setShared(const QVariantMap &) {}
+    // The part of it that the other one is told in any case, and not only when it was the user who changed it here
+    virtual QVariantMap alwaysTold(const QVariantMap &state) const { return state; }
+
 signals:
+    void stateChanged(); // Something in shared()
     void titleChanged();
     void attention(bool places); // An agent shows places, or asks for something
     void openWanted(const QString &file); // In another tab

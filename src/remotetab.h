@@ -32,6 +32,7 @@
 #include <memory>
 
 class LowerPanel;
+class PageTab;
 class QLabel;
 class QPushButton;
 class QSplitter;
@@ -43,7 +44,7 @@ class TabBar;
 class Terminal;
 class Workspace;
 
-// The tabs with repositories of a RepoWatch that runs on another computer, and their terminals, see RemoteHost for its side. All of it is
+// The tabs with repositories and pages of a RepoWatch that runs on another computer, and the terminals, see RemoteHost for its side. All of it is
 // there and goes on without this, and what is open is the same in both windows. Each of them has its own tab in front and its own sizes.
 // SSH makes the connection. What it asks, such as for a password, is asked in a terminal of its own, and only SSH gets the answer.
 class RemoteTab : public Tab
@@ -60,16 +61,20 @@ public:
 
     QString file() const override { return mFile; }
     QString title() const override { return mAddress; }
+    bool isConnected() const { return mLink; }
     QString place() const override { return tr("RepoWatch on %1").arg(mAddress); }
     void saveAll() override;
+    bool mayClose() override; // Asks when something that was written did not get to the other computer
+    bool mayEnd() override { return mayClose(); }
     void refresh() override;
     void colorsChanged() override;
     void zoomChanged() override;
     const Commands &commands() const override;
 
     void connectNow(bool canAsk); // Without that it only works with keys
-    bool isConnected() const { return mLink; }
-    Workspace *workspace() const; // The one in front. None until it is there.
+    Tab *front() const; // None until it is there
+    Workspace *workspace() const; // When the one in front has repositories
+    PageTab *page() const; // When it is one
     Terminal *current() const; // None when no terminal is shown
     void showTerminals(bool shown, bool byUser = true);
 
@@ -84,12 +89,15 @@ protected:
 
 private:
     struct Place { // A tab there
-        QString id, title, place;
+        QString id, title, place, usualTitle = {};
+        bool isPage = false;
         Workspace *workspace = nullptr; // When it was looked at
+        PageTab *page = nullptr; // Or this one
         SharedTab *shared = nullptr;
         SharedPeer peer = {};
         bool isAsked = false; // In this connection
         bool isThere = false; // It came, so that the user can go on
+        Tab *tab() const;
     };
 
     void readStart(); // Until the program at the other end answers
@@ -101,9 +109,20 @@ private:
     void ended();
     void showState(const QString &text, bool canConnect);
     void setPlaces(const QList<RemotePlace> &places, const QString &front);
+    void notice(const QString &text);
     Place *find(const QString &id);
     void showPlace(const QString &id, bool byUser = false);
+    void openPlace(Place &place); // So that it comes
     void makeWorkspace(Place &place, const QVariantMap &state);
+    void makePage(Place &place, const QVariantMap &state);
+    void share(Place &place);
+    void closePlace(const QString &id);
+    void movePlaces(); // There as here
+    void showPlaceMenu(const QPoint &pos);
+    void showAddMenu();
+    void open(const QString &path);
+    void addFolder(); // To the tab that was made for it, when that is there
+    void askAbout();
     void takeState(const QByteArray &bytes);
     void setTerminals(const QList<RemoteTerminal> &terminals);
     QList<RemoteTerminal> terminalsIn(const QString &tab) const;
@@ -128,6 +147,7 @@ private:
     QString mId; // For the other program, also when it connects again
     QString mAddress;
     TabBar *mPlaceTabs;
+    QToolButton *mAddPlace;
     TabBar *mTabs; // The terminals of the one in front
     QToolButton *mAdd;
     QLabel *mState;
@@ -155,7 +175,15 @@ private:
     QTemporaryDir mFolder; // For what is open in the tabs. The other computer has it too.
     std::shared_ptr<RemoteSource> mSource;
     QList<Place> mPlaces;
+    QList<RemotePlace> mBefore; // What can be opened again
+    QString mMoved; // The tab that the user moves now
+    QString mFolderToAdd, mFolderTab;
+    QString mRenamed; // The tab whose name is edited
+    QString mBrowsed; // The folder where the user chose something the last time
+    QString mNotice; // For a while
+    QTimer mNoticeTimer;
     QString mPlace; // The one in front
+    QString mAskAbout, mAskIn; // The page, and the tab that has the agents
     int mFiles = 0; // In the folder
     bool mIsInTerminals = false; // Where the keyboard was last
     QPointer<QWidget> mAskedFrom; // Where the keyboard was when a terminal was asked for

@@ -85,3 +85,33 @@ FoundRepos RepoSource::find(const QStringList &folders, bool withWorktrees, cons
     }
     return found;
 }
+
+FolderNow RepoSource::folder(const QString &path, bool withFiles, const CancelFlag &)
+{
+    const QString home = QDir::homePath();
+    const QDir folder(path.isEmpty() || path == "~"_L1 ? home : path.startsWith("~/"_L1) ? home + path.sliced(1) : path);
+    if (!folder.isAbsolute() || !folder.exists()) {
+        return {};
+    }
+    FolderNow now{QDir::cleanPath(folder.path()), {}};
+    const QStringList folders = folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase | QDir::LocaleAware);
+    for (const QString &name : folders) {
+        now.entries.append({name, QFileInfo::exists(folder.filePath(name) + "/.git"_L1) ? FolderNow::Repository : FolderNow::Folder});
+    }
+    const QStringList files = withFiles ? folder.entryList({u"*.md"_s, u"*.markdown"_s, u"*.repowatch"_s}, QDir::Files, QDir::Name | QDir::IgnoreCase | QDir::LocaleAware) : QStringList();
+    for (const QString &name : files) {
+        now.entries.append({name, FolderNow::File});
+    }
+    return now;
+}
+
+FileNow RepoSource::picture(const QString &path, const QDateTime &known, const CancelFlag &)
+{
+    constexpr qint64 largest = 50 * 1024 * 1024;
+    const QFileInfo info(path);
+    QFile file(path);
+    if (!info.isFile() || info.size() > largest || (info.lastModified() != known && !file.open(QIODevice::ReadOnly))) {
+        return {};
+    }
+    return {info.lastModified(), file.isOpen() ? file.readAll() : QByteArray()};
+}

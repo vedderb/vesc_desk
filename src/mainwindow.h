@@ -21,6 +21,7 @@
 #define MAINWINDOW_H
 
 #include "commands.h"
+#include "reposet.h"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QMainWindow>
@@ -29,6 +30,7 @@
 
 class QStackedWidget;
 class QToolButton;
+class Computers;
 class Nearby;
 class PageTab;
 class RemoteHost;
@@ -50,19 +52,27 @@ public:
     // Repository sets (.md) and saved tabs (.repowatch) get a tab each, and all folders one together
     void open(const QStringList &paths);
     void openFolders(const QStringList &folders, bool offerMore = true); // Such as their other worktrees
-    void openFile(const QString &file);
+    Workspace *tabForFolders(const QStringList &folders); // Which can still be empty
+    Tab *openFile(const QString &file, bool inFront = true); // Not in front when it was opened from another computer
     void openComputer(const QString &address); // Its terminals, see RemoteTab
     RemoteHost *host() const { return mHost; } // Nothing on Windows, as the next one
     Nearby *nearby() const { return mNearby; }
-    PageTab *openPage(const QString &file); // Also when it has a list of repositories
+    Computers *computers() const { return mComputers; }
+    PageTab *openPage(const QString &file, bool inFront = true); // Also when it has a list of repositories
+    PageTab *openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab, bool inFront = true);
 
+    const QList<Tab *> &tabs() const { return mOpen; }
+    Tab *tabFor(const QString &id) const; // See tabIdFor
     QList<Workspace *> workspaces() const; // The tabs with repositories
+    const QList<RepoSetFile> &openedBefore() const; // Or nearby
+    Workspace *agentsFor(const QString &path) const;
     Workspace *current() const; // None when something else is in front
     Tab *currentTab() const; // None when Home is
     void setCurrent(Tab *tab);
     // The one that an agent means: with this ID, or else the one with the repository that it works in
     Workspace *workspaceFor(const QString &id, const QString &folder) const;
-    void closeTab(int index);
+    void closeTab(int index, bool ask = true);
+    void moveTab(Tab *tab, Tab *before); // Or to the end without one
     void bringForward();
 
     void keepTerminals(); // For the program that comes after a restart
@@ -83,19 +93,19 @@ private:
     void showAddMenu();
     void showTabMenu(const QPoint &pos);
     Tab *addTab(const QString &stateFile);
-    void openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab);
     void tabChanged();
     void updateTab(Tab *tab);
     void updatePaused();
     void chooseFolder();
     void chooseFile();
     void chooseComputer();
+    void showComputers(); // At Home
+    void lookForComputers();
     void addToMenu(); // Of the desktop
     void removeFromMenu();
     void updateMenuEntry(); // Which of the two can be done
     void restart();
     bool mayEnd();
-    Workspace *agentsFor(const QString &path) const;
     void checkProgram(); // Whether there is a newer one to change to
     void saveTabs();
     void zoom(int steps); // The size of all text. 0 is back to normal
@@ -107,6 +117,7 @@ private:
     StartPage *mStart;
     RemoteHost *mHost = nullptr;
     Nearby *mNearby = nullptr;
+    Computers *mComputers = nullptr; // Those that were used before
     Commands mAddCommands{this}; // What a new tab can be
     Commands mCommands{this}; // After those of the tab in the menu
     QAction *mNormalSize;

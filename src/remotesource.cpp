@@ -205,6 +205,39 @@ static QDataStream &operator>>(QDataStream &stream, FoundRepos &found)
     return stream >> found.repos >> found.without >> found.worktrees >> found.inside;
 }
 
+static QDataStream &operator<<(QDataStream &stream, const FolderNow::Entry &entry)
+{
+    return stream << entry.name << quint8(entry.kind);
+}
+
+static QDataStream &operator>>(QDataStream &stream, FolderNow::Entry &entry)
+{
+    quint8 kind = 0;
+    stream >> entry.name >> kind;
+    entry.kind = FolderNow::Kind(kind);
+    return stream;
+}
+
+static QDataStream &operator<<(QDataStream &stream, const FolderNow &folder)
+{
+    return stream << folder.path << folder.entries;
+}
+
+static QDataStream &operator>>(QDataStream &stream, FolderNow &folder)
+{
+    return stream >> folder.path >> folder.entries;
+}
+
+static QDataStream &operator<<(QDataStream &stream, const FileNow &file)
+{
+    return stream << file.time << file.bytes;
+}
+
+static QDataStream &operator>>(QDataStream &stream, FileNow &file)
+{
+    return stream >> file.time >> file.bytes;
+}
+
 namespace {
 struct Files {
     QStringList list;
@@ -355,6 +388,16 @@ FoundRepos RemoteSource::find(const QStringList &folders, bool withWorktrees, co
     return ask<FoundRepos>(cancel, AskFind, folders, withWorktrees);
 }
 
+FolderNow RemoteSource::folder(const QString &path, bool withFiles, const CancelFlag &cancel)
+{
+    return ask<FolderNow>(cancel, AskFolder, path, withFiles);
+}
+
+FileNow RemoteSource::picture(const QString &path, const QDateTime &known, const CancelFlag &cancel)
+{
+    return ask<FileNow>(cancel, AskPicture, path, known);
+}
+
 // ---- There ----
 
 QByteArray RemoteSource::answer(const QByteArray &question, const CancelFlag &cancel)
@@ -401,6 +444,16 @@ QByteArray RemoteSource::answer(const QByteArray &question, const CancelFlag &ca
         bool withWorktrees = false;
         stream >> folders >> withWorktrees;
         return packMessage(source.find(folders, withWorktrees, cancel));
+    }
+    case AskFolder: {
+        bool withFiles = false;
+        stream >> path >> withFiles;
+        return packMessage(source.folder(path, withFiles, cancel));
+    }
+    case AskPicture: {
+        QDateTime known;
+        stream >> path >> known;
+        return packMessage(source.picture(path, known, cancel));
     }
     default:
         return QByteArray();

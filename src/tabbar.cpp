@@ -52,6 +52,12 @@ void TabBar::mousePressEvent(QMouseEvent *event)
     QTabBar::mousePressEvent(event);
 }
 
+void TabBar::mouseReleaseEvent(QMouseEvent *event)
+{
+    QTabBar::mouseReleaseEvent(event);
+    emit dropped();
+}
+
 void TabBar::mouseMoveEvent(QMouseEvent *event)
 {
     if (!mFirstFixed || !(event->buttons() & Qt::LeftButton) || mPressed < 0) {
@@ -94,6 +100,10 @@ void TabBar::rename(int index, const QString &name, const QString &hint)
     mEditor->setToolTip(tr("Enter keeps the name and Escape the one before. Leave it empty for the usual name."));
     mEditor->installEventFilter(this);
     connect(mEditor, &QLineEdit::editingFinished, this, [this]() { endRename(true); });
+    connect(this, &QTabBar::tabMoved, mEditor, [this](int from, int to) { // From the other computer
+        mEdited = mEdited == from ? to : mEdited - (from < mEdited && to >= mEdited) + (from > mEdited && to <= mEdited);
+        placeEditor();
+    });
     placeEditor();
     mEditor->show();
     mEditor->selectAll();

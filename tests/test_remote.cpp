@@ -21,6 +21,7 @@
 #include "agentserver.h"
 #include "config.h"
 #include "mainwindow.h"
+#include "computers.h"
 #include "nearby.h"
 #include "remotehost.h"
 #include "remotetab.h"
@@ -32,6 +33,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QSplitter>
 #include <QUdpSocket>
 
@@ -182,6 +184,92 @@ private slots:
         mMain->host()->setAllowed(false);
         QVERIFY(!mMain->nearby()->isAnnounced() && !show->isEnabled() && !show->isChecked());
         mMain->setCurrent(mMain->workspaces()[0]);
+    }
+
+    // Home shows the computers from before, and which ones answer. It only logs in where SSH asked nothing before.
+    void usedBefore()
+    {
+        settings().remove("computers"_L1);
+        settings().remove("computersWithKey"_L1);
+        auto log = [this]() {
+            QFile file(mDir.path() + u"/log"_s);
+            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+        };
+        auto ask = [](Computers *computers) {
+            QSignalSpy spy(computers, &Computers::changed);
+            computers->setLooking(true);
+            spy.wait();
+            return computers->state(u"ben@desk"_s);
+        };
+        QFile::remove(mDir.path() + u"/log"_s);
+        {
+            Computers computers;
+            computers.setLooking(true); // There is none
+            computers.add(u"ben@desk"_s);
+            QCOMPARE(computers.state(u"ben@desk"_s), Computers::Unknown);
+        }
+        QVERIFY(log().isEmpty());
+        setSsh("echo 'ben@desk: Permission denied (publickey,password).' >&2; exit 255");
+        QCOMPARE(ask(std::make_unique<Computers>().get()), Computers::On);
+        QVERIFY2(log().contains("PreferredAuthentications=none"_L1) && log().contains("BatchMode=yes"_L1), qPrintable(log()));
+        setSsh("echo 'ssh: connect to host desk port 22: No route to host' >&2; exit 255");
+        QCOMPARE(ask(std::make_unique<Computers>().get()), Computers::Silent);
+
+        Computers::setHasKey(u"ben@desk"_s, true);
+        QFile::remove(mDir.path() + u"/log"_s);
+        setSsh("exit 127");
+        QCOMPARE(ask(std::make_unique<Computers>().get()), Computers::On);
+        QVERIFY(!log().contains("PreferredAuthentications"_L1));
+        setSsh();
+        mMain->host()->setAllowed(false);
+        QCOMPARE(ask(std::make_unique<Computers>().get()), Computers::On);
+        mMain->host()->setAllowed(true);
+        QCOMPARE(ask(std::make_unique<Computers>().get()), Computers::On); // Not from an SSH server
+        const auto before = std::exchange(mMain->host()->comesFromSsh, [](qintptr) { return true; });
+        const QStringList names = mMain->host()->names();
+        QSignalSpy connections(mMain->host(), &RemoteHost::changed);
+        QCOMPARE(ask(std::make_unique<Computers>().get()), Computers::Open);
+        QCOMPARE(mMain->host()->names(), names); // It is not a window that is connected
+        QVERIFY(connections.isEmpty());
+
+        // It does not wait for one that hangs, and leaves nothing behind
+        {
+            QFile::remove(mDir.path() + u"/pid"_s);
+            setSsh("[ \"$SSH_ASKPASS_REQUIRE\" = never ] || exit 1; sleep 100 & echo $! > " + mDir.path().toUtf8() + "/pid; wait"); // As one for a computer in between
+            Computers computers;
+            computers.setLooking(true);
+            QTRY_VERIFY(QFileInfo(mDir.path() + u"/pid"_s).size() > 0);
+        }
+        QFile pid(mDir.path() + u"/pid"_s);
+        QVERIFY(pid.open(QIODevice::ReadOnly));
+        const QString process = u"/proc/%1/cmdline"_s.arg(QString::fromUtf8(pid.readAll()).trimmed());
+        QTRY_VERIFY([&]() { QFile file(process); return !file.open(QIODevice::ReadOnly) || file.readAll().isEmpty(); }()); // Gone, or nobody took its result yet
+
+        // The buttons
+        setSsh();
+        mMain->computers()->add(u"ben@laptop"_s);
+        mMain->setCurrent(nullptr);
+        auto buttons = [this]() {
+            QStringList texts;
+            for (const QPushButton *one : mMain->findChildren<QPushButton *>()) {
+                if (one->isVisible() && one->text().startsWith("ben@"_L1)) {
+                    texts.append(one->text());
+                }
+            }
+            return texts;
+        };
+        QCOMPARE(buttons(), QStringList({u"ben@laptop"_s, u"ben@desk"_s}));
+        mMain->activateWindow();
+        QTRY_COMPARE(mMain->computers()->state(u"ben@desk"_s), Computers::Open);
+        mMain->computers()->remove(u"ben@laptop"_s);
+        QTRY_COMPARE(buttons(), QStringList({u"ben@desk"_s}));
+        QCOMPARE(Computers::addresses(), QStringList({u"ben@desk"_s}));
+        mMain->computers()->remove(u"ben@desk"_s);
+        QVERIFY(buttons().isEmpty());
+        mMain->setCurrent(mMain->workspaces()[0]);
+        mMain->host()->setAllowed(false);
+        mMain->host()->comesFromSsh = before;
+        QFile::remove(mDir.path() + u"/log"_s);
     }
 
     // Nothing reads from a connection that is being removed

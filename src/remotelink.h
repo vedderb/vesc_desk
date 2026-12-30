@@ -29,7 +29,7 @@
 // "repowatch link" here with SSH, which only connects its input and output to the local socket. So SSH does all that has to do with
 // who may connect, and no other port is open. The first thing in each direction is a line with JSON, and then messages come.
 
-constexpr int linkVersion = 3; // Both have to have the same one
+constexpr int linkVersion = 4; // Both have to have the same one
 constexpr char linkStart[] = "\nrepowatch link\n"; // What the shell there writes before it is not for us
 
 QString linkProgram(); // A link to this program, at a place that the other computer knows
@@ -67,7 +67,7 @@ public:
         Output, // Of the program
         Size, // That the program has now
         Added, // The terminal that was asked for
-        Tabs, // Those with repositories, and which one was in front last
+        Tabs, // Those with repositories and pages, which one was in front last, and what can be opened again
         Repository, // RemoteState, when something in it changes
         Answer, // To a question
         File, // That a link in a terminal is for
@@ -77,6 +77,9 @@ public:
         ChatTaken, // What the user wrote
         AgentsNow, // Agents::State of a tab
         AgentTold, // Whether it took what was sent to it
+        Opened, // The tab that was asked for, or nothing and why
+        CloseAsked, // What the user has to know before the tab is closed
+        AskNow, // An agent about a page, which is saved, and the tab that has the agents
         // In both directions
         State, // What is open in a tab, see SharedPeer
         StateTaken, // Its number
@@ -98,6 +101,11 @@ public:
         WatchChat, // Everything in it from now on
         ChatAction, // RemoteChat::Action
         ToAgent, // One that waits, or runs in a terminal
+        Open, // A folder or a file, in a tab of its own when it is in none
+        CloseTab, // With what the user agreed to
+        MoveTab, // Before another one, or to the end
+        RenameTab,
+        PageAction, // PageTab::Action
         Alive // Again and again
     };
 
@@ -137,10 +145,12 @@ private:
     QByteArray mParts; // That came until now
 };
 
-struct RemotePlace { // A tab with repositories
+struct RemotePlace { // A tab with repositories, or with a page
     QString id;
     QString title;
     QString place;
+    bool isPage = false;
+    QString usualTitle = {}; // Without the name that the user gave it
     bool operator==(const RemotePlace &) const = default;
 };
 QDataStream &operator<<(QDataStream &stream, const RemotePlace &place);
