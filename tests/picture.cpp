@@ -290,7 +290,7 @@ int main(int argc, char *argv[])
         kettle.write(u"../.hushlogin"_s, QByteArray());
         button->click();
         QTest::qWait(700);
-        for (const QString &line : {u"git --no-pager -c color.ui=always log --oneline --stat"_s, u"grep -n --color=always setOn src/*"_s}) {
+        for (const QString &line : {u"git --no-pager -c color.ui=always log --oneline --stat"_s, u"grep -sn --color=always setOn src/*"_s}) {
             QTest::keyClicks(QApplication::focusWidget(), line + u'\r');
             QTest::qWait(400);
         }
@@ -334,7 +334,7 @@ int main(int argc, char *argv[])
         const QString folder = QFileInfo(kettle.path).path();
         QFile::setPermissions(folder + u"/bin/ssh"_s, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         const QByteArray path = qgetenv("PATH"), runtime = qgetenv("XDG_RUNTIME_DIR");
-        qputenv("PATH", folder.toUtf8() + "/bin:" + path);
+        setPath(folder);
         qputenv("XDG_RUNTIME_DIR", folder.toUtf8());
         new AgentServer(&main);
         main.host()->comesFromSsh = [](qintptr) { return true; };

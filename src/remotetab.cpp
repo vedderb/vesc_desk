@@ -33,11 +33,13 @@
 #include "remotechat.h"
 #include "remotesource.h"
 #include "shell.h"
+#include "symbols.h"
 #include "tabbar.h"
 #include "terminal.h"
 #include "theme.h"
 #include "workspace.h"
 #include <QApplication>
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
 #include <QHBoxLayout>
@@ -143,12 +145,17 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     mAdd = new QToolButton;
     mAdd->setText(u"+"_s);
     mAdd->setToolTip(tr("Another terminal in the folder of this one (Ctrl+Shift+T)"));
+    mWindowsHelp = new QToolButton;
+    mWindowsHelp->setIcon(symbolIcon(u"window"_s));
+    mWindowsHelp->setAccessibleName(tr("Windows of Programs"));
+    mWindowsHelp->hide();
     mSummary = new QLabel;
     mSummary->setObjectName(u"hint"_s);
     mSummary->setTextFormat(Qt::PlainText);
     mSummary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     mLower->bar()->addWidget(mTabs);
     mLower->bar()->addWidget(mAdd);
+    mLower->bar()->addWidget(mWindowsHelp);
     mLower->bar()->addWidget(mSummary, 1);
     mLower->bar()->addStretch();
 
@@ -164,6 +171,11 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     layout->addWidget(mAll, 1);
 
     mSource = RemoteSource::make();
+    connect(mSource.get(), &RemoteSource::programsChanged, this, [this]() {
+        for (RepoTree *tree : findChildren<RepoTree *>()) {
+            tree->viewport()->update();
+        }
+    });
     connect(mLower->button(), &QToolButton::clicked, this, [this]() { showTerminals(!mLower->isOpen()); });
     connect(mLower, &LowerPanel::draggedAway, this, [this]() { showTerminals(false); });
     connect(qApp, &QApplication::focusChanged, this, [this](const QWidget *, const QWidget *now) {
@@ -174,6 +186,7 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     connect(mUpdate, &QPushButton::clicked, this, &RemoteTab::updateProgram);
     connect(mConnect, &QPushButton::clicked, this, [this]() { connectNow(true); });
     connect(mAdd, &QToolButton::clicked, this, &RemoteTab::add);
+    connect(mWindowsHelp, &QToolButton::clicked, this, &RemoteTab::showWindowsHelp);
     connect(mTabs, &QTabBar::currentChanged, this, [this](int index) {
         if (index >= 0) {
             select(mTabs->tabData(index).toInt());
@@ -230,6 +243,7 @@ RemoteTab::~RemoteTab()
         mSsh->process()->closeWriteChannel();
         mSsh->process()->waitForFinished(longestMs);
     }
+    delete std::exchange(mWindows, nullptr);
     delete std::exchange(mLink, nullptr);
     delete std::exchange(mSsh, nullptr); // Nothing comes from it while the terminals are removed
     for (const Place &place : std::as_const(mPlaces)) {
@@ -444,6 +458,12 @@ void RemoteTab::readStart()
     mLink = new MessageLink(process, largestMessage, this);
     connect(mLink, &MessageLink::received, this, &RemoteTab::handle);
     connect(mLink, &MessageLink::broken, process, &QProcess::kill);
+    if (!mXpra) {
+        mXpra = new Xpra(this);
+    }
+    mWindows = new WindowClient(mLink, mAddress.section(u'@', -1), mXpra, this);
+    connect(mWindows, &WindowClient::changed, this, &RemoteTab::updateWindows);
+    updateWindows();
     if (const QString run = answer["run"_L1].toString(); run != mRun) {
         removeTerminals();
         mRun = run;
@@ -564,7 +584,9 @@ void RemoteTab::ended()
 {
     const bool wasConnected = mLink, wasInTerminals = mIsInTerminals;
     mSource->setLink(nullptr);
+    delete std::exchange(mWindows, nullptr);
     delete std::exchange(mLink, nullptr);
+    updateWindows();
     mAliveTimer.stop();
     mAskAbout.clear();
     mFolderToAdd.clear();
@@ -616,7 +638,11 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
 {
     qint32 id = 0;
     QByteArray part;
-    if (type == MessageLink::Terminals) {
+    if (mWindows->handle(type, bytes)) {
+        return;
+    } else if (type == MessageLink::Program) {
+        mSource->programTold(bytes);
+    } else if (type == MessageLink::Terminals) {
         if (QList<RemoteTerminal> terminals; readMessage(bytes, terminals)) {
             setTerminals(terminals);
         }
@@ -971,6 +997,7 @@ void RemoteTab::makeWorkspace(Place &place, const QVariantMap &state)
             askForTerminal(MessageLink::OpenTerminal, id, repo, agent, folder);
         }
     });
+    connect(workspace, &Workspace::programWanted, this, &RemoteTab::openInProgram);
     mLower->addButton(workspace->chats()->button());
     workspace->chats()->button()->hide(); // Until it is in front
     connect(workspace->chats(), &ChatPanel::sendWanted, this, [this, id = place.id](const QString &chat, MessageLink::Type type, const QByteArray &bytes) {
@@ -1152,6 +1179,8 @@ void RemoteTab::showHint()
         }
         if (mLower->isOpen() && terminal.id == mCurrent.value(mPlace) && !terminal.writtenBy.isEmpty()) {
             text = tr("%1 wrote this command. It runs when you press Enter.").arg(terminal.writtenBy);
+        } else if (mLower->isOpen() && terminal.id == mCurrent.value(mPlace) && !terminal.hasWindows && mWindows && mWindows->isReady()) {
+            text = tr("Windows of programs open on %1. A new terminal has them here.").arg(mAddress);
         }
     }
     mSummary->setText(mLower->isOpen() ? text : running.join(u", "_s));
@@ -1195,7 +1224,8 @@ void RemoteTab::fillTabs()
     }
     const QList<RemoteTerminal> list = terminalsIn(mPlace);
     for (const RemoteTerminal &terminal : list) {
-        terminals.append({terminal.name, QString(), terminal.id, mMarked.contains(terminal.id), terminal.id == mCurrent.value(mPlace)});
+        terminals.append({terminal.name, terminal.hasWindows ? tr("Windows of its programs open where you typed last")
+                                                             : tr("Windows of its programs open on %1").arg(mAddress), terminal.id, mMarked.contains(terminal.id), terminal.id == mCurrent.value(mPlace)});
     }
     fill(mPlaceTabs, places);
     fill(mTabs, terminals);
@@ -1319,6 +1349,68 @@ void RemoteTab::closeTerminal(int index)
     if (id && (running.isEmpty() || confirm(this, tr("Close the Terminal"), tr("%1 is still running in it. End it?").arg(running))) && mLink) {
         mLink->send(MessageLink::Close, qint32(id), running);
     }
+}
+
+// ---- Windows of programs ----
+
+void RemoteTab::updateWindows()
+{
+    const bool isMissing = mWindows && !(mXpra->problem().isEmpty() && mWindows->problemThere().isEmpty());
+    mWindowsHelp->setVisible(isMissing);
+    showHint();
+    mWindowsHelp->setToolTip(plainTip(tr("Programs with windows open them on %1. Click to see what is needed to have them here.").arg(mAddress)));
+}
+
+void RemoteTab::openInProgram(const QString &path)
+{
+    if (mWindows && mWindows->isReady()) {
+        mLink->send(MessageLink::OpenInProgram, path);
+    } else {
+        showWindowsHelp();
+    }
+}
+
+void RemoteTab::showWindowsHelp()
+{
+    if (!mWindows) {
+        return;
+    }
+    QMessageBox box(QMessageBox::Information, tr("Windows of Programs"), QString(), QMessageBox::Close, this);
+    box.setTextFormat(Qt::PlainText);
+    QString text = tr("Programs with windows that you start in a terminal open them on %1. To have them here, both computers need Xpra %2 or newer.")
+                       .arg(mAddress).arg(Xpra::oldestVersion);
+    bool needsPage = false;
+    QList<std::pair<QPushButton *, QString>> copies; // With the computers that they are for
+    auto add = [&](const QString &problem, const QString &computer, const QString &command) {
+        if (problem.isEmpty()) {
+            return;
+        }
+        text += u"\n\n"_s + tr("%1 on %2.").arg(problem, computer);
+        needsPage = needsPage || command.isEmpty();
+        if (!command.isEmpty()) {
+            const QString name = QString(computer).replace(u'&', "&&"_L1);
+            QPushButton *copy = box.addButton(tr("Copy the Command for %1").arg(name), QMessageBox::ActionRole);
+            copies.append({copy, name});
+            disconnect(copy, &QPushButton::clicked, nullptr, nullptr); // The box stays open, as there can be two of them
+            connect(copy, &QPushButton::clicked, copy, [copy, command, &copies]() {
+                QGuiApplication::clipboard()->setText(command);
+                for (const auto &[button, place] : std::as_const(copies)) { // Only one of them is in the clipboard
+                    button->setMinimumWidth(button->width());
+                    button->setText((button == copy ? tr("Copied for %1") : tr("Copy the Command for %1")).arg(place));
+                }
+            });
+        }
+    };
+    add(mXpra->problem(), tr("this computer"), Xpra::installCommand());
+    add(mWindows->problemThere(), mAddress, mWindows->commandThere());
+    text += u"\n\n"_s + tr("Paste a command in a terminal on its computer. It adds the packages of xpra.org, installs Xpra from there and turns off the service "
+                           "that comes with it, which would listen in your network. New terminals use it after that.");
+    box.setText(text);
+    if (needsPage) {
+        QPushButton *page = box.addButton(tr("Open the Download Page"), QMessageBox::ActionRole);
+        connect(page, &QPushButton::clicked, page, []() { QDesktopServices::openUrl(QUrl(Xpra::installPage())); });
+    }
+    box.exec();
 }
 
 // Those of the tab in front can be beside the terminals

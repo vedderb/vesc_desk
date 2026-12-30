@@ -103,4 +103,21 @@ struct TempHome
     QString before = QDir::currentPath();
 };
 
+// Programs are found in the folder bin of this one, and then where they are, but without Xpra. The real one would show windows on the
+// screen of the user.
+inline void setPath(const QString &folder)
+{
+    const QString others = folder + QStringLiteral("/others");
+    QDir().mkpath(others);
+    static const QString path = qEnvironmentVariable("PATH");
+    for (const QString &from : path.split(QDir::listSeparator())) {
+        for (const QFileInfo &file : QDir(from).entryInfoList(QDir::Files)) {
+            if (file.fileName() != QStringLiteral("xpra")) {
+                QFile::link(file.filePath(), others + u'/' + file.fileName()); // The first one counts
+            }
+        }
+    }
+    qputenv("PATH", (folder + QStringLiteral("/bin") + QDir::listSeparator() + others).toUtf8());
+}
+
 #endif // TEMPREPO_H

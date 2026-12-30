@@ -30,5 +30,6 @@ struct FileProgram {
     QIcon icon;
 };
 const FileProgram &programFor(const QString &file); // From its name. The file does not have to be there.
+QString programEnding(const QString &file); // What decides it, such as ".kicad_pro". Empty when there can be none.
 
 #endif // FILEPROGRAM_H

@@ -18,11 +18,13 @@
     */
 
 #include "remotehost.h"
+#include "actionlog.h"
 #include "agentclient.h"
 #include "chatpage.h"
 #include "chatpanel.h"
 #include "config.h"
 #include "filelink.h"
+#include "fileprogram.h"
 #include "mainwindow.h"
 #include "pagetab.h"
 #include "remotechat.h"
@@ -226,6 +228,7 @@ void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
     mTimer.start();
     update();
     tell(client.get());
+    mWindows.add(client->id, client->link);
     emit changed();
     QMetaObject::invokeMethod(client->link, &MessageLink::read, Qt::QueuedConnection); // What came with the request
 }
@@ -285,6 +288,7 @@ void RemoteHost::remove(Client *client, bool canComeBack)
     }
     const std::shared_ptr<Client> last = *found;
     mClients.erase(found);
+    mWindows.remove(client->id);
     for (const CancelFlag &flag : std::as_const(client->questions)) {
         *flag = true;
     }
@@ -330,7 +334,10 @@ int RemoteHost::idOf(Terminal *terminal, TerminalPanel *panel)
     }
     const int id = ++mLastId;
     mKnown.insert(id, {terminal, panel, QString()});
-    connect(terminal, &Terminal::used, this, [this, id]() { setOwner(id, QString(), QSize()); });
+    connect(terminal, &Terminal::used, this, [this, id]() {
+        setOwner(id, QString(), QSize());
+        moveWindows(id, QString());
+    });
     connect(terminal, &Terminal::cellsChanged, this, [this, id](QSize cells) {
         for (const auto &client : std::as_const(mClients)) {
             if (client->watched.contains(id) && !client->watched[id].needsScreen) {
@@ -382,7 +389,7 @@ void RemoteHost::update()
         }
         const QList<TerminalPanel::Shared> terminals = tab->terminals()->shared();
         for (const TerminalPanel::Shared &shared : terminals) {
-            mList.append({idOf(shared.terminal, tab->terminals()), id, shared.name, shared.program, shared.writtenBy});
+            mList.append({idOf(shared.terminal, tab->terminals()), id, shared.name, shared.program, shared.writtenBy, mWindows.has(shared.shell->shellProcess())});
         }
     }
     constexpr int most = 10;
@@ -431,6 +438,20 @@ void RemoteHost::setOwner(int id, const QString &owner, QSize cells)
     }
 }
 
+void RemoteHost::moveWindows(int id, const QString &to)
+{
+    const auto found = std::find_if(mList.cbegin(), mList.cend(), [&](const RemoteTerminal &one) { return one.id == id; });
+    if (found != mList.cend() && found->hasWindows) {
+        mWindows.show(to);
+    }
+}
+
+RemoteHost::Client *RemoteHost::find(const QString &client) const
+{
+    const auto found = std::find_if(mClients.cbegin(), mClients.cend(), [&](const auto &one) { return one->id == client; });
+    return found == mClients.cend() ? nullptr : found->get();
+}
+
 void RemoteHost::sendOutput(int id, const QByteArray &bytes)
 {
     for (const auto &client : std::as_const(mClients)) {
@@ -466,7 +487,7 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
 {
     client->sinceAlive.start();
     qint32 id = 0;
-    if (handleTab(client, type, bytes) || handleChat(client, type, bytes) || handlePage(client, type, bytes) || type == MessageLink::Alive || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
+    if (mWindows.handle(client->id, type, bytes) || handleTab(client, type, bytes) || handleChat(client, type, bytes) || handlePage(client, type, bytes) || type == MessageLink::Alive || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
         return; // It can have been closed meanwhile
     }
     Terminal *terminal = mKnown[id].terminal;
@@ -490,7 +511,11 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
             setOwner(id, client->id, cells);
         }
         if (!shell->isStarted()) {
-            panel->startShared(terminal);
+            mWindows.prepare(client->id, [panel = QPointer(panel), terminal = QPointer(terminal)](const QProcessEnvironment &environment) {
+                if (panel && terminal) {
+                    panel->startShared(terminal, environment);
+                }
+            });
         }
         sendScreen(client, id);
     } else if (type == MessageLink::Typed) {
@@ -499,6 +524,7 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
         if (readMessage(bytes, id, cells, isUse, typed)) {
             if (isUse) {
                 setOwner(id, client->id, cells);
+                moveWindows(id, client->id);
                 panel->noticeUse(terminal);
             }
             shell->write(typed);
@@ -514,11 +540,15 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
             sendScreen(client, id);
         }
     } else if (type == MessageLink::Add) {
-        if (Terminal *added = panel->addShared(terminal)) {
-            const int newId = idOf(added, panel);
-            update();
-            client->link->send(MessageLink::Added, qint32(newId));
-        }
+        mWindows.prepare(client->id, [this, id = client->id, panel = QPointer(panel), terminal = QPointer(terminal)](const QProcessEnvironment &environment) {
+            if (Terminal *added = panel && terminal ? panel->addShared(terminal, environment) : nullptr) {
+                const int newId = idOf(added, panel);
+                update();
+                if (const Client *client = find(id)) {
+                    client->link->send(MessageLink::Added, qint32(newId));
+                }
+            }
+        });
     } else if (type == MessageLink::Reset) {
         terminal->reset();
     } else if (type == MessageLink::Close) {
@@ -601,13 +631,15 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
         QString repo, agent, folder;
         Workspace *tab = nullptr;
         if (readMessage(bytes, id, repo, agent, folder) && (tab = mWindow->workspaceFor(id, QString()))) {
-            const bool isAgent = !AgentChat::nameOf(agent).isEmpty();
-            if (Terminal *terminal = isAgent ? tab->terminals()->startAgent(agent, repo, folder) : tab->terminals()->sharedFor(repo)) {
-                const int terminalId = idOf(terminal, tab->terminals());
-                tab->terminals()->noticeShown(terminal);
-                update();
-                client->link->send(MessageLink::Added, qint32(terminalId));
-            }
+            openTerminal(client, tab, repo, agent, folder);
+        }
+    } else if (type == MessageLink::WhichProgram) {
+        if (readMessage(bytes, id)) {
+            client->link->sendLarge(MessageLink::Program, RemoteSource::programOf(id));
+        }
+    } else if (type == MessageLink::OpenInProgram) {
+        if (readMessage(bytes, id)) {
+            openInProgram(client, id);
         }
     } else if (type == MessageLink::Question) {
         QByteArray question;
@@ -623,6 +655,50 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
         return false;
     }
     return true;
+}
+
+void RemoteHost::openTerminal(Client *client, Workspace *tab, const QString &repo, const QString &agent, const QString &folder)
+{
+    mWindows.prepare(client->id, [this, id = client->id, panel = QPointer(tab->terminals()), repo, agent, folder](const QProcessEnvironment &environment) {
+        if (!panel) {
+            return;
+        }
+        const bool isAgent = !AgentChat::nameOf(agent).isEmpty();
+        if (Terminal *terminal = isAgent ? panel->startAgent(agent, repo, folder, environment) : panel->sharedFor(repo, environment)) {
+            const int terminalId = idOf(terminal, panel);
+            panel->noticeShown(terminal);
+            update();
+            if (const Client *client = find(id)) {
+                client->link->send(MessageLink::Added, qint32(terminalId));
+            }
+        }
+    });
+}
+
+void RemoteHost::openInProgram(Client *client, const QString &path)
+{
+    // Only what has an icon there: a file in a repository that is open, and none that is a program itself
+    const QList<Workspace *> tabs = mWindow->workspaces();
+    const bool isInRepo = std::any_of(tabs.cbegin(), tabs.cend(), [&](Workspace *tab) {
+        const QList<Repo *> repos = tab->model()->repos();
+        return std::any_of(repos.cbegin(), repos.cend(), [&](const Repo *repo) { return path.startsWith(repo->path() + u'/'); });
+    });
+    if (!isInRepo || QDir::cleanPath(path) != path || !QFileInfo(path).isFile() || programFor(path).name.isEmpty()) {
+        notOpened(client, path);
+        return;
+    }
+    mWindows.prepare(client->id, [this, id = client->id, path](const QProcessEnvironment &environment) {
+        QProcess opener;
+        opener.setProcessEnvironment(environment);
+        opener.setProgram(u"xdg-open"_s);
+        opener.setArguments({path});
+        opener.setStandardOutputFile(QProcess::nullDevice());
+        opener.setStandardErrorFile(QProcess::nullDevice());
+        ActionLog::add(u"program"_s, {{u"file"_s, path}});
+        if (const Client *client = find(id); client && (environment.isEmpty() || !opener.startDetached())) { // Not on the desktop here
+            client->link->send(MessageLink::Opened, QString(), tr("The program for %1 could not be started.").arg(path));
+        }
+    });
 }
 
 void RemoteHost::openTab(Client *client, const QString &id)

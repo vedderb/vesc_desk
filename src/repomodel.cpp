@@ -373,17 +373,22 @@ RepoTree::RepoTree(QWidget *parent) : QTreeView(parent)
     setMouseTracking(true);
 }
 
-void RepoTree::setFiles(const std::function<QString(const QModelIndex &)> &fileOf, bool hasLetter, bool isLocal)
+void RepoTree::setFiles(const std::function<QString(const QModelIndex &)> &fileOf, bool hasLetter, const std::shared_ptr<RepoSource> &source)
 {
     mFileOf = fileOf;
     mHasLetter = hasLetter;
-    mIsLocal = isLocal;
+    mSource = source;
+}
+
+FileProgram RepoTree::programOf(const QModelIndex &index) const
+{
+    const QString file = mFileOf && index.isValid() ? mFileOf(index) : QString();
+    return file.isEmpty() ? FileProgram() : mSource->program(file);
 }
 
 QRect RepoTree::iconRect(const QModelIndex &index) const
 {
-    const QString file = mFileOf && index.isValid() ? mFileOf(index) : QString();
-    if (file.isEmpty() || programFor(file).name.isEmpty()) {
+    if (programOf(index).name.isEmpty()) {
         return QRect();
     }
     const QFontMetrics metrics(font());
@@ -408,7 +413,7 @@ void RepoTree::setUnderMouse(const QModelIndex &index)
 
 void RepoTree::mousePressEvent(QMouseEvent *event)
 {
-    mPressed = event->button() == Qt::LeftButton && mIsLocal ? iconAt(event->pos()) : QModelIndex();
+    mPressed = event->button() == Qt::LeftButton ? iconAt(event->pos()) : QModelIndex();
     if (!mPressed.isValid()) { // Or else the row stays as it is
         QTreeView::mousePressEvent(event);
     }
@@ -425,14 +430,14 @@ void RepoTree::mouseReleaseEvent(QMouseEvent *event)
 
 void RepoTree::mouseDoubleClickEvent(QMouseEvent *event)
 {
-    if (!mIsLocal || !iconAt(event->pos()).isValid()) { // The first click opened it
+    if (!iconAt(event->pos()).isValid()) { // The first click opened it
         QTreeView::mouseDoubleClickEvent(event);
     }
 }
 
 void RepoTree::mouseMoveEvent(QMouseEvent *event)
 {
-    setUnderMouse(mIsLocal ? iconAt(event->pos()) : QModelIndex());
+    setUnderMouse(iconAt(event->pos()));
     if (!mPressed.isValid()) {
         QTreeView::mouseMoveEvent(event);
     }
@@ -445,8 +450,8 @@ bool RepoTree::viewportEvent(QEvent *event)
     } else if (event->type() == QEvent::ToolTip) {
         auto *help = static_cast<QHelpEvent *>(event);
         if (const QModelIndex index = iconAt(help->pos()); index.isValid()) {
-            const QString name = programFor(mFileOf(index)).name;
-            QToolTip::showText(help->globalPos(), plainTip(mIsLocal ? tr("Open in %1").arg(name) : tr("A file for %1, on the other computer").arg(name)),
+            const QString name = programOf(index).name;
+            QToolTip::showText(help->globalPos(), plainTip(mSource->isLocal() ? tr("Open in %1").arg(name) : tr("Open in %1. It runs on the other computer, and its windows are here.").arg(name)),
                                viewport(), iconRect(index));
             return true;
         }
@@ -508,7 +513,7 @@ int RowPainter::letterWidth(const QFontMetrics &metrics)
     return metrics.height() / 3 + metrics.horizontalAdvance(u'M') + 2 * metrics.horizontalAdvance(u' ');
 }
 
-void RowPainter::drawProgram(const QString &file, const RepoTree *tree, const QModelIndex &index)
+void RowPainter::drawProgram(const RepoTree *tree, const QModelIndex &index)
 {
     const QRect icon = tree ? tree->iconRect(index) : QRect();
     if (!icon.isEmpty()) {
@@ -518,7 +523,7 @@ void RowPainter::drawProgram(const QString &file, const RepoTree *tree, const QM
             painter->setBrush(colors().lightest);
             painter->drawRoundedRect(icon.adjusted(-2, -1, 2, 1), 3, 3);
         }
-        programFor(file).icon.paint(painter, icon);
+        tree->programOf(index).icon.paint(painter, icon);
         rect.setLeft(icon.right() + 1 + 2 * space);
     }
 }
@@ -547,7 +552,7 @@ void RowPainter::drawFile(const FileChange &file, bool strong, bool dotted, bool
     const int statusEnd = rect.left() + metrics.horizontalAdvance(u'M') + space;
     drawLeft(status, isNew ? c.added : file.status == 'D' || file.status == 'U' ? c.removed : c.muted, font, Qt::ElideRight);
     rect.setLeft(statusEnd);
-    drawProgram(file.path, tree, index);
+    drawProgram(tree, index);
 
     const qsizetype slash = file.path.lastIndexOf(u'/');
     QFont nameFont = strong ? bold : font;

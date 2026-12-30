@@ -308,7 +308,33 @@ nothing asks you for a password. Remove one with a right-click.
   Enter. That is for agents that use the commands of RepoWatch. It does not stop a program that runs as you and wants to get around
   it, for example one that can log in with SSH itself, as that one can change your files and run what it wants anyway.
 
-Not from the other computer yet: the description of a pull request, and programs with windows, which open on the work computer.
+Not from the other computer yet: the description of a pull request.
+
+#### Programs with windows
+
+Start a program in a terminal on the other computer, such as `vesc_tool`, and its window opens there. The program runs on the work
+computer, with the files and the USB devices of that one, and only its windows are on the other one. You can move them between
+your screens and copy and paste as with all others, and the name of the computer is in the title.
+
+A click on the icon of a file, such as that of a KiCad project, does the same with the program that the work computer has for it. Each
+of its windows, such as the board and the 3D viewer, is one of its own that you can place where you want.
+
+This is done with [Xpra](https://xpra.org), which has to be installed on both computers. When it is missing on one of them, there is a
+button with a window beside the terminals that says where, and has the command that installs it. The package also turns on a service
+that can be reached from the network. RepoWatch does not need it, so the command turns that off first.
+
+- **It works in new terminals** that you open on the other computer. Programs in those that you opened on the work computer, or before
+  Xpra was installed, open on the work computer. The tooltip of the tab of a terminal says where they open.
+- **The windows follow you.** They are on the computer where you typed in such a terminal last, also when you come back to the work
+  computer. They all move together.
+- **The programs go on** when the connection is lost and when RepoWatch is restarted, and their windows come back after that. When
+  RepoWatch is closed on the work computer they are closed with it, after a question with the titles of the windows.
+- **Some programs only run once**, such as Nautilus and most browsers. When one is open on the work computer already, the new window
+  opens there. `dbus-run-session nautilus` starts one of its own.
+- **Graphics are drawn by the processor** of the work computer. That is fine for VESC Tool and for a small board in KiCad,
+  where the 3D viewer is slower, but not for games or large 3D models.
+- **Memory:** about 350 MB on the work computer and 250 MB on the other one while it is used. Within a minute after the last
+  program and terminal that use it are closed, that is given back.
 
 ### The log
 

@@ -120,6 +120,7 @@ signals:
     void placesShown(); // By an agent or from a search
     void terminalWanted(const QString &repo, const QString &agent = QString(), const QString &folder = QString()); // On the other computer, and to start
                                                          // the agent in it. Without any of them the terminals are shown or hidden.
+    void programWanted(const QString &path); // For a file on the other computer
 
 protected:
     void closeEvent(QCloseEvent *event) override;

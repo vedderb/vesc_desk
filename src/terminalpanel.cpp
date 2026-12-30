@@ -171,12 +171,13 @@ int TerminalPanel::find(const QWidget *terminal) const
     return -1;
 }
 
-void TerminalPanel::add(const QString &repo, const QString &folder, int at)
+void TerminalPanel::add(const QString &repo, const QString &folder, int at, const QProcessEnvironment &environment)
 {
     const int index = at < 0 ? int(mPages.size()) : at;
     auto *terminal = new Terminal;
     auto *shell = new Shell(this);
     shell->setTab(mTab);
+    shell->setEnvironment(environment);
     terminal->setIsInShell([shell]() { return shell->isInFront(); });
     connect(shell, &Shell::received, terminal, &Terminal::receive);
     connect(terminal, &Terminal::typed, shell, &Shell::write);
@@ -228,21 +229,22 @@ QList<TerminalPanel::Shared> TerminalPanel::shared() const
     return list;
 }
 
-void TerminalPanel::startShared(Terminal *terminal)
+void TerminalPanel::startShared(Terminal *terminal, const QProcessEnvironment &environment)
 {
     if (const int index = find(terminal); index >= 0 && !mPages[index].shell->isStarted()) {
+        mPages[index].shell->setEnvironment(environment);
         start(index);
     }
 }
 
-Terminal *TerminalPanel::addShared(const Terminal *terminal)
+Terminal *TerminalPanel::addShared(const Terminal *terminal, const QProcessEnvironment &environment)
 {
     const int index = find(terminal);
     if (index < 0) {
         return nullptr;
     }
     const Page page = mPages[index];
-    add(page.repo, folderOf(page), index + 1);
+    add(page.repo, folderOf(page), index + 1, environment);
     emit changed();
     return mPages[index + 1].terminal;
 }
@@ -256,7 +258,7 @@ void TerminalPanel::closeShared(const Terminal *terminal, const QString &program
     }
 }
 
-Terminal *TerminalPanel::sharedFor(const QString &repo)
+Terminal *TerminalPanel::sharedFor(const QString &repo, const QProcessEnvironment &environment)
 {
     if (mPages.isEmpty()) {
         reset();
@@ -265,7 +267,7 @@ Terminal *TerminalPanel::sharedFor(const QString &repo)
     if (found != mPages.cend()) {
         return found->terminal;
     }
-    add(repo, repo);
+    add(repo, repo, -1, environment);
     emit changed();
     return mPages.last().terminal;
 }
@@ -559,19 +561,20 @@ void TerminalPanel::showAgents()
     popupBelow(menu, mAgent);
 }
 
-Terminal *TerminalPanel::startAgent(const QString &agent, const QString &repo, const QString &folder)
+Terminal *TerminalPanel::startAgent(const QString &agent, const QString &repo, const QString &folder, const QProcessEnvironment &environment)
 {
     emit agentStarted();
     int index = findUntouched(folder);
     if (index < 0) {
         index = int(mPages.size());
-        add(repo, folder);
+        add(repo, folder, -1, environment);
     }
     Page &page = mPages[index];
     if (page.shell->isStarted()) {
         page.isUsed = true;
         page.shell->write(startCommand(agent).toUtf8() + '\r');
     } else {
+        page.shell->setEnvironment(environment);
         page.toRun = startCommand(agent);
     }
     mTabs->setCurrentIndex(index);

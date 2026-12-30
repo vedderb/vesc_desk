@@ -24,6 +24,7 @@
 #include "mainwindow.h"
 #include "remotehost.h"
 #include "remotetab.h"
+#include "temprepo.h"
 #include "viewer.h"
 #include "diffview.h"
 #include "workspace.h"
@@ -53,7 +54,7 @@ protected:
         qputenv("SHELL", "/bin/sh");
         qputenv("PS1", "$ ");
         QDir(mDir.path()).mkpath(u"bin"_s);
-        qputenv("PATH", mDir.path().toUtf8() + "/bin:" + qgetenv("PATH"));
+        setPath(mDir.path());
         QFile ssh(mDir.path() + u"/bin/ssh"_s);
         return ssh.open(QIODevice::WriteOnly) && ssh.write("#!/bin/sh\necho $$ > " + mDir.path().toUtf8() + "/pid\nexec " PROGRAM " link\n") > 0
                && ssh.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);

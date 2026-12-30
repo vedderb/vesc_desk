@@ -23,6 +23,7 @@
 #include <QByteArray>
 #include <QObject>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSize>
 #include <QTimer>
 
@@ -47,6 +48,7 @@ public:
     bool start(const QString &folder, QSize cells, const QStringList &command = {}, bool withPipes = false);
     QProcess *process() const { return mProcess; }
     void setTab(const QString &id) { mTab = id; } // For agents that are started in it
+    void setEnvironment(const QProcessEnvironment &environment) { mEnvironment = environment; } // Instead of shellEnvironment()
     bool isStarted() const { return mTerminal >= 0; }
     QString error() const { return mProcess ? mProcess->errorString() : QString(); }
 
@@ -60,6 +62,7 @@ public:
     bool isInFront() const; // And no program that was started in it
     QString running() const; // The name of the program that is in front instead, if any
     qint64 programInFront() const; // Its process, which can be the shell. 0 or less when there is none
+    qint64 shellProcess() const { return mShell; }
     QString folder() const; // Where the shell is now
 
 signals:
@@ -76,6 +79,7 @@ private:
     QTimer mEndTimer;
     int mTerminal = -1; // Our end of it
     QString mTab;
+    QProcessEnvironment mEnvironment;
     QString mFolder; // Where it was started
     QByteArray mToWrite; // When the program does not read
     QSocketNotifier *mReadable = nullptr;

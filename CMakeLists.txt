@@ -52,6 +52,7 @@ if(UNIX)
         src/remotetab.cpp src/remotetab.h
         src/lowerpanel.cpp src/lowerpanel.h
         src/programcopy.cpp src/programcopy.h
+        src/programwindows.cpp src/programwindows.h src/xpra.cpp src/xpra.h
         src/sharedtab.cpp src/sharedtab.h
         src/terminalpanel.cpp src/terminalpanel.h)
 endif()
@@ -152,7 +153,7 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     set(tests git log highlight actionlog search reposet live window page agents)
     if(UNIX)
-        list(APPEND tests terminal chat remote remoterepos remotechat remotepage remotetabs update)
+        list(APPEND tests terminal chat remote remoterepos remotechat remotepage remotetabs update programwindows)
     endif()
     foreach(test ${tests})
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
@@ -161,7 +162,7 @@ if(BUILD_TESTING)
         if(test MATCHES "live|^log$|window") # They wait a lot, so their functions run at the same time
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/test_${test}.cpp) # New ones run too
             file(STRINGS tests/test_${test}.cpp lines REGEX "^    void [a-zA-Z]+\\(\\)$")
-            list(FILTER lines EXCLUDE REGEX initTestCase) # Runs before each of them
+            list(FILTER lines EXCLUDE REGEX " (init|initTestCase|cleanup)\\(") # Run with each of them
             list(TRANSFORM lines REPLACE "^    void ([a-zA-Z]+)\\(\\)$" "${test}.\\1" OUTPUT_VARIABLE names)
         endif()
         foreach(name ${names})
@@ -179,13 +180,18 @@ if(BUILD_TESTING)
     add_executable(picture tests/picture.cpp tests/temprepo.h) # Makes the pictures in doc
     target_link_libraries(picture PRIVATE core Qt6::Test)
     if(UNIX)
+        add_executable(xpra tests/fakexpra.cpp) # Instead of the real one
+        target_link_libraries(xpra PRIVATE Qt6::Network)
+        set_target_properties(xpra PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fake)
+        target_compile_definitions(test_programwindows PRIVATE FAKE_XPRA="$<TARGET_FILE:xpra>")
+        add_dependencies(test_programwindows xpra)
         add_executable(fakeagent tests/fakeagent.cpp) # Instead of a coding agent
         target_link_libraries(fakeagent PRIVATE Qt6::Core)
         foreach(user test_chat test_remotechat picture)
             target_compile_definitions(${user} PRIVATE FAKE_AGENT="$<TARGET_FILE:fakeagent>")
             add_dependencies(${user} fakeagent)
         endforeach()
-        foreach(user test_remote test_remoterepos test_remotechat test_remotepage test_remotetabs test_update picture)
+        foreach(user test_remote test_remoterepos test_remotechat test_remotepage test_remotetabs test_update test_programwindows picture)
             target_compile_definitions(${user} PRIVATE PROGRAM="$<TARGET_FILE:${PROGRAM}>")
             add_dependencies(${user} ${PROGRAM})
         endforeach()

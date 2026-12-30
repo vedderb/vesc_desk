@@ -183,12 +183,12 @@ void MessageLink::read()
 
 QDataStream &operator<<(QDataStream &stream, const RemoteTerminal &terminal)
 {
-    return stream << terminal.id << terminal.tab << terminal.name << terminal.program << terminal.writtenBy;
+    return stream << terminal.id << terminal.tab << terminal.name << terminal.program << terminal.writtenBy << terminal.hasWindows;
 }
 
 QDataStream &operator>>(QDataStream &stream, RemoteTerminal &terminal)
 {
-    return stream >> terminal.id >> terminal.tab >> terminal.name >> terminal.program >> terminal.writtenBy;
+    return stream >> terminal.id >> terminal.tab >> terminal.name >> terminal.program >> terminal.writtenBy >> terminal.hasWindows;
 }
 
 QDataStream &operator<<(QDataStream &stream, const RemotePlace &place)

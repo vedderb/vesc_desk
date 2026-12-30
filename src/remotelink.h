@@ -29,7 +29,7 @@
 // "repowatch link" here with SSH, which only connects its input and output to the local socket. So SSH does all that has to do with
 // who may connect, and no other port is open. The first thing in each direction is a line with JSON, and then messages come.
 
-constexpr int linkVersion = 5; // Both have to have the same one
+constexpr int linkVersion = 6; // Both have to have the same one
 constexpr char linkStart[] = "\nrepowatch link\n"; // What the shell there writes before it is not for us
 
 QString linkProgram(); // A link to this program, at a place that the other computer knows
@@ -80,11 +80,17 @@ public:
         Opened, // The tab that was asked for, or nothing and why
         CloseAsked, // What the user has to know before the tab is closed
         AskNow, // An agent about a page, which is saved, and the tab that has the agents
+        WindowsProblem, // What is missing there to show windows of programs here, and the command that installs it
+        ShowWindows, // Or not any more, see WindowHost
+        Program, // See RemoteSource::programOf
         // In both directions
         State, // What is open in a tab, see SharedPeer
         StateTaken, // Its number
         Part, // Of one that was sent with sendLarge
         PartTaken,
+        WindowBytes, // Between Xpra there and here, see WindowBridge
+        WindowBytesTaken,
+        WindowsClosed,
         // From there
         Watch, // Show this terminal, with how many cells there is room for
         Typed,
@@ -106,6 +112,10 @@ public:
         MoveTab, // Before another one, or to the end
         RenameTab,
         PageAction, // PageTab::Action
+        CanShowWindows,
+        WindowsOpened, // The viewer is connected
+        WhichProgram, // For files with this ending
+        OpenInProgram, // A file in a repository
         Alive // Again and again
     };
 
@@ -162,6 +172,7 @@ struct RemoteTerminal {
     QString name;
     QString program; // Empty when the shell waits for a command
     QString writtenBy; // The agent that wrote what is at the prompt
+    bool hasWindows = false; // Those of its programs are where the user typed last, and otherwise always on the work computer
     bool operator==(const RemoteTerminal &) const = default;
 };
 QDataStream &operator<<(QDataStream &stream, const RemoteTerminal &terminal);

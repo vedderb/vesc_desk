@@ -38,8 +38,11 @@ public:
     void setLink(MessageLink *link); // nullptr while there is none
     void answered(const QByteArray &bytes); // The number of the question, and what answer() gave there, compressed
     void close(); // Nobody waits any more
+    void programTold(const QByteArray &bytes);
+    static QByteArray programOf(const QString &ending); // On the computer that has it, for programTold
 
     bool isLocal() const override { return false; }
+    const FileProgram &program(const QString &file) override; // None until the other computer has told it
     Diff diff(const DiffRequest &request, const CancelFlag &cancel) override;
     QList<Branch> branches(const QString &path, const CancelFlag &cancel) override;
     QList<Commit> commits(const QString &path, const QString &since, int most, const QString &folder, const CancelFlag &cancel) override;
@@ -53,6 +56,9 @@ public:
     FileNow picture(const QString &path, const QDateTime &known, const CancelFlag &cancel) override;
 
     static QByteArray answer(const QByteArray &question, const CancelFlag &cancel); // On the computer that has them
+
+signals:
+    void programsChanged();
 
 private:
     enum Kind : quint8 { AskDiff, AskBranches, AskCommits, AskFiles, AskSubjects, AskLines, AskFind, AskFolder, AskPicture, AskCommitFiles, AskLog };
@@ -71,6 +77,7 @@ private:
     QWaitCondition mAnswered;
     QHash<quint32, Waiting> mWaiting;
     quint32 mLastNumber = 0;
+    QHash<QString, FileProgram> mPrograms; // By the ending of the file
     bool mClosed = false;
 };
 

@@ -224,7 +224,7 @@ QWidget *Workspace::makeLeft()
     mTree->setFiles([this](const QModelIndex &index) {
         const FileChange *file = mModel.file(index);
         return file && file->status != 'D' ? file->path : QString();
-    }, true, isLocal());
+    }, true, mSource);
 
     mAllowAgents = new QPushButton(tr("Agents"));
     mAllowAgents->setAccessibleName(mAllowAgents->text());
@@ -272,7 +272,7 @@ QWidget *Workspace::makeLeft()
     folders->setSpacing(0);
     leftLayout->addWidget(mFolders);
     leftLayout->addWidget(mTree, 3);
-    mFiles = new FilesPanel(&mModel, isLocal());
+    mFiles = new FilesPanel(&mModel, mSource);
     mFiles->hide();
     leftLayout->addWidget(mFiles, 3);
     mReview = new ReviewPanel(&mModel);
@@ -1846,7 +1846,9 @@ void Workspace::showContextMenu(const QPoint &pos)
 
 void Workspace::openInProgram(const Repo *repo, const QString &file)
 {
-    if (repo) {
+    if (repo && !isLocal()) {
+        emit programWanted(repo->path() + u'/' + file);
+    } else if (repo) {
         ActionLog::add(u"program"_s, {{u"repository"_s, repo->path()}, {u"file"_s, file}});
         QDesktopServices::openUrl(QUrl::fromLocalFile(repo->path() + u'/' + file));
     }
@@ -1866,11 +1868,10 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
         addShowInFiles(menu, repo, file);
     }
     addLogAction(menu, repo, file, true);
-    if (isLocal()) {
-        const QString program = programFor(file).name;
+    if (const QString program = mSource->program(file).name; isLocal() || !program.isEmpty()) {
         QAction *open = menu->addAction(program.isEmpty() ? tr("Open File") : tr("Open in %1").arg(QString(program).replace(u'&', "&&"_L1)), this,
                                         [this, repo = QPointer<Repo>(repo), file]() { openInProgram(repo, file); });
-        open->setToolTip(tr("With the program that the system has for it"));
+        open->setToolTip(isLocal() ? tr("With the program that the system has for it") : tr("It runs on the other computer, and its windows are here"));
         open->setEnabled(exists);
     }
     menu->addAction(tr("Copy Path"), this, [path]() { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });

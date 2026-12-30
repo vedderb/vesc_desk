@@ -266,6 +266,7 @@ void MainWindow::keepTerminals()
     for (Workspace *workspace : all) {
         workspace->keepTerminals();
     }
+    mHost->keepWindows();
 }
 
 MainWindow::~MainWindow()
@@ -973,7 +974,16 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 bool MainWindow::mayEnd()
 {
     const QList<Tab *> tabs = mOpen; // Agents can open others while a question is shown, and the user can close one
-    return std::all_of(tabs.cbegin(), tabs.cend(), [this](Tab *tab) { return !mOpen.contains(tab) || tab->mayEnd(); });
+    if (!std::all_of(tabs.cbegin(), tabs.cend(), [this](Tab *tab) { return !mOpen.contains(tab) || tab->mayEnd(); })) {
+        return false;
+    }
+#ifdef HAS_TERMINAL
+    const QStringList windows = mHost->windows();
+    return windows.isEmpty() || confirm(this, tr("Windows of Programs"), tr("Still open: %1.\nThey were opened from another computer and end too, and what is not saved "
+                                                                            "in them is lost. Go on?").arg(windows.join(", "_L1)));
+#else
+    return true;
+#endif
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

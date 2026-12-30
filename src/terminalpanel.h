@@ -26,6 +26,7 @@
 #include <QDeadlineTimer>
 #include <QMap>
 #include <QPointer>
+#include <QProcessEnvironment>
 #include <QTimer>
 #include <functional>
 
@@ -59,7 +60,8 @@ public:
     void setOpen(bool open, bool takeFocus = true);
     void toggle(); // With the keyboard: also goes to the terminal when it is open already
     void openAt(const Repo *repo);
-    Terminal *startAgent(const QString &agent, const QString &repo, const QString &folder); // claude or codex, in a terminal that is not used
+    // claude or codex, in a terminal that is not used. The environment is for a shell that is started for it, as with the ones below.
+    Terminal *startAgent(const QString &agent, const QString &repo, const QString &folder, const QProcessEnvironment &environment = {});
     void setTab(const QString &id) { mTab = id; } // Before load
     void colorsChanged();
 
@@ -83,12 +85,12 @@ public:
         QString writtenBy; // The agent that wrote what is at the prompt
     };
     QList<Shared> shared() const;
-    void startShared(Terminal *terminal); // When it was not seen yet
+    void startShared(Terminal *terminal, const QProcessEnvironment &environment); // When it was not seen yet
     void noticeShown(const Terminal *terminal); // On another computer, where the user can be about to type in it
     void noticeUse(const Terminal *terminal); // The user typed in it, here or there
-    Terminal *addShared(const Terminal *terminal);
+    Terminal *addShared(const Terminal *terminal, const QProcessEnvironment &environment);
     void closeShared(const Terminal *terminal, const QString &program); // Not when another program runs in it than the user knows
-    Terminal *sharedFor(const QString &repo); // Any one when it is empty
+    Terminal *sharedFor(const QString &repo, const QProcessEnvironment &environment); // Any one when it is empty
     FileLink find(const Terminal *terminal, const QString &link) const; // That the program in it wrote
     QString endQuestion(const QString &question, const QStringList &chats); // When programs run or chats work, and empty otherwise
 
@@ -114,7 +116,7 @@ private:
         QString writtenBy = {}; // The agent that wrote what is at the prompt, until the user does something with it
     };
 
-    void add(const QString &repo, const QString &folder, int at = -1);
+    void add(const QString &repo, const QString &folder, int at = -1, const QProcessEnvironment &environment = {});
     void point(const Terminal *terminal); // Out that it wants something, when it can not be seen
     QString folderOf(const Page &page) const; // Where it is now
     void addBeside(); // Where the current one is

@@ -21,6 +21,8 @@
 #define REMOTETAB_H
 
 #include "programcopy.h"
+#include "programwindows.h"
+#include "xpra.h"
 #include "remotelink.h"
 #include "sharedtab.h"
 #include "tab.h"
@@ -142,6 +144,9 @@ private:
     void add();
     void closeTerminal(int index); // Asks when something runs in it
     void placeChats();
+    void updateWindows(); // The button that tells what is missing for windows of programs
+    void showWindowsHelp();
+    void openInProgram(const QString &path);
 
     QString mFile;
     QString mId; // For the other program, also when it connects again
@@ -150,6 +155,7 @@ private:
     QToolButton *mAddPlace;
     TabBar *mTabs; // The terminals of the one in front
     QToolButton *mAdd;
+    QToolButton *mWindowsHelp;
     QLabel *mState;
     QPushButton *mUpdate; // When one of the two programs is newer
     QPushButton *mConnect;
@@ -162,6 +168,8 @@ private:
     Terminal *mQuestions = nullptr; // Of SSH, and what went wrong
     Shell *mSsh = nullptr;
     MessageLink *mLink = nullptr; // While it is connected
+    WindowClient *mWindows = nullptr; // The same
+    Xpra *mXpra = nullptr; // Since it was connected for the first time
     QByteArray mSaid; // By SSH
     QByteArray mStart;
     QString mError; // From the other program

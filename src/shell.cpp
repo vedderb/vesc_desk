@@ -196,7 +196,7 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
         mProcess->setProcessChannelMode(QProcess::ForwardedChannels);
         mProcess->setInputChannelMode(QProcess::ForwardedInputChannel);
     }
-    QProcessEnvironment env = shellEnvironment();
+    QProcessEnvironment env = mEnvironment.isEmpty() ? shellEnvironment() : mEnvironment;
     env.insert(u"REPOWATCH_TAB"_s, mTab); // See runAgentCommand()
     mProcess->setProcessEnvironment(env);
     mFolder = QFileInfo(folder).isDir() ? folder : QDir::homePath();
@@ -210,6 +210,7 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
     mProcess->start(command.isEmpty() ? userShell() : command[0], command.mid(1));
     const bool started = mProcess->waitForStarted();
     mShell = mProcess->processId();
+    writeMore(); // What was typed before
     return started;
 }
 
@@ -232,8 +233,8 @@ void Shell::read()
 
 void Shell::write(const QByteArray &bytes)
 {
+    mToWrite.append(bytes);
     if (mTerminal >= 0) {
-        mToWrite.append(bytes);
         writeMore();
     }
 }

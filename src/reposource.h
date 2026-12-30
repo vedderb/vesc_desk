@@ -21,6 +21,7 @@
 #define REPOSOURCE_H
 
 #include "diff.h"
+#include "fileprogram.h"
 #include "search.h"
 #include <QDateTime>
 #include <memory>
@@ -54,14 +55,16 @@ struct FileNow {
     QByteArray bytes; // Only when it is not as it was at the time that is known
 };
 
-// Where the repositories of a tab are: here, or on another computer, see RemoteSource. Everything waits until it is there, so it is
-// not for the thread of the user interface.
+// Where the repositories of a tab are: here, or on another computer, see RemoteSource. Everything else waits until it is there,
+// so it is not for the thread of the user interface.
 class RepoSource
 {
 public:
     virtual ~RepoSource() = default;
     static const std::shared_ptr<RepoSource> &local();
     virtual bool isLocal() const { return true; } // Or else nothing can be read from the paths
+    // That opens the file where it is. This does not wait, and is only for the thread of the user interface.
+    virtual const FileProgram &program(const QString &file) { return programFor(file); }
 
     virtual Diff diff(const DiffRequest &request, const CancelFlag &cancel);
     virtual QList<Branch> branches(const QString &path, const CancelFlag &cancel);

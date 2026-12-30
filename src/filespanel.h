@@ -37,7 +37,7 @@ class FilesPanel : public QWidget
     Q_OBJECT
 
 public:
-    FilesPanel(const RepoModel *repos, bool isLocal, QWidget *parent = nullptr);
+    FilesPanel(const RepoModel *repos, const std::shared_ptr<RepoSource> &source, QWidget *parent = nullptr);
     ~FilesPanel() override;
 
     void repoUpdated(Repo *repo);

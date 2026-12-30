@@ -91,7 +91,7 @@ private slots:
         qputenv("SHELL", "/bin/sh");
         qputenv("PS1", "$ ");
         QDir(mDir.path()).mkpath(u"bin"_s);
-        qputenv("PATH", mDir.path().toUtf8() + "/bin:" + qgetenv("PATH"));
+        setPath(mDir.path());
         mRepo = std::make_unique<TempRepo>(u"first"_s);
         mRepo->write(u"a.txt"_s, "a\n");
         mRepo->commit("Start");

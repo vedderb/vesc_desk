@@ -22,6 +22,7 @@
 
 #include "git.h"
 #include "programcopy.h"
+#include "programwindows.h"
 #include "remotelink.h"
 #include "sharedtab.h"
 #include <QElapsedTimer>
@@ -61,6 +62,8 @@ public:
     void take(QLocalSocket *socket, const QJsonObject &request); // From one that wants to connect
     QStringList names() const; // Of the computers that are connected
     void disconnectAll();
+    void keepWindows() { mWindows.keep(); } // Of programs, in the one that replaces this one
+    QStringList windows() const { return mWindows.titles(); }
 
     // Whether what is at the other end of a socket was started by the SSH server. Tests have none.
     std::function<bool(qintptr socket)> comesFromSsh;
@@ -107,6 +110,9 @@ private:
     void tell(Client *client);
     int idOf(Terminal *terminal, TerminalPanel *panel);
     void setOwner(int id, const QString &owner, QSize cells);
+    void moveWindows(int id, const QString &to); // Those of the programs in it are where the user types
+    void openTerminal(Client *client, Workspace *tab, const QString &repo, const QString &agent, const QString &folder);
+    Client *find(const QString &client) const;
     void sendOutput(int id, const QByteArray &bytes);
     void sendScreen(Client *client, int id); // When it needs one and can take it
     bool handleTab(Client *client, MessageLink::Type type, const QByteArray &bytes); // Whether it is about one
@@ -115,6 +121,7 @@ private:
     void open(Client *client, const QString &path, bool asPage);
     void opened(Client *client, const Tab *tab);
     void notOpened(Client *client, const QString &path);
+    void openInProgram(Client *client, const QString &path); // With its windows there
     void openTab(Client *client, const QString &id);
     void shareChats(Client *client, Workspace *tab); // And the agents
     void sendTo(Client *client, Workspace *tab, quint32 number, quint64 agent, bool isInTerminal, const QString &text);
@@ -136,6 +143,7 @@ private:
     QString mRun; // Another one each time that the program is started, where the terminals have other numbers
     QTimer mTimer;
     QThreadPool mPool; // For the questions
+    WindowHost mWindows;
 };
 
 #endif // REMOTEHOST_H

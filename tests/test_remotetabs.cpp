@@ -270,7 +270,7 @@ private slots:
         tabs()->setCurrentIndex(1);
         QTRY_VERIFY(there());
         Workspace *work = mMain->workspaces()[1];
-        work->terminals()->sharedFor(mSecond->path);
+        work->terminals()->sharedFor(mSecond->path, {});
         emit there()->terminalWanted(mSecond->path);
         QTRY_VERIFY(mTab->current() && mTab->current()->text().contains(u'$'));
         emit mTab->current()->typed("sleep 100\r");

@@ -79,7 +79,7 @@ private:
     qint64 mNewest = 0; // When the last change of all repositories was
 };
 
-// The row of what is selected has its color over the whole width. Files that another program is for have its icon, see programFor(),
+// The row of what is selected has its color over the whole width. Files that another program is for have its icon, see RepoSource::program(),
 // and a click on that opens them.
 class RepoTree : public QTreeView
 {
@@ -89,8 +89,9 @@ public:
     explicit RepoTree(QWidget *parent = nullptr);
 
     // Gives the file of a row, or nothing when it has none that can be opened. The letter for what happened to it can be before the icon.
-    void setFiles(const std::function<QString(const QModelIndex &)> &fileOf, bool hasLetter, bool isLocal);
+    void setFiles(const std::function<QString(const QModelIndex &)> &fileOf, bool hasLetter, const std::shared_ptr<RepoSource> &source);
     QRect iconRect(const QModelIndex &index) const; // Empty when it has none
+    FileProgram programOf(const QModelIndex &index) const;
     bool isIconUnderMouse(const QModelIndex &index) const { return index == mUnderMouse; }
 
 signals:
@@ -110,7 +111,7 @@ private:
 
     std::function<QString(const QModelIndex &)> mFileOf;
     bool mHasLetter = false;
-    bool mIsLocal = true;
+    std::shared_ptr<RepoSource> mSource = RepoSource::local();
     QPersistentModelIndex mUnderMouse, mPressed;
 };
 
@@ -124,7 +125,7 @@ struct RowPainter {
     void drawLeft(const QString &text, const QColor &color, const QFont &with, Qt::TextElideMode mode);
     void drawCounts(int added, int removed);
     void drawFile(const FileChange &file, bool strong, bool dotted, bool selected, const RepoTree *tree = nullptr, const QModelIndex &index = {}); // Without its age
-    void drawProgram(const QString &file, const RepoTree *tree, const QModelIndex &index); // Its icon, when it has one
+    void drawProgram(const RepoTree *tree, const QModelIndex &index); // Its icon, when it has one
     static int letterWidth(const QFontMetrics &metrics); // With the dot before it
     void drawRepo(const Repo *repo);
     int ageWidth() const { return metrics.horizontalAdvance(QStringLiteral("000 min")); }

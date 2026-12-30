@@ -322,6 +322,7 @@ std::shared_ptr<RemoteSource> RemoteSource::make()
 void RemoteSource::setLink(MessageLink *link)
 {
     mLink = link;
+    mPrograms.removeIf([](const auto &one) { return one->name.isEmpty(); }); // The answer can be lost
     if (link) {
         QList<quint32> numbers;
         {
@@ -331,6 +332,43 @@ void RemoteSource::setLink(MessageLink *link)
         for (const quint32 number : std::as_const(numbers)) {
             send(number);
         }
+    }
+}
+
+const FileProgram &RemoteSource::program(const QString &file)
+{
+    static const FileProgram none;
+    const QString ending = programEnding(file);
+    if (ending.isEmpty()) {
+        return none;
+    }
+    const auto found = mPrograms.constFind(ending);
+    if (found != mPrograms.cend()) {
+        return *found;
+    }
+    if (mLink) {
+        mPrograms.insert(ending, FileProgram()); // It is only asked once
+        mLink->send(MessageLink::WhichProgram, ending);
+    }
+    return none;
+}
+
+QByteArray RemoteSource::programOf(const QString &ending)
+{
+    constexpr int size = 64; // Enough for a large font on a screen with a high resolution
+    const FileProgram &program = programFor(u'a' + ending);
+    return packMessage(ending, program.name, program.icon.pixmap(size, size).toImage());
+}
+
+void RemoteSource::programTold(const QByteArray &bytes)
+{
+    QString ending;
+    FileProgram program;
+    QImage icon;
+    if (readMessage(bytes, ending, program.name, icon) && !program.name.isEmpty()) {
+        program.icon = QIcon(QPixmap::fromImage(icon));
+        mPrograms.insert(ending, program);
+        emit programsChanged();
     }
 }
 

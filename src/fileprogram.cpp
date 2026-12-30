@@ -131,20 +131,33 @@ static FileProgram findFor(const QString &)
 }
 #endif
 
-const FileProgram &programFor(const QString &file)
+QString programEnding(const QString &file)
 {
-    static const FileProgram none;
-    static QHash<QString, FileProgram> known; // For each ending, as there can be thousands of files
+    static QHash<QString, bool> shown; // Here, for each ending, as there can be thousands of files
     const QString name = file.section(u'/', -1);
     const qsizetype dot = name.lastIndexOf(u'.');
     if (dot <= 0) {
-        return none;
+        return QString();
     }
     const QString ending = name.mid(dot).toLower();
+    auto found = shown.constFind(ending);
+    if (found == shown.cend()) {
+        found = shown.insert(ending, languageOf(file) != Language::None || isPicture(file) || isMarkdown(file));
+    }
+    return *found ? QString() : ending;
+}
+
+const FileProgram &programFor(const QString &file)
+{
+    static const FileProgram none;
+    static QHash<QString, FileProgram> known;
+    const QString ending = programEnding(file);
+    if (ending.isEmpty()) {
+        return none;
+    }
     auto found = known.constFind(ending);
     if (found == known.cend()) {
-        const bool isShown = languageOf(file) != Language::None || isPicture(file) || isMarkdown(file);
-        found = known.insert(ending, isShown ? FileProgram() : findFor(name));
+        found = known.insert(ending, findFor(u'a' + ending));
     }
     return found->icon.isNull() || found->name.isEmpty() ? none : *found;
 }
