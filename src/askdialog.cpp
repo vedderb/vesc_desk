@@ -105,8 +105,8 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
     }
     Location current = viewer ? viewer->current() : Location();
     if (current.repo) {
-        const DiffView::Selection selected = viewer->view()->selection();
-        if (viewer->view()->textCursor().hasSelection() && !selected.code.isEmpty()) {
+        const DiffView::Selection selected = viewer->selectedView()->selection();
+        if (viewer->selectedView()->textCursor().hasSelection() && !selected.code.isEmpty()) {
             Location lines = current;
             lines.path = selected.file.isEmpty() ? current.path : selected.file;
             lines.firstLine = selected.firstLine;

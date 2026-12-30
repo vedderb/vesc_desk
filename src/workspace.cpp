@@ -492,6 +492,7 @@ void Workspace::makeMenu()
 
     menu.startGroup(tr("This File"));
     menu.add(u"page"_s, tr("Changes or Whole File"), Qt::CTRL | Qt::Key_D, [this]() { mViewer->toggleWholeFile(); });
+    menu.add(u"sides-joined"_s, tr("Side by Side"), Qt::CTRL | Qt::SHIFT | Qt::Key_D, [this]() { mViewer->toggleSides(); });
     menu.add(u"comment"_s, tr("Comment on Selected Lines"), Qt::CTRL | Qt::Key_M, [this]() { mViewer->startComment(); });
     menu.add(u"pin"_s, tr("Keep Open"), Qt::CTRL | Qt::Key_K, [this]() { mViewer->open(mViewer->current(), Viewer::Keep); });
     menu.add(u"close"_s, tr("Close"), Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
@@ -747,7 +748,7 @@ void Workspace::updateAgents()
 void Workspace::search()
 {
     // What is selected, or what was searched before
-    const QString selected = mViewer->view()->textCursor().selectedText().trimmed();
+    const QString selected = mViewer->selectedView()->textCursor().selectedText().trimmed();
     if (!selected.isEmpty() && selected.size() < 100 && !selected.contains(QChar::ParagraphSeparator)) {
         mSearchText = selected;
     }
@@ -796,6 +797,7 @@ void Workspace::load()
     auto choice = [&](QLatin1StringView name, const QVariant &normal) { return mSettings.value(name, last.value(name, normal)); };
     mModel.setOrder({choice("sortByName"_L1, false).toBool(), qMax(0, choice("olderHours"_L1, ListOrder().olderHours).toInt())});
     mUntracked = choice("untracked"_L1, true).toBool();
+    mViewer->setSides(Sides(qBound(0, choice("sides"_L1, 0).toInt(), int(Sides::Aligned))));
     const int count = mSettings.beginReadArray("repositories"_L1);
     for (int i = 0; i < count; i++) {
         mSettings.setArrayIndex(i);
@@ -907,6 +909,7 @@ void Workspace::saveSession()
     mSettings.setValue("wish"_L1, mWish);
     mSettings.setValue("reviewing"_L1, mList == Review);
     mSettings.setValue("files"_L1, mList == Files);
+    mSettings.setValue("sides"_L1, int(mViewer->sides()));
     mFiles->save(mSettings);
     mSettings.setValue("reviewed"_L1, mReview->repo() ? mReview->repo()->path() : QString());
     mSettings.setValue("describing"_L1, mRight->currentWidget() != mViewer || mDescriptionWanted);

@@ -25,7 +25,8 @@
 #include "startpage.h"
 #include "tabbar.h"
 #include "mainmenu.h"
-#include "diffview.h"
+#include "diffpanes.h"
+#include "comments.h"
 #include "config.h"
 #include "filespanel.h"
 #include "repomodel.h"
@@ -1141,6 +1142,123 @@ private slots:
         QCOMPARE(list->currentIndex(), row);
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(row).center());
         QVERIFY(window.viewer()->current().commit.isEmpty());
+    }
+
+    void sideBySide()
+    {
+        applyTheme(false);
+        TempHome home;
+        TempRepo repo;
+        const QByteArray wide(300, 'w');
+        repo.write(u"a.txt"_s, numbered(1, 100) + wide + "\n" + numbered(101, 400));
+        repo.write(u"b.txt"_s, "same\n");
+        repo.commit("Start");
+        repo.write(u"a.txt"_s, numbered(1, 50) + "new\n" + numbered(51, 100) + "short\n" + numbered(121, 400));
+        const QString settings = home.dir.path() + u"/sides.repowatch"_s;
+        {
+            Workspace window(settings);
+            window.resize(1000, 500);
+            window.show();
+            Repo *one = window.addRepo(repo.path);
+            QTRY_VERIFY(one->hasState());
+            Viewer *viewer = window.viewer();
+            auto *panes = window.findChild<DiffPanes *>();
+            DiffView *now = panes->now(), *before = panes->before();
+            auto *map = window.findChild<ChangeMap *>();
+            viewer->open({one, u"a.txt"_s, true});
+            QTRY_VERIFY(shown(window).startsWith(u"line 1\n"_s));
+            QVERIFY(!before->isVisible());
+            QVERIFY(map->isVisible());
+
+            // At the same line, also when it goes back
+            now->verticalScrollBar()->setValue(200);
+            const int line = now->visibleNumbers().first;
+            viewer->chooseSides(Sides::Aligned);
+            QTRY_VERIFY(before->isVisible());
+            QCOMPARE(now->visibleNumbers().first, line);
+            QCOMPARE(now->blockCount(), before->blockCount());
+            QCOMPARE(before->verticalScrollBar()->value(), now->verticalScrollBar()->value());
+            QCOMPARE(before->verticalScrollBar()->maximum(), now->verticalScrollBar()->maximum());
+
+            // They scroll together
+            before->verticalScrollBar()->setValue(95);
+            QCOMPARE(now->verticalScrollBar()->value(), 95);
+            now->verticalScrollBar()->setValue(now->verticalScrollBar()->maximum());
+            QCOMPARE(before->verticalScrollBar()->value(), now->verticalScrollBar()->value());
+            QCOMPARE(before->verticalScrollBar()->maximum(), now->verticalScrollBar()->maximum());
+            before->verticalScrollBar()->setValue(95);
+            QTRY_VERIFY(before->horizontalScrollBar()->maximum() > 0);
+            before->horizontalScrollBar()->setValue(before->horizontalScrollBar()->maximum());
+            QCOMPARE(before->horizontalScrollBar()->value(), before->horizontalScrollBar()->maximum());
+            QCOMPARE(before->viewport()->height(), now->viewport()->height());
+
+            // The strip goes to a place
+            window.setFollow(true);
+            QTest::mouseClick(map, Qt::LeftButton, {}, QPoint(3, map->height() - 1));
+            QCOMPARE(now->verticalScrollBar()->value(), now->verticalScrollBar()->maximum());
+            QVERIFY(!window.follow());
+
+            // A comment on what was removed, which is only selected on one side
+            now->selectAll();
+            QTextCursor cursor = before->document()->find(u"line 110"_s);
+            before->setTextCursor(cursor);
+            QCOMPARE(viewer->selectedView(), before);
+            QVERIFY(!now->textCursor().hasSelection());
+            QCOMPARE(before->selection().code, u"- line 110"_s);
+            viewer->startComment();
+            window.findChild<QPlainTextEdit *>(u"wish"_s)->setPlainText(u"Why?"_s);
+            for (QPushButton *button : window.findChild<CommentBox *>()->findChildren<QPushButton *>()) {
+                if (button->text() == u"Add"_s) {
+                    button->click();
+                }
+            }
+            QCOMPARE(viewer->comments().size(), 1);
+            QCOMPARE(viewer->comments()[0].code, u"- line 110"_s);
+            QCOMPARE(viewer->comments()[0].location.path, u"a.txt"_s);
+
+            // Both change with the file
+            repo.write(u"a.txt"_s, numbered(1, 50) + "newer\n" + numbered(53, 100) + "short\n" + numbered(121, 400));
+            QTRY_VERIFY(shown(window).contains(u"newer"_s));
+            QCOMPARE(now->blockCount(), before->blockCount());
+            QVERIFY(before->toPlainText().contains(u"line 51"_s));
+            window.grab();
+
+            // Joined with bands, and still at the same line
+            now->verticalScrollBar()->setValue(200);
+            const int second = now->visibleNumbers().first;
+            viewer->chooseSides(Sides::Joined);
+            QTRY_VERIFY(now->blockCount() != before->blockCount());
+            QCOMPARE(now->visibleNumbers().first, second);
+            QCOMPARE(before->blockCount(), 401);
+            const auto text = [](DiffView *view, int row) { return view->document()->findBlockByNumber(view->verticalScrollBar()->value() + row).text(); };
+            QCOMPARE(text(before, 10), text(now, 10));
+            QCOMPARE(qRound(before->topOf(210)), qRound(now->topOf(210 + now->blockCount() - before->blockCount())));
+            before->verticalScrollBar()->setValue(300);
+            QCOMPARE(text(before, 10), u"line 310"_s);
+            QCOMPARE(text(now, 10), u"line 310"_s);
+            now->verticalScrollBar()->setValue(now->verticalScrollBar()->maximum());
+            QCOMPARE(before->verticalScrollBar()->value(), before->verticalScrollBar()->maximum());
+            before->verticalScrollBar()->setValue(0);
+            QCOMPARE(now->verticalScrollBar()->value(), 0);
+            window.grab();
+
+            // Without a change there is only one
+            viewer->open({one, u"b.txt"_s, true});
+            QTRY_COMPARE(shown(window), u"same"_s);
+            QVERIFY(!before->isVisible());
+            viewer->goBack();
+            QTRY_VERIFY(before->isVisible());
+            viewer->toggleWholeFile();
+            QTRY_VERIFY(shown(window).startsWith(u"@@"_s));
+            QVERIFY(before->isVisible());
+            window.saveAll();
+        }
+        Workspace window(settings);
+        window.show();
+        QCOMPARE(window.viewer()->sides(), Sides::Joined);
+        QTRY_VERIFY(window.findChild<DiffPanes *>()->before()->isVisible());
+        window.viewer()->toggleSides();
+        QTRY_VERIFY(!window.findChild<DiffPanes *>()->before()->isVisible());
     }
 
     // All files in their folders, also those that did not change

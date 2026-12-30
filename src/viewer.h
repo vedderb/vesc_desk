@@ -29,6 +29,7 @@
 #include <QWidget>
 
 class CommentBox;
+class DiffPanes;
 class DiffView;
 class QMenu;
 class QCheckBox;
@@ -56,7 +57,12 @@ public:
     Location current() const; // Also with where it is scrolled to
     QList<Location> openTabs() const; // In their order
     QList<Location> keptTabs() const;
-    DiffView *view() const { return mView; }
+    DiffView *view() const { return mView; } // With what is there now
+    DiffView *selectedView() const; // Side by side it can be the other one
+    Sides sides() const { return mSides; }
+    void setSides(Sides sides);
+    void chooseSides(Sides sides); // By the user
+    void toggleSides(); // The same, between one text and how it was side by side the last time
 
     struct Tab {
         Location location;
@@ -113,6 +119,9 @@ private:
     void load(); // Another location is shown
     void updateTabs();
     void updateHeader();
+    void updateSymbols();
+    void reloadHere(); // Another way to show the same, at the same line
+    void showSides(); // How they can be shown
     void showBases(); // What to compare with
     void showBaseMenu(Repo *shown, const QList<Branch> &branches);
     void find(bool backward);
@@ -128,7 +137,10 @@ private:
     QCheckBox *mWholeFile;
     QPushButton *mFolder; // Which one of the repository is shown, beside all changes
     QPushButton *mBase;
-    DiffView *mView;
+    QPushButton *mSidesButton;
+    Sides mSides = Sides::One;
+    DiffPanes *mPanes;
+    DiffView *mView; // Of the panes
     QWidget *mFindBar;
     QLineEdit *mFindText;
 
@@ -155,6 +167,7 @@ private:
     QTimer mSlow;
     bool mScrollToChange = false;
     QString mScrollToFile;
+    int mScrollToLine = 0; // In this file, or in the only one
 };
 
 #endif // VIEWER_H

@@ -87,6 +87,38 @@ DiffView::DiffView(QWidget *parent) : QPlainTextEdit(parent), mGutter(new Gutter
     });
 }
 
+void DiffView::setSide(Side side)
+{
+    if (side != mSide) {
+        mSide = side;
+        updateGutter();
+    }
+}
+
+double DiffView::topOf(int line) const
+{
+    const QTextBlock first = firstVisibleBlock();
+    const QRectF rect = blockBoundingGeometry(first).translated(contentOffset()); // All lines are as high
+    return rect.top() + (line - first.blockNumber()) * rect.height();
+}
+
+void DiffView::setGaps(const QList<int> &gaps)
+{
+    mGaps = gaps;
+    viewport()->update();
+    mGutter->update();
+}
+
+void DiffView::paintGaps(QPainter &painter, int width)
+{
+    for (const int line : std::as_const(mGaps)) {
+        const double top = topOf(line);
+        if (top > -2 && top < viewport()->height() + 2) {
+            painter.fillRect(QRectF(0, top - 1, width, 2), mSide == Before ? colors().addedMark : colors().removedMark);
+        }
+    }
+}
+
 void DiffView::updateTabWidth()
 {
     setTabStopDistance(4 * QFontMetricsF(font()).horizontalAdvance(u' '));
@@ -112,6 +144,7 @@ static QString joinLines(const QList<DiffLine> &lines, qsizetype first, qsizetyp
 void DiffView::clearDiff(const QString &message)
 {
     mLines.clear();
+    mGaps.clear();
     mCommented.clear();
     clear();
     setPlaceholderText(message);
@@ -257,15 +290,21 @@ DiffView::Selection DiffView::selection() const
     for (int i = blocks.second + 1; selection.firstLine == 0 && i < mLines.size() && mLines[i].kind != DiffLine::File; i++) {
         selection.firstLine = selection.lastLine = mLines[i].newNumber;
     }
-    for (int i = std::min(blocks.first, int(mLines.size()) - 1); i >= 0 && selection.file.isEmpty(); i--) {
-        if (mLines[i].kind == DiffLine::File) {
-            selection.file = document()->findBlockByNumber(i).text();
-        }
-    }
+    selection.file = fileAt(blocks.first);
     const QRectF first = blockBoundingGeometry(document()->findBlockByNumber(blocks.first)).translated(contentOffset());
     const QRectF last = blockBoundingGeometry(document()->findBlockByNumber(blocks.second)).translated(contentOffset());
     selection.rect = first.united(last).toAlignedRect().translated(viewport()->pos());
     return selection;
+}
+
+void DiffView::clearSelection()
+{
+    const int top = verticalScrollBar()->value(), left = horizontalScrollBar()->value();
+    QTextCursor cursor = textCursor();
+    cursor.clearSelection();
+    setTextCursor(cursor); // This scrolls to it
+    verticalScrollBar()->setValue(top);
+    horizontalScrollBar()->setValue(left);
 }
 
 bool DiffView::hasNumber(int number) const
@@ -480,6 +519,26 @@ int DiffView::findFile(const QString &path) const
     return -1;
 }
 
+QString DiffView::fileAt(int line) const
+{
+    for (int i = std::min(line, int(mLines.size()) - 1); i >= 0; i--) {
+        if (mLines[i].kind == DiffLine::File) {
+            return document()->findBlockByNumber(i).text();
+        }
+    }
+    return QString();
+}
+
+int DiffView::findNumberIn(const QString &file, int number) const
+{
+    for (qsizetype i = file.isEmpty() ? 0 : std::max(0, findFile(file)); i < mLines.size(); i++) {
+        if (mLines[i].newNumber >= number) {
+            return int(i);
+        }
+    }
+    return -1;
+}
+
 QColor DiffView::lineColor(DiffLine::Kind kind) const
 {
     const Colors &c = colors();
@@ -490,6 +549,7 @@ QColor DiffView::lineColor(DiffLine::Kind kind) const
     case DiffLine::File: return c.fileLine;
     case DiffLine::Note: return c.noteRow;
     case DiffLine::Info: return c.infoLine;
+    case DiffLine::Blank: return c.infoLine;
     default: return QColor();
     }
 }
@@ -517,14 +577,17 @@ void DiffView::paintEvent(QPaintEvent *event)
             if (color.isValid()) {
                 painter.fillRect(QRectF(0, rect.top(), viewport()->width(), rect.height()), color);
             }
-            if (line.markLength > 0 && block.layout()->lineCount() > 0) {
+            if (!line.marks.isEmpty() && block.layout()->lineCount() > 0) {
                 const QTextLine text = block.layout()->lineAt(0);
-                const qreal from = text.cursorToX(line.markStart);
-                const qreal to = text.cursorToX(line.markStart + line.markLength);
-                const QColor mark = line.kind == DiffLine::Added ? colors().addedMark : colors().removedMark;
-                painter.fillRect(QRectF(rect.left() + from, rect.top(), to - from, rect.height()), mark);
+                const QColor markColor = line.kind == DiffLine::Added ? colors().addedMark : colors().removedMark;
+                for (const DiffLine::Mark &mark : line.marks) {
+                    const qreal from = text.cursorToX(mark.start);
+                    const qreal to = text.cursorToX(mark.start + mark.length);
+                    painter.fillRect(QRectF(rect.left() + from, rect.top(), to - from, rect.height()), markColor);
+                }
             }
         });
+        paintGaps(painter, viewport()->width());
     }
     QPlainTextEdit::paintEvent(event);
 }
@@ -550,18 +613,23 @@ void DiffView::paintGutter(QPaintEvent *event)
             }
         };
         int left = space;
-        if (mHasOldNumbers) {
+        if (mSide == Before || (mSide == Both && mHasOldNumbers)) {
             drawNumber(line.oldNumber, left + mNumberWidth);
             left += mNumberWidth + space;
         }
-        drawNumber(line.newNumber, left + mNumberWidth);
-        left += mNumberWidth + space;
+        if (mSide != Before) {
+            drawNumber(line.newNumber, left + mNumberWidth);
+            left += mNumberWidth + space;
+        }
         if (line.kind == DiffLine::Added || line.kind == DiffLine::Removed) {
             painter.setPen(line.kind == DiffLine::Added ? colors().added : colors().removed);
             painter.drawText(QRectF(left, rect.top(), space, rect.height()),
                              Qt::AlignCenter, line.kind == DiffLine::Added ? u"+"_s : u"−"_s);
         } else if (line.changed) {
             painter.fillRect(QRectF(left + space / 2, rect.top(), 3, rect.height()), colors().changedLine);
+        }
+        if (line.removedAbove) {
+            painter.fillRect(QRectF(left - space / 2, rect.top() - 1, 2 * space, 2), colors().removed);
         }
         if (mCommented.contains(block.blockNumber())) {
             painter.fillRect(QRectF(mGutter->width() - 3, rect.top(), 3, rect.height()), colors().accent);
@@ -570,6 +638,7 @@ void DiffView::paintGutter(QPaintEvent *event)
             painter.fillRect(QRectF(0, rect.top(), 4, rect.height()), colors().noteLine);
         }
     });
+    paintGaps(painter, mGutter->width());
 }
 
 void DiffView::updateGutter()
@@ -583,7 +652,7 @@ void DiffView::updateGutter()
     const int digit = fontMetrics().horizontalAdvance(u'0');
     mNumberWidth = int(QString::number(highest).size()) * digit;
     const int space = fontMetrics().horizontalAdvance(u' ');
-    const int width = mLines.isEmpty() ? 0 : (mHasOldNumbers ? 2 : 1) * (mNumberWidth + space) + 3 * space;
+    const int width = mLines.isEmpty() ? 0 : (mSide == Both && mHasOldNumbers ? 2 : 1) * (mNumberWidth + space) + 3 * space;
     setViewportMargins(width, 0, 0, 0);
     mGutter->setGeometry(contentsRect().left(), contentsRect().top(), width, viewport()->height());
     mGutter->update();

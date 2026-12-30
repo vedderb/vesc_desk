@@ -121,8 +121,9 @@ private slots:
         QCOMPARE(d.lines[4].oldNumber, 10);
         QCOMPARE(d.lines[4].newNumber, 0);
         QCOMPARE(d.lines[5].newNumber, 10);
-        QCOMPARE(d.lines[5].markStart, 5);
-        QCOMPARE(d.lines[5].markLength, 3);
+        QCOMPARE(d.lines[5].marks.size(), 1);
+        QCOMPARE(d.lines[5].marks[0].start, 5);
+        QCOMPARE(d.lines[5].marks[0].length, 3);
         QCOMPARE(d.lines.last().newNumber, 21);
         QCOMPARE(text(diff(repo, state, u"removed.txt"_s)), QStringList({u"@@@ -1 +0,0 @@"_s, u"-gone"_s}));
         QCOMPARE(text(diff(repo, state, u"new name.txt"_s)), QStringList({u"iRenamed from old name.txt"_s}));
@@ -614,6 +615,166 @@ private slots:
         listSubjects(repo.path);
         searchLines(repo.path, parseQuery(u"text"_s), true, {});
         QCOMPARE(snapshot(), before);
+    }
+
+    // The words that are different are marked, also when there are more lines on one side
+    void marks()
+    {
+        const QByteArray start = "diff --git a/a.md b/a.md\n--- a/a.md\n+++ b/a.md\n@@ -1,3 +1,4 @@\n";
+        const auto marked = [](const DiffLine &line) {
+            QStringList parts;
+            for (const DiffLine::Mark &mark : line.marks) {
+                parts.append(line.text.mid(mark.start, mark.length));
+            }
+            return parts;
+        };
+        const auto lines = parseDiff(start + "-1. Open the list\n-2. On **LogView**, tap **File**.\n-3. Tap the folder **log_can** and then the log.\n"
+                                     "+1. Open the list\n+2. Select **Express** somewhere else.\n+3. On **LogView**, tap **File**.\n"
+                                     "+4. Tap the folder `example_logs` and then a log.\n", 100).value(u"a.md"_s);
+        QCOMPARE(lines.size(), 8);
+        QCOMPARE(marked(lines[1]), QStringList());
+        QCOMPARE(marked(lines[2]), QStringList({u"2"_s}));
+        QCOMPARE(marked(lines[3]), QStringList({u"3"_s, u"**log_can**"_s, u"the"_s}));
+        QCOMPARE(marked(lines[5]), QStringList()); // It is all new
+        QCOMPARE(marked(lines[6]), QStringList({u"3"_s}));
+        QCOMPARE(marked(lines[7]), QStringList({u"4"_s, u"`example_logs`"_s, u"a"_s}));
+
+        // Very long lines and many of them are not a problem
+        QByteArray removed = "-", added = "+", many;
+        for (int i = 0; i < 900; i++) {
+            removed += "a ";
+            added += "b ";
+            many += "-line " + QByteArray::number(i) + '\n';
+        }
+        for (int i = 0; i < 900; i++) {
+            many += "+line " + QByteArray::number(i + 5000) + '\n';
+        }
+        QCOMPARE(parseDiff("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n" + removed + "\n" + added + "\n", 100).value(u"a"_s).size(), 3);
+        QCOMPARE(parseDiff("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,900 +1,900 @@\n" + many, 5000).value(u"a"_s).size(), 1801);
+    }
+
+    // What was removed is beside what was added for it, and both sides have as many lines
+    void sideBySide()
+    {
+        TempRepo repo;
+        repo.write(u"a.txt"_s, numbered(1, 40));
+        repo.write(u"b.txt"_s, "b\n");
+        repo.commit();
+        QByteArray text = numbered(1, 9) + "ten\n" + numbered(13, 20) + "new\nnew\n" + numbered(21, 39); // Without 11, 12 and 40
+        repo.write(u"a.txt"_s, text);
+        repo.write(u"c.txt"_s, "c\n");
+        const RepoState state = read(repo, false);
+        const auto side = [](const QList<DiffLine> &lines, int DiffLine::*number) {
+            QByteArray text;
+            int last = 0;
+            for (const DiffLine &line : lines) {
+                if (line.kind == DiffLine::Context || line.kind == DiffLine::Added || line.kind == DiffLine::Removed) {
+                    [&]() { QVERIFY(line.*number > last); }();
+                    last = line.*number;
+                    text += line.text.toUtf8() + '\n';
+                }
+            }
+            return text;
+        };
+        DiffRequest request;
+        request.path = repo.path;
+        request.against = state.against;
+        request.file = u"a.txt"_s;
+        for (const FileChange &file : state.files) {
+            if (file.path == request.file) {
+                request.files = {file};
+            }
+        }
+        request.wholeFile = true;
+        const Diff one = readDiff(request);
+        QVERIFY(one.before.isEmpty());
+        QVERIFY(one.lines[9].changed && !one.lines[10].changed && one.lines[18].changed);
+        QVERIFY(one.lines[38].removedAbove && !one.lines[10].removedAbove);
+
+        request.sides = Sides::Aligned;
+        request.firstLine = request.lastLine = 10;
+        request.note = u"Here"_s;
+        const Diff whole = readDiff(request);
+        QCOMPARE(whole.lines.size(), whole.before.size());
+        QCOMPARE(side(whole.lines, &DiffLine::newNumber), text);
+        QCOMPARE(side(whole.before, &DiffLine::oldNumber), numbered(1, 40));
+        QCOMPARE(whole.lines[9].kind, DiffLine::Note);
+        QCOMPARE(whole.before[9].text, QString());
+        QCOMPARE(whole.lines[10].text, u"ten"_s);
+        QCOMPARE(whole.before[10].text, u"line 10"_s);
+        QCOMPARE(whole.lines[11].kind, DiffLine::Blank);
+        QCOMPARE(whole.before[11].text, u"line 11"_s);
+
+        // Joined, each side is as it is
+        request.sides = Sides::Joined;
+        const Diff joined = readDiff(request);
+        QCOMPARE(joined.before.size(), 40);
+        QCOMPARE(joined.lines.size(), 40); // With the note
+        QCOMPARE(side(joined.lines, &DiffLine::newNumber), text);
+        QCOMPARE(side(joined.before, &DiffLine::oldNumber), numbered(1, 40));
+        QCOMPARE(joined.blocks.size(), 4);
+        const auto is = [&joined](int index, int before, int beforeCount, int now, int nowCount, bool isNote = false) {
+            const DiffBlock &b = joined.blocks[index];
+            return b.before == before && b.beforeCount == beforeCount && b.now == now && b.nowCount == nowCount && b.isNote == isNote;
+        };
+        QVERIFY(is(0, 9, 0, 9, 1, true));
+        QVERIFY(is(1, 9, 3, 10, 1));
+        QVERIFY(is(2, 20, 0, 19, 2));
+        QVERIFY(is(3, 39, 1, 40, 0));
+        request.firstLine = request.lastLine = 20; // In a block
+        const Diff inBlock = readDiff(request);
+        QCOMPARE(inBlock.blocks.size(), 3);
+        QCOMPARE(inBlock.blocks[1].nowCount, 3);
+        QCOMPARE(inBlock.blocks[2].now, 40);
+        request.sides = Sides::Aligned;
+
+        // Only the changes, of one and of all files
+        request.wholeFile = false;
+        request.note.clear();
+        const Diff changes = readDiff(request);
+        QCOMPARE(changes.lines.size(), changes.before.size());
+        QCOMPARE(changes.lines[0].kind, DiffLine::Hunk);
+        QCOMPARE(changes.before[0].text, changes.lines[0].text);
+        request.file.clear();
+        request.files = state.files;
+        request.withHeaders = true;
+        const Diff all = readDiff(request);
+        QCOMPARE(all.lines.size(), all.before.size());
+        QCOMPARE(all.before[0].text, u"a.txt"_s);
+
+        // There is only one side of a file that is new or did not change
+        request.withHeaders = false;
+        for (const QString &name : {u"b.txt"_s, u"c.txt"_s}) {
+            request.file = name;
+            request.files.clear();
+            for (const FileChange &file : state.files) {
+                if (file.path == name) {
+                    request.files = {file};
+                }
+            }
+            for (const bool wholeFile : {false, true}) {
+                request.wholeFile = wholeFile;
+                QVERIFY(readDiff(request).before.isEmpty());
+            }
+        }
+
+        // In a commit
+        repo.commit();
+        request.file = u"a.txt"_s;
+        request.files.clear();
+        request.commit = u"HEAD"_s;
+        for (const bool wholeFile : {false, true}) {
+            request.wholeFile = wholeFile;
+            const Diff commit = readDiff(request);
+            QVERIFY(!commit.before.isEmpty());
+            QCOMPARE(commit.lines.size(), commit.before.size());
+            if (wholeFile) {
+                QCOMPARE(side(commit.lines, &DiffLine::newNumber), text);
+            }
+        }
+        request.sides = Sides::One;
+        const Diff marked = readDiff(request);
+        QVERIFY(marked.lines[9].changed && !marked.lines[10].changed && marked.lines[38].removedAbove);
     }
 
     void allFiles()

@@ -128,6 +128,26 @@ int main(int argc, char *argv[])
     window.viewer()->goBack();
     QTest::qWait(300);
 
+    // Side by side, the changes and the whole file
+    window.viewer()->setSides(Sides::Joined);
+    QTest::qWait(500);
+    main.grab().save(to + u"sides-changes.png"_s);
+    window.viewer()->toggleWholeFile();
+    QTest::qWait(500);
+    main.grab().save(to + u"sides.png"_s);
+    window.viewer()->setSides(Sides::Aligned);
+    QTest::qWait(500);
+    main.grab().save(to + u"sides-aligned.png"_s);
+    window.findChild<QPushButton *>(u"sides"_s)->click();
+    QTest::qWait(300);
+    if (auto *menu = window.findChild<QMenu *>(u"sidesMenu"_s)) {
+        menu->grab().save(to + u"sides-menu.png"_s);
+        menu->close();
+    }
+    window.viewer()->setSides(Sides::One);
+    window.viewer()->toggleWholeFile();
+    QTest::qWait(500);
+
     // The menus of the list and of what is compared with
     for (QPushButton *button : window.findChildren<QPushButton *>()) {
         const bool isView = button->accessibleName() == u"View"_s;

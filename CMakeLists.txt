@@ -72,6 +72,7 @@ add_library(core STATIC
     src/reviewpanel.cpp src/reviewpanel.h
     src/textchanges.cpp src/textchanges.h
     src/diffview.cpp src/diffview.h
+    src/diffpanes.cpp src/diffpanes.h
     src/location.cpp src/location.h
     src/listbar.cpp src/listbar.h
     src/offerdialog.cpp src/offerdialog.h

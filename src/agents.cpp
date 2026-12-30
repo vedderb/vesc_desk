@@ -508,7 +508,7 @@ QString Agents::status() const
     } else {
         text = (mWorkspace->isVisible() ? u"The user sees:\n"_s : u"The user is in another tab now. This one shows:\n"_s) + describe(current);
         const auto visible = viewer->view()->visibleNumbers();
-        const auto selected = viewer->view()->selectedNumbers();
+        const auto selected = viewer->selectedView()->selectedNumbers();
         if (!current.path.isEmpty() && visible.first > 0) {
             text += u"  on the screen:%1\n"_s.arg(lineRange(visible.first, visible.second));
         }

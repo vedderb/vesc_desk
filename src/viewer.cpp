@@ -20,8 +20,10 @@
 #include "viewer.h"
 #include "actionlog.h"
 #include "comments.h"
+#include "config.h"
 #include "dialogs.h"
-#include "diffview.h"
+#include "diffpanes.h"
+#include "symbols.h"
 #include "tabbar.h"
 #include "repomodel.h"
 #include "theme.h"
@@ -100,8 +102,15 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mBase->setToolTip(tr("The branch that is checked out here, and what it is compared with. Click to compare with the last commit or "
                          "with another branch. Nothing is checked out."));
     mBase->setFocusPolicy(Qt::NoFocus);
-    mView = new DiffView;
-    mView->setAcceptDrops(false); // They go to the window
+    mSidesButton = new QPushButton;
+    mSidesButton->setObjectName(u"sides"_s);
+    mSidesButton->setCheckable(true); // Only to show that it is on
+    mSidesButton->setAccessibleName(tr("Side by Side"));
+    mSidesButton->setToolTip(tr("Show the text as it was before beside the one that is there now, or both in one text.\n"
+                                "Ctrl+Shift+D switches between one text and side by side."));
+    mSidesButton->setFocusPolicy(Qt::NoFocus);
+    mPanes = new DiffPanes;
+    mView = mPanes->now();
 
     mCommentBox = new CommentBox(this);
 
@@ -133,6 +142,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     bar->addSpacing(3);
     bar->addWidget(mWholeFile);
     bar->addSpacing(3);
+    bar->addWidget(mSidesButton);
     bar->addWidget(mFolder);
     bar->addWidget(mBase);
     bar->addWidget(ask);
@@ -141,7 +151,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     layout->setSpacing(0);
     layout->addWidget(mTabBar);
     layout->addLayout(bar);
-    layout->addWidget(mView, 1);
+    layout->addWidget(mPanes, 1);
     layout->addWidget(mFindBar);
 
     connect(mTabBar, &QTabBar::currentChanged, this, [this](int index) {
@@ -197,16 +207,18 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
 
     connect(mBack, &QToolButton::clicked, this, &Viewer::goBack);
     connect(mForward, &QToolButton::clicked, this, &Viewer::goForward);
-    connect(mView, &DiffView::backPressed, this, &Viewer::goBack);
-    connect(mView, &DiffView::forwardPressed, this, &Viewer::goForward);
-    connect(mView, &DiffView::userMoved, this, &Viewer::userMoved);
+    connect(mPanes, &DiffPanes::backPressed, this, &Viewer::goBack);
+    connect(mPanes, &DiffPanes::forwardPressed, this, &Viewer::goForward);
+    connect(mPanes, &DiffPanes::userMoved, this, &Viewer::userMoved);
     connect(mWholeFile, &QCheckBox::clicked, this, &Viewer::toggleWholeFile);
+    connect(mSidesButton, &QPushButton::clicked, this, &Viewer::showSides);
     connect(mBase, &QPushButton::clicked, this, &Viewer::showBases);
 
-    connect(mView, &DiffView::commentWanted, this, &Viewer::startComment);
-    connect(mView, &DiffView::viewMoved, this, [this]() {
+    connect(mPanes, &DiffPanes::commentWanted, this, &Viewer::startComment);
+    connect(mPanes, &DiffPanes::viewMoved, this, [this]() {
         if (mCommentBox->isVisible() && mEdited < 0) {
-            mCommentBox->place(mView->selection().rect.translated(mView->mapTo(this, QPoint())));
+            const DiffView *view = selectedView();
+            mCommentBox->place(view->selection().rect.translated(view->mapTo(this, QPoint())));
         }
     });
     connect(mCommentBox, &CommentBox::done, this, [this]() {
@@ -240,9 +252,10 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mSlow.setSingleShot(true);
     mSlow.setInterval(300);
     connect(&mSlow, &QTimer::timeout, this, [this]() {
-        mView->clearDiff(tr("Reading…"));
+        mPanes->clearDiff(tr("Reading…"));
         mTargetInView = -1;
     });
+    updateSymbols();
     updateHeader();
 }
 
@@ -510,6 +523,7 @@ void Viewer::updateHeader()
     mForward->setEnabled(canGoForward());
     mWholeFile->setVisible(repo && !location.path.isEmpty());
     mWholeFile->setChecked(location.wholeFile);
+    mSidesButton->setVisible(repo);
     mPage->setVisible(repo && live && isMarkdown(location.path) && QFileInfo::exists(repo->path() + u'/' + location.path));
     mFolder->setVisible(live && location.path.isEmpty());
     mBase->setVisible(live);
@@ -548,16 +562,87 @@ void Viewer::toggleWholeFile()
         location.wholeFile = !location.wholeFile;
         location.top = -1;
         open(location);
-        if (location.firstLine == 0 && line > 0) {
-            mScrollToFile = u"line %1"_s.arg(line);
-        }
+        mScrollToLine = location.firstLine == 0 ? line : 0;
     }
     updateHeader();
 }
 
+DiffView *Viewer::selectedView() const
+{
+    return mPanes->active();
+}
+
+void Viewer::setSides(Sides sides)
+{
+    if (sides != mSides) {
+        mSides = sides;
+        updateSymbols();
+        reloadHere();
+    }
+}
+
+void Viewer::chooseSides(Sides sides)
+{
+    ActionLog::add(u"sides"_s, {{u"sides"_s, int(sides)}});
+    settings().setValue("sides"_L1, int(sides)); // For new tabs
+    if (sides != Sides::One) {
+        settings().setValue("sidesBefore"_L1, int(sides));
+    }
+    emit userMoved();
+    setSides(sides);
+    emit sessionChanged();
+}
+
+void Viewer::toggleSides()
+{
+    const bool isAligned = settings().value("sidesBefore"_L1).toInt() == int(Sides::Aligned);
+    chooseSides(mSides != Sides::One ? Sides::One : isAligned ? Sides::Aligned : Sides::Joined);
+}
+
+void Viewer::showSides()
+{
+    updateSymbols(); // The click changed if it is on
+    auto *menu = new QMenu(this);
+    menu->setObjectName(u"sidesMenu"_s);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setToolTipsVisible(true);
+    auto *choices = new QActionGroup(menu);
+    const auto add = [&](Sides sides, const QString &text, const QString &tip) {
+        QAction *action = addMenuChoice(choices, text, sides == mSides);
+        action->setToolTip(tip);
+        connect(action, &QAction::triggered, this, [this, sides]() { chooseSides(sides); });
+        menu->addAction(action);
+    };
+    add(Sides::One, tr("One Text"), tr("What was removed is above what is new"));
+    addMenuTitle(menu, tr("Side by Side"));
+    add(Sides::Joined, tr("Joined with Bands"), tr("Each side is as it is, and bands show what became what. More fits on the screen"));
+    add(Sides::Aligned, tr("Lines Beside Each Other"), tr("There are empty lines where only the other side has something"));
+    menu->popup(mSidesButton->mapToGlobal(QPoint(0, mSidesButton->height())));
+}
+
+void Viewer::reloadHere()
+{
+    if (mCurrent < 0) {
+        return;
+    }
+    const bool isShown = mTargetInView == mTarget;
+    const QString file = isShown ? mView->fileAt(mView->verticalScrollBar()->value()) : QString();
+    const int line = isShown ? mView->visibleNumbers().first : 0;
+    mTabs[mCurrent].location.top = isShown ? -1 : mTabs[mCurrent].location.top;
+    load();
+    mScrollToFile = file;
+    mScrollToLine = line;
+}
+
+void Viewer::updateSymbols()
+{
+    mSidesButton->setChecked(mSides != Sides::One);
+    mSidesButton->setIcon(symbolIcon(mSides == Sides::One ? u"sides-one"_s : mSides == Sides::Joined ? u"sides-joined"_s : u"sides-aligned"_s));
+}
+
 void Viewer::startFind()
 {
-    const QString selected = mView->textCursor().selectedText();
+    const QString selected = selectedView()->textCursor().selectedText();
     if (!selected.isEmpty() && !selected.contains(QChar::ParagraphSeparator)) {
         mFindText->setText(selected);
     }
@@ -573,21 +658,7 @@ void Viewer::find(bool backward)
         return;
     }
     emit userMoved();
-    auto showMissing = [this](bool missing) {
-        setStyleProperty(mFindText, "missing", missing);
-    };
-    const QTextDocument::FindFlags flags = backward ? QTextDocument::FindBackward : QTextDocument::FindFlags();
-    if (!mView->find(text, flags)) {
-        // Go on from the other end
-        const QTextCursor before = mView->textCursor();
-        mView->moveCursor(backward ? QTextCursor::End : QTextCursor::Start);
-        if (!mView->find(text, flags)) {
-            mView->setTextCursor(before);
-            showMissing(true);
-            return;
-        }
-    }
-    showMissing(false);
+    setStyleProperty(mFindText, "missing", !mPanes->find(text, backward));
 }
 
 void Viewer::scrollToChange(const QString &path)
@@ -617,7 +688,8 @@ void Viewer::setComments(const QList<Comment> &comments)
 void Viewer::startComment()
 {
     const Location shown = current();
-    const DiffView::Selection selection = mView->selection();
+    DiffView *view = selectedView();
+    const DiffView::Selection selection = view->selection();
     if (!shown.repo || selection.code.isEmpty()) {
         return;
     }
@@ -630,8 +702,8 @@ void Viewer::startComment()
     comment.location.top = -1;
     comment.code = selection.code;
     mEdited = -1;
-    mView->hideCommentButton(); // The box takes over from it
-    mCommentBox->start(comment, selection.rect.translated(mView->mapTo(this, QPoint())));
+    view->hideCommentButton(); // The box takes over from it
+    mCommentBox->start(comment, selection.rect.translated(view->mapTo(this, QPoint())));
 }
 
 void Viewer::editComment(int index)
@@ -680,7 +752,8 @@ void Viewer::colorsChanged()
 {
     updateTabs();
     updateHeader();
-    mView->highlightVisible();
+    updateSymbols();
+    mPanes->colorsChanged();
     emit commentsChanged(); // Those that were sent have another color
 }
 
@@ -708,13 +781,14 @@ void Viewer::load()
     mTarget++;
     mScrollToChange = false;
     mScrollToFile.clear();
+    mScrollToLine = 0;
     updateHeader();
     if (current().repo) {
         startDiff();
         mSlow.start();
     } else {
         mSlow.stop();
-        mView->clearDiff(QString());
+        mPanes->clearDiff(QString());
         mTargetInView = -1;
     }
     emit currentChanged();
@@ -743,6 +817,7 @@ void Viewer::startDiff()
     request.folder = location.repo->compare().folder;
     request.file = location.path;
     request.wholeFile = location.wholeFile;
+    request.sides = mSides;
     request.commit = location.commit;
     request.firstLine = location.firstLine;
     request.lastLine = location.lastLine;
@@ -781,24 +856,18 @@ void Viewer::diffDone(int target, const Diff &diff)
         int line = -1;
         const bool isNew = mTargetInView != target;
         if (isNew) {
-            mView->setDiff(diff);
+            mPanes->setDiff(diff);
         } else {
-            line = mView->updateDiff(diff);
+            line = mPanes->updateDiff(diff);
         }
         mTargetInView = target;
         if (diff.lines.isEmpty()) {
             const QString error = location.repo->state().error;
-            mView->clearDiff(!diff.error.isEmpty() ? diff.error : !error.isEmpty() ? error
+            mPanes->clearDiff(!diff.error.isEmpty() ? diff.error : !error.isEmpty() ? error
                              : location.path.isEmpty() ? (mShownFolder.isEmpty() ? tr("No changes") : tr("No changes in %1").arg(mShownFolder))
                                                        : tr("No changes. Whole File shows what is in it."));
-        } else if (mScrollToFile.startsWith("line "_L1)) {
-            const int number = mScrollToFile.mid(5).toInt();
-            for (int i = 0; i < mView->lines().size(); i++) {
-                if (mView->lines()[i].newNumber >= number) {
-                    mView->verticalScrollBar()->setValue(i);
-                    break;
-                }
-            }
+        } else if (mScrollToLine > 0) {
+            mView->verticalScrollBar()->setValue(std::max(0, mView->findNumberIn(mScrollToFile, mScrollToLine)));
         } else if (!mScrollToFile.isEmpty()) {
             mView->showLine(location.path.isEmpty() ? mView->findFile(mScrollToFile) : -1);
         } else if (isNew && location.top >= 0) {
@@ -809,6 +878,7 @@ void Viewer::diffDone(int target, const Diff &diff)
             mView->showLine(line);
         }
         mScrollToFile.clear();
+        mScrollToLine = 0;
         mScrollToChange = mScrollToChange && again;
         placeComments();
     }

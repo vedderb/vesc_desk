@@ -35,6 +35,9 @@ class DiffView : public QPlainTextEdit
 public:
     explicit DiffView(QWidget *parent = nullptr);
 
+    enum Side { Both, Before, Now }; // Which line numbers it has
+    void setSide(Side side);
+
     void clearDiff(const QString &message);
     // For a new version of the diff that is shown. Only the lines that are different are replaced, and those that the
     // user sees stay where they are. Returns the first line that is different, or -1.
@@ -54,13 +57,18 @@ public:
         QRect rect; // In the view
     };
     Selection selection() const;
+    void clearSelection(); // Without going to where it was
     void hideCommentButton();
+    double topOf(int line) const; // In the view, also when the line is outside it
+    void setGaps(const QList<int> &gaps); // Lines before which only the other side has something
     bool hasNumber(int number) const; // Of a line in the new file
     int findNumber(const QString &text, int near) const; // Of the closest line with this text, 0 when there is none
 
     struct Range { QString file; int first, last; };
     void setCommented(const QList<Range> &ranges); // The lines get a mark
     int findFile(const QString &path) const; // The line with its header, or -1
+    QString fileAt(int line) const; // Empty when there are no headers
+    int findNumberIn(const QString &file, int number) const; // The first line from this number on, or -1. The file can be empty.
     const QList<DiffLine> &lines() const { return mLines; } // Without their text
 
     void highlightVisible(); // Also after the colors changed
@@ -103,6 +111,9 @@ private:
     QWidget *mGutter;
     int mNumberWidth = 0;
     bool mHasOldNumbers = false;
+    Side mSide = Both;
+    QList<int> mGaps;
+    void paintGaps(QPainter &painter, int width);
 };
 
 #endif // DIFFVIEW_H

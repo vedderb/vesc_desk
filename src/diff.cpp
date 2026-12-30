@@ -84,11 +84,31 @@ QByteArray unquote(const QByteArray &name)
     return out;
 }
 
+// Words, spaces in a row, and all other characters one by one
+QList<QStringView> tokensOf(const QString &text)
+{
+    const auto isWord = [](QChar c) { return c.isLetterOrNumber() || c == u'_'; };
+    QList<QStringView> tokens;
+    for (qsizetype i = 0; i < text.size();) {
+        qsizetype end = i + 1;
+        if (isWord(text[i]) || text[i].isSpace()) {
+            const bool word = isWord(text[i]);
+            while (end < text.size() && (word ? isWord(text[end]) : text[end].isSpace())) {
+                end++;
+            }
+        }
+        tokens.append(QStringView(text).mid(i, end - i));
+        i = end;
+    }
+    return tokens;
+}
+
+// Marks what is different between a line and the one that it became
 void markDifference(DiffLine &removed, DiffLine &added)
 {
-    const QString &a = removed.text;
-    const QString &b = added.text;
-    qsizetype shortest = std::min(a.size(), b.size());
+    constexpr qsizetype maxTable = 250000;
+    const QList<QStringView> a = tokensOf(removed.text), b = tokensOf(added.text);
+    const qsizetype shortest = std::min(a.size(), b.size());
     qsizetype start = 0, end = 0;
     while (start < shortest && a[start] == b[start]) {
         start++;
@@ -96,12 +116,101 @@ void markDifference(DiffLine &removed, DiffLine &added)
     while (end < shortest - start && a[a.size() - 1 - end] == b[b.size() - 1 - end]) {
         end++;
     }
-    if (start + end < shortest / 3) {
-        return; // It is another line, and not the same one with a change
+
+    // The most that the rest has in common. When it is very long all of it is different.
+    const qsizetype rows = a.size() - start - end, columns = b.size() - start - end;
+    QList<bool> sameA(rows, false), sameB(columns, false);
+    if (rows > 0 && columns > 0 && rows * columns < maxTable) {
+        QList<int> table((rows + 1) * (columns + 1), 0);
+        const auto at = [&](qsizetype i, qsizetype j) -> int & { return table[i * (columns + 1) + j]; };
+        for (qsizetype i = rows - 1; i >= 0; i--) {
+            for (qsizetype j = columns - 1; j >= 0; j--) {
+                at(i, j) = a[start + i] == b[start + j] ? at(i + 1, j + 1) + 1 : std::max(at(i + 1, j), at(i, j + 1));
+            }
+        }
+        for (qsizetype i = 0, j = 0; i < rows && j < columns;) {
+            if (a[start + i] == b[start + j]) {
+                sameA[i++] = sameB[j++] = true;
+            } else if (at(i + 1, j) >= at(i, j + 1)) {
+                i++;
+            } else {
+                j++;
+            }
+        }
     }
-    removed.markStart = added.markStart = int(start);
-    removed.markLength = int(a.size() - start - end);
-    added.markLength = int(b.size() - start - end);
+
+    const auto mark = [start](DiffLine &line, const QList<QStringView> &tokens, const QList<bool> &same) {
+        bool goesOn = false;
+        for (qsizetype i = 0; i < same.size(); i++) {
+            const QStringView token = tokens[start + i];
+            // A space between two marks is a part of them
+            const bool between = same[i] && goesOn && token[0].isSpace() && i + 1 < same.size() && !same[i + 1];
+            if (same[i] && !between) {
+                goesOn = false;
+                continue;
+            }
+            const int from = int(token.data() - line.text.constData());
+            if (goesOn) {
+                line.marks.last().length = from + int(token.size()) - line.marks.last().start;
+            } else {
+                line.marks.append({from, int(token.size())});
+            }
+            goesOn = true;
+        }
+    };
+    mark(removed, a, sameA);
+    mark(added, b, sameB);
+}
+
+// Finds the lines that are the same one with a change, when some of the others are new or gone
+void markBlock(QList<DiffLine> &lines, qsizetype first, qsizetype removed, qsizetype added)
+{
+    constexpr qsizetype maxPairs = 10000;
+    constexpr float leastSame = 0.4f;
+    if (removed == 0 || added == 0 || removed * added > maxPairs) {
+        return;
+    }
+    QList<QList<size_t>> words(removed + added);
+    for (qsizetype i = 0; i < words.size(); i++) {
+        const auto tokens = tokensOf(lines[first + i].text);
+        for (const QStringView token : tokens) {
+            if (!token[0].isSpace()) {
+                words[i].append(qHash(token));
+            }
+        }
+        std::sort(words[i].begin(), words[i].end());
+    }
+    // From 0 to 1
+    const auto similarity = [&](qsizetype i, qsizetype j) {
+        const QList<size_t> &a = words[i], &b = words[removed + j];
+        qsizetype same = 0;
+        for (qsizetype x = 0, y = 0; x < a.size() && y < b.size();) {
+            same += a[x] == b[y];
+            const bool next = a[x] <= b[y];
+            y += b[y] <= a[x];
+            x += next;
+        }
+        const float value = a.isEmpty() || b.isEmpty() ? 0 : 2.0f * float(same) / float(a.size() + b.size());
+        return value < leastSame ? 0 : value;
+    };
+    QList<float> table((removed + 1) * (added + 1), 0), similar(removed * added);
+    const auto at = [&](qsizetype i, qsizetype j) -> float & { return table[i * (added + 1) + j]; };
+    for (qsizetype i = removed - 1; i >= 0; i--) {
+        for (qsizetype j = added - 1; j >= 0; j--) {
+            const float value = similar[i * added + j] = similarity(i, j);
+            at(i, j) = std::max({value > 0 ? at(i + 1, j + 1) + value : 0, at(i + 1, j), at(i, j + 1)});
+        }
+    }
+    for (qsizetype i = 0, j = 0; i < removed && j < added;) {
+        const float value = similar[i * added + j];
+        if (value > 0 && at(i, j) == at(i + 1, j + 1) + value) {
+            markDifference(lines[first + i++], lines[first + removed + j++]);
+        } else if (at(i + 1, j) >= at(i, j + 1)) {
+            i++;
+        } else {
+            j++;
+        }
+    }
 }
 
 void finishFile(QList<DiffLine> &lines)
@@ -122,7 +231,6 @@ void finishFile(QList<DiffLine> &lines)
         }
     }
 
-    // When as many lines were added as removed the first one belongs to the first one and so on
     for (qsizetype i = 0; i < lines.size();) {
         qsizetype removed = i;
         while (removed < lines.size() && lines[removed].kind == DiffLine::Removed) {
@@ -132,12 +240,7 @@ void finishFile(QList<DiffLine> &lines)
         while (added < lines.size() && lines[added].kind == DiffLine::Added) {
             added++;
         }
-        qsizetype count = removed - i;
-        if (count > 0 && count == added - removed) {
-            for (qsizetype j = 0; j < count; j++) {
-                markDifference(lines[i + j], lines[removed + j]);
-            }
-        }
+        markBlock(lines, i, removed - i, added - removed);
         i = std::max(added, i + 1);
     }
 }
@@ -295,35 +398,64 @@ Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
     return diff;
 }
 
+// What changed in the one file, with this many lines around each change
+QList<DiffLine> readFileChanges(const DiffRequest &request, const QString &around, const CancelFlag &cancel)
+{
+    GitResult result;
+    if (!request.commit.isEmpty()) {
+        const QString before = nameBefore(request, cancel);
+        result = runGit(request.path, diffArguments(u"show"_s) + QStringList{around, u"--diff-merges=first-parent"_s, u"--format="_s,
+                        u"--end-of-options"_s, request.commit, u"--"_s, request.file} + (before.isEmpty() ? QStringList() : QStringList{before}),
+                        cancel, maxBytes);
+    } else if (!request.files.isEmpty() && request.files[0].status != '?' && request.files[0].status != 'D') {
+        const FileChange &file = request.files[0];
+        result = runGitOnFiles(request.path, diffArguments(u"diff"_s) + QStringList{around, request.against, u"--"_s, file.path}
+                               + (file.oldPath.isEmpty() ? QStringList() : QStringList{file.oldPath}), cancel, maxBytes);
+    }
+    return result.ok && !result.truncated ? parseDiff(result.out, maxLinesWholeFile).value(request.file) : QList<DiffLine>();
+}
+
+// The whole file with the lines that were removed in it. Without lines when it did not change or is too large.
+QList<DiffLine> readBothSides(const DiffRequest &request, const CancelFlag &cancel)
+{
+    QList<DiffLine> lines = readFileChanges(request, u"-U1000000"_s, cancel);
+    lines.removeIf([](const DiffLine &line) { return line.kind == DiffLine::Hunk; }); // There is only one, with everything
+    const bool hasText = std::any_of(lines.cbegin(), lines.cend(), [](const DiffLine &line) { return line.newNumber > 0; });
+    return hasText ? lines : QList<DiffLine>();
+}
+
+void markChanges(QList<DiffLine> &lines, const QList<DiffLine> &changes)
+{
+    for (const DiffLine &change : changes) {
+        if (change.kind == DiffLine::Added && change.newNumber <= lines.size()) {
+            lines[change.newNumber - 1].changed = true;
+        } else if (change.kind == DiffLine::Hunk && !lines.isEmpty()) {
+            // @@ -10,2 +9,0 @@ is when two lines after line 9 were removed. At the end of the file the last one has the mark.
+            const QStringList now = change.text.section(u' ', 2, 2).mid(1).split(u',');
+            if (now.value(1) == "0"_L1) {
+                lines[std::clamp<qsizetype>(now[0].toInt(), 0, lines.size() - 1)].removedAbove = true;
+            }
+        }
+    }
+}
+
 Diff readWholeFile(const DiffRequest &request, const CancelFlag &cancel)
 {
     Diff diff;
-    QList<DiffLine> lines;
-    if (!request.commit.isEmpty()) {
-        const GitResult result = runGit(request.path, {u"show"_s, u"--no-textconv"_s, u"--end-of-options"_s,
-                                                       request.commit + u':' + request.file}, cancel, maxBytes);
-        if (!result.ok) {
-            diff.error = result.error;
-            return diff;
-        }
-        lines = linesOf(result.out, DiffLine::Context, maxLinesWholeFile, result.truncated, result.out.size());
-    } else {
-        lines = readFile(request.path + u'/' + request.file, DiffLine::Context, maxLinesWholeFile);
-        for (const FileChange &file : request.files) {
-            if (file.status == '?' || file.status == 'D' || file.binary) {
-                continue;
+    QList<DiffLine> lines = request.sides == Sides::One ? QList<DiffLine>() : readBothSides(request, cancel);
+    if (lines.isEmpty()) {
+        if (request.commit.isEmpty()) {
+            lines = readFile(request.path + u'/' + request.file, DiffLine::Context, maxLinesWholeFile);
+        } else {
+            const GitResult result = runGit(request.path, {u"show"_s, u"--no-textconv"_s, u"--end-of-options"_s,
+                                                           request.commit + u':' + request.file}, cancel, maxBytes);
+            if (!result.ok) {
+                diff.error = result.error;
+                return diff;
             }
-            const QStringList names = file.oldPath.isEmpty() ? QStringList{file.path} : QStringList{file.path, file.oldPath};
-            const GitResult result = runGitOnFiles(request.path, diffArguments(u"diff"_s)
-                                                   + QStringList{u"-U0"_s, request.against, u"--"_s} + names, cancel, maxBytes);
-            const auto files = parseDiff(result.out, maxLinesFile);
-            const auto changes = files.value(file.path);
-            for (const DiffLine &change : changes) {
-                if (change.kind == DiffLine::Added && change.newNumber <= lines.size()) {
-                    lines[change.newNumber - 1].changed = true;
-                }
-            }
+            lines = linesOf(result.out, DiffLine::Context, maxLinesWholeFile, result.truncated, result.out.size());
         }
+        markChanges(lines, readFileChanges(request, u"-U0"_s, cancel));
     }
     addFile(diff, request.file, lines, false);
     return diff;
@@ -331,16 +463,109 @@ Diff readWholeFile(const DiffRequest &request, const CancelFlag &cancel)
 
 Diff readChanges(const DiffRequest &request, const CancelFlag &cancel);
 
+// Puts what was there before in a text of its own
+void splitSides(Diff &diff)
+{
+    const auto has = [&](int DiffLine::*number) {
+        return std::any_of(diff.lines.cbegin(), diff.lines.cend(), [number](const DiffLine &line) { return line.*number > 0; });
+    };
+    if (!has(&DiffLine::oldNumber) || !has(&DiffLine::newNumber)) {
+        return;
+    }
+    QList<DiffLine> before, now;
+    DiffBlock block{0, 0, 0, 0};
+    const auto endBlock = [&]() {
+        block.beforeCount = int(before.size()) - block.before;
+        block.nowCount = int(now.size()) - block.now;
+        if (block.beforeCount > 0 || block.nowCount > 0) {
+            diff.blocks.append(block);
+        }
+    };
+    DiffLine::Kind last = DiffLine::Context;
+    for (const DiffLine &line : std::as_const(diff.lines)) {
+        // A line about the end of the file belongs to the one before it
+        const DiffLine::Kind kind = line.kind == DiffLine::Info ? last : line.kind;
+        if (kind == DiffLine::Removed) {
+            before.append(line);
+        } else if (kind == DiffLine::Added) {
+            now.append(line);
+        } else {
+            endBlock();
+            before.append(line);
+            now.append(line);
+            if (line.kind == DiffLine::Info) {
+                before.last().text.clear();
+            }
+            block = {int(before.size()), 0, int(now.size()), 0};
+        }
+        last = kind;
+    }
+    endBlock();
+    diff.before = before;
+    diff.lines = now;
+}
+
+// Blank lines make both sides of each block as long
+void alignSides(Diff &diff)
+{
+    DiffLine blank;
+    blank.kind = DiffLine::Blank;
+    QList<DiffLine> before, now;
+    const auto addUntil = [&](int beforeEnd, int nowEnd, int &beforeNext, int &nowNext) {
+        before += diff.before.mid(beforeNext, beforeEnd - beforeNext);
+        now += diff.lines.mid(nowNext, nowEnd - nowNext);
+        const qsizetype size = std::max(before.size(), now.size());
+        before.resize(size, blank);
+        now.resize(size, blank);
+        beforeNext = beforeEnd;
+        nowNext = nowEnd;
+    };
+    int beforeNext = 0, nowNext = 0;
+    for (const DiffBlock &block : std::as_const(diff.blocks)) {
+        addUntil(block.before, block.now, beforeNext, nowNext);
+        addUntil(block.before + block.beforeCount, block.now + block.nowCount, beforeNext, nowNext);
+    }
+    addUntil(int(diff.before.size()), int(diff.lines.size()), beforeNext, nowNext);
+    diff.before = before;
+    diff.lines = now;
+    diff.blocks.clear();
+}
+
+// Lines that were put in after the sides were split, only in the text that is there now
+void addNoteBlock(QList<DiffBlock> &blocks, int first, int count)
+{
+    DiffBlock note{first, 0, first, count, true};
+    qsizetype index = blocks.size();
+    for (qsizetype i = blocks.size() - 1; i >= 0 && blocks[i].now + blocks[i].nowCount > first; i--) {
+        if (blocks[i].now < first) { // In it
+            blocks[i].nowCount += count;
+            return;
+        }
+        blocks[i].now += count;
+        index = i;
+    }
+    if (index > 0) {
+        const DiffBlock &last = blocks[index - 1];
+        note.before = first - last.now - last.nowCount + last.before + last.beforeCount;
+    }
+    blocks.insert(index, note);
+}
+
 void addNote(Diff &diff, const DiffRequest &request)
 {
     int first = -1;
     if (request.firstLine > 0) {
+        const auto isMeant = [&request](const DiffLine &line) {
+            return line.newNumber >= request.firstLine && line.newNumber <= std::max(request.firstLine, request.lastLine);
+        };
         for (qsizetype i = 0; i < diff.lines.size(); i++) {
-            DiffLine &line = diff.lines[i];
-            if (line.newNumber >= request.firstLine && line.newNumber <= std::max(request.firstLine, request.lastLine)) {
-                line.marked = true;
+            if (isMeant(diff.lines[i])) {
+                diff.lines[i].marked = true;
                 first = first < 0 ? int(i) : first;
             }
+        }
+        for (DiffLine &line : diff.before) {
+            line.marked = isMeant(line);
         }
     }
 
@@ -364,6 +589,9 @@ void addNote(Diff &diff, const DiffRequest &request)
             notes[i].kind = DiffLine::Note;
             notes[i].text.remove(u'\r');
             diff.lines.insert(std::max(first, 0) + i, notes[i]);
+        }
+        if (!diff.before.isEmpty()) {
+            addNoteBlock(diff.blocks, std::max(first, 0), int(notes.size()));
         }
     }
 }
@@ -470,7 +698,13 @@ Diff readDiff(const DiffRequest &request, const CancelFlag &cancel)
     Diff diff = request.wholeFile ? readWholeFile(request, cancel)
               : !request.commit.isEmpty() ? readCommit(request, cancel) : readChanges(request, cancel);
     if (diff.error.isEmpty()) {
+        if (request.sides != Sides::One) {
+            splitSides(diff);
+        }
         addNote(diff, request);
+        if (request.sides == Sides::Aligned && !diff.before.isEmpty()) {
+            alignSides(diff);
+        }
     }
     return diff;
 }

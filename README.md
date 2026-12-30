@@ -75,6 +75,22 @@ What git ignores is not there. Submodules are repositories of their own, so add 
 
 ![All files of a repository](doc/files.png)
 
+### Side by side
+
+The button after **Whole File** shows the text as it was before at the left and as it is now at the right. It works for the
+changes, for a whole file and for commits, and there are two styles:
+
+- **Joined with Bands**: each side is as it is, and bands between them show what became what. More fits on the screen.
+- **Lines Beside Each Other**: there are empty lines where only the other side has something.
+
+Ctrl+Shift+D switches between one text and the style that was used last. A file that is new, or that did not change, has only
+one side.
+
+The strip at the right has all of the text in it, with red for what was removed and green for what is new. Click in it to go
+there. It is there without the two sides too.
+
+![A whole file side by side](doc/sides.png)
+
 ### What it is compared with
 
 The button above the text has the branch that is checked out and what it is compared with, such as **heat-rate since main**. Click

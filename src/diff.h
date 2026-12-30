@@ -24,22 +24,41 @@
 #include "highlight.h"
 
 struct DiffLine {
-    enum Kind : quint8 { Context, Added, Removed, Hunk, File, Info, Note };
+    enum Kind : quint8 { Context, Added, Removed, Hunk, File, Info, Note, Blank }; // Blank is beside a line that only the other side has
 
     QString text; // Without the sign in front
     int oldNumber = 0; // 0 when there is none
     int newNumber = 0;
-    int markStart = 0; // The part that is different from the line that it replaces
-    int markLength = 0;
+    struct Mark {
+        int start, length;
+    };
+    QList<Mark> marks; // The parts that are different from the line that it replaces
     Kind kind = Context;
     Language language = Language::None;
     quint8 state = 0; // For the highlighting, see highlightLine
     bool marked = false; // It is in the range that is pointed out
     bool changed = false; // When a whole file is shown: this line is new or changed
+    bool removedAbove = false; // The same, and lines before it were removed
+};
+
+// How the text before a change and the one after it are shown
+enum class Sides {
+    One, // In the same text
+    Joined, // Side by side, each side as it is. What belongs together is not always at the same height.
+    Aligned // Side by side, with blank lines where only the other side has something
+};
+
+// Lines before a change and those that they became. One of the counts can be 0.
+struct DiffBlock {
+    int before, beforeCount; // The first one, from 0
+    int now, nowCount;
+    bool isNote = false; // Not a change
 };
 
 struct Diff {
     QList<DiffLine> lines;
+    QList<DiffLine> before; // Side by side these are the lines before the change. Empty when there is only one side.
+    QList<DiffBlock> blocks; // Only when they are joined
     QString error;
 };
 
@@ -52,6 +71,7 @@ struct DiffRequest {
     QString folder = {}; // Only what is in it, for a commit
     QString file = {}; // Only this one, needed for the next two
     bool wholeFile = false; // The file as it is and not its changes
+    Sides sides = Sides::One; // The others only when there is something on both sides
     QString commit = {}; // The changes or the file in this commit, and not those that are there now
 
     int firstLine = 0; // The range to point out, with the numbers of the new file
