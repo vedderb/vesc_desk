@@ -42,12 +42,14 @@ public:
 
 signals:
     void done();
+    void closed(); // Without a comment
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
     void add();
+    void cancel();
 
     Comment mComment;
     QLabel *mPlace;

@@ -22,7 +22,7 @@
 #include "askdialog.h"
 #include "config.h"
 #include "markdownedit.h"
-#include "messages.h"
+#include "dialogs.h"
 #include "pageview.h"
 #include "placelabel.h"
 #include "reposet.h"
@@ -46,7 +46,6 @@
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QShortcut>
-#include <QStyle>
 #include <QTextBlock>
 #include <QTextDocumentFragment>
 #include <QToolButton>
@@ -153,7 +152,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
             mSaveTimer.start();
         }
     });
-    connect(mEdit->document(), &QTextDocument::modificationChanged, this, &PageTab::update);
+    connect(mEdit->document(), &QTextDocument::modificationChanged, this, &PageTab::updateBar);
     // Both show the same place, no matter which one is scrolled
     connect(mEdit->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
         if (!mSyncing && mMode == Both) {
@@ -447,7 +446,7 @@ void PageTab::load(const QString &path)
     }
     watch();
     render();
-    update();
+    updateBar();
 }
 
 void PageTab::loaded(const QByteArray &data)
@@ -506,7 +505,7 @@ void PageTab::check()
             mMissing = true;
             mEdit->document()->setModified(true); // The only copy is here now
             showMissing();
-            update();
+            updateBar();
             mSaveTimer.start();
         }
         return;
@@ -521,7 +520,7 @@ void PageTab::check()
             mMissing = false;
             mEdit->document()->setModified(isMine);
             mChangedBar->hide();
-            update();
+            updateBar();
         }
         return;
     }
@@ -558,7 +557,7 @@ bool PageTab::save()
     mMissing = false;
     mChangedBar->hide();
     mEdit->document()->setModified(false);
-    update();
+    updateBar();
     saveAll();
     watch();
     return true;
@@ -657,7 +656,7 @@ void PageTab::setDescription(const std::function<QString()> &more)
     mBack->hide();
     mForward->hide();
     mEdit->setPlaceholderText(tr("What this branch changes, and why. An agent can write it: use Ask, and say what matters."));
-    update();
+    updateBar();
 }
 
 AskDialog *PageTab::ask(Workspace *workspace)
@@ -684,7 +683,7 @@ AskDialog *PageTab::ask(Workspace *workspace)
     return dialog;
 }
 
-void PageTab::update()
+void PageTab::updateBar()
 {
     const QFileInfo info(mPath);
     mPlace->setPlace({QColor(), QString(), info.fileName(), info.path(), QString(), mPath});
@@ -695,9 +694,7 @@ void PageTab::update()
     const bool canSave = mCannotEdit.isEmpty() && (isChanged() || mMissing);
     mSave->setVisible((mMode != Read || canSave) && !mMore);
     mSave->setEnabled(canSave);
-    mSave->setProperty("primary", canSave);
-    mSave->style()->unpolish(mSave);
-    mSave->style()->polish(mSave);
+    setStyleProperty(mSave, "primary", canSave);
     emit titleChanged();
 }
 
@@ -722,7 +719,7 @@ void PageTab::setMode(Mode mode)
         mView->setFocus();
     }
     render();
-    update();
+    updateBar();
     mSaveTimer.start();
     QTimer::singleShot(0, this, [this, before]() { showLine(before); }); // They have another size then
 }
@@ -788,7 +785,7 @@ void PageTab::colorsChanged()
     mEdit->colorsChanged();
     mLoading = false;
     render();
-    update();
+    updateBar();
 }
 
 void PageTab::zoomChanged()
@@ -890,7 +887,7 @@ void PageTab::showAnchor(const QString &anchor)
         mVisits.resize(mVisit + 1);
         mVisits.append({mPath});
         mVisit++;
-        update();
+        updateBar();
     }
 }
 
@@ -906,7 +903,7 @@ void PageTab::visit(int step)
         load(target.path);
     }
     showLine(target.line);
-    update();
+    updateBar();
     saveAll();
 }
 
@@ -942,7 +939,5 @@ void PageTab::find(bool backward)
         return false;
     };
     const bool found = mMode == Read ? findIn(mView) : findIn(mEdit);
-    mFindText->setProperty("missing", !found);
-    mFindText->style()->unpolish(mFindText);
-    mFindText->style()->polish(mFindText);
+    setStyleProperty(mFindText, "missing", !found);
 }

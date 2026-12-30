@@ -17,7 +17,9 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
-#include "messages.h"
+#include "dialogs.h"
+#include "config.h"
+#include <QFileDialog>
 #include <QTextDocument>
 
 using namespace Qt::StringLiterals;
@@ -44,4 +46,13 @@ bool confirm(QWidget *parent, const QString &title, const QString &question)
 QString plainTip(const QString &text)
 {
     return Qt::mightBeRichText(text) ? "<span style='white-space: pre-wrap'>"_L1 + text.toHtmlEscaped() + "</span>"_L1 : text;
+}
+
+QString askForFolder(QWidget *parent, const QString &title)
+{
+    const QString folder = QFileDialog::getExistingDirectory(parent, title, settings().value("lastFolder"_L1).toString());
+    if (!folder.isEmpty()) {
+        settings().setValue("lastFolder"_L1, QFileInfo(folder).path());
+    }
+    return folder;
 }

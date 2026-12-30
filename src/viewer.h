@@ -99,7 +99,6 @@ public:
 signals:
     void opened(); // Also when it was shown already
     void currentChanged();
-    void historyChanged();
     void userMoved();
     void askClicked();
     void pageWanted(const QString &file); // To read or edit a Markdown file

@@ -23,11 +23,12 @@
 #include <QColor>
 #include <array>
 
-// The colors of the desktop UI of VESC Tool, and what this one needs besides them
 class QAction;
 class QActionGroup;
 class QMenu;
+class QWidget;
 
+// The colors of the desktop UI of VESC Tool, and what this one needs besides them
 struct Colors {
     bool dark = true;
     QColor frame, page, card, well, raised, lightest; // Surfaces, from the outside
@@ -56,5 +57,7 @@ void setZoomWanted(double zoom);
 void addMenuTitle(QMenu *menu, const QString &text, const QString &toolTip = QString());
 // One of several choices
 QAction *addMenuChoice(QActionGroup *group, const QString &text, bool checked);
+
+void setStyleProperty(QWidget *widget, const char *name, bool value); // One that the style sheet uses, such as "primary"
 
 #endif // THEME_H

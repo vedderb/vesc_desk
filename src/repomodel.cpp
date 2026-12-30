@@ -18,9 +18,8 @@
     */
 
 #include "repomodel.h"
-#include "messages.h"
+#include "dialogs.h"
 #include "theme.h"
-#include <QApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QLocale>

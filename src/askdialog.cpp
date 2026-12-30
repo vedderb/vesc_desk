@@ -20,10 +20,11 @@
 #include "askdialog.h"
 #include "actionlog.h"
 #include "diffview.h"
-#include "messages.h"
+#include "dialogs.h"
 #ifdef HAS_TERMINAL
 #include "terminal.h"
 #include "terminalpanel.h"
+#include "theme.h"
 #endif
 #include <QClipboard>
 #include <QComboBox>
@@ -34,7 +35,6 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QShortcut>
-#include <QStyle>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -243,8 +243,7 @@ void AskDialog::setCopied(bool copied)
         mCopy->setText(tr("Copy for an Agent"));
         mCopy->setToolTip(tr("Copies this with how to connect to this window, for any agent. This also turns on Agents."));
     }
-    mHint->setProperty("marked", copied);
-    mHint->style()->polish(mHint);
+    setStyleProperty(mHint, "marked", copied);
     updateWaiting();
 }
 

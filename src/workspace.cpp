@@ -34,7 +34,6 @@
 #include "pagetab.h"
 #include "reviewpanel.h"
 #include "theme.h"
-#include "version.h"
 #include <QStackedWidget>
 #include <QRegularExpression>
 #include <QCryptographicHash>
@@ -43,26 +42,22 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
-#include <QDateTime>
 #include <QDesktopServices>
-#include <QDialog>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QListWidget>
 #include <QMenu>
-#include "messages.h"
-#include <QMimeData>
+#include "dialogs.h"
+#include "listbar.h"
+#include "offerdialog.h"
+#include "placespanel.h"
 #include <QPointer>
-#include <QProcess>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
-#include <QStandardPaths>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
@@ -73,86 +68,9 @@ using namespace Qt::StringLiterals;
 namespace {
 constexpr int followMs = 1500;
 constexpr int saveMs = 1000;
-constexpr qint64 placesMs = 60 * 60 * 1000; // An hour after they were used last
+constexpr int longestSaveMs = 10000; // While something changes all the time
 constexpr int maxSavedHistory = 50;
 
-void writeLocation(QSettings &settings, const Location &location)
-{
-    settings.setValue("repository"_L1, location.repo ? location.repo->path() : QString());
-    settings.setValue("file"_L1, location.path);
-    settings.setValue("wholeFile"_L1, location.wholeFile);
-    settings.setValue("commit"_L1, location.commit);
-    settings.setValue("firstLine"_L1, location.firstLine);
-    settings.setValue("lastLine"_L1, location.lastLine);
-    settings.setValue("note"_L1, location.note);
-    settings.setValue("label"_L1, location.label);
-    settings.setValue("top"_L1, location.top);
-}
-
-// Without a repository when it is not in the list any more
-Location readLocation(const QSettings &settings, const QList<Repo *> &repos)
-{
-    Location location;
-    const QString path = settings.value("repository"_L1).toString();
-    for (Repo *repo : repos) {
-        if (repo->path() == path) {
-            location.repo = repo;
-        }
-    }
-    location.path = settings.value("file"_L1).toString();
-    location.wholeFile = settings.value("wholeFile"_L1).toBool();
-    location.commit = settings.value("commit"_L1).toString();
-    location.firstLine = settings.value("firstLine"_L1).toInt();
-    location.lastLine = settings.value("lastLine"_L1).toInt();
-    location.note = settings.value("note"_L1).toString();
-    location.label = settings.value("label"_L1).toString();
-    location.top = settings.value("top"_L1, -1).toInt();
-    return location;
-}
-
-// The buttons above the list. Those that also have a symbol show only that when the list is narrow.
-class ListBar : public QWidget
-{
-public:
-    explicit ListBar(const QList<QPushButton *> &buttons) : mButtons(buttons)
-    {
-        for (const QPushButton *button : mButtons) {
-            mTexts.append(button->text());
-        }
-    }
-    QSize minimumSizeHint() const override { return {fullWidth() - textWidth(), layout()->minimumSize().height()}; }
-
-protected:
-    bool event(QEvent *event) override
-    {
-        const bool done = QWidget::event(event);
-        if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
-            const bool fits = width() >= fullWidth();
-            if (fits != mHasTexts) {
-                mHasTexts = fits;
-                for (int i = 0; i < mButtons.size(); i++) {
-                    mButtons[i]->setText(fits ? mTexts[i] : QString());
-                }
-            }
-        }
-        return done;
-    }
-
-private:
-    int textWidth() const
-    {
-        int width = 0;
-        for (int i = 0; i < mButtons.size(); i++) {
-            width += mButtons[i]->isHidden() ? 0 : mButtons[i]->fontMetrics().size(Qt::TextShowMnemonic, mTexts[i]).width();
-        }
-        return width;
-    }
-    int fullWidth() const { return layout()->minimumSize().width() + (mHasTexts ? 0 : textWidth()); }
-
-    QList<QPushButton *> mButtons;
-    QStringList mTexts;
-    bool mHasTexts = true;
-};
 }
 
 Workspace::Workspace(const QString &stateFile, QWidget *parent)
@@ -251,7 +169,8 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     mReview = new ReviewPanel(&mModel);
     mReview->hide();
     leftLayout->addWidget(mReview, 3);
-    leftLayout->addWidget(makePlacesPanel(), 1);
+    mPlaces = new PlacesPanel;
+    leftLayout->addWidget(mPlaces, 1);
     mCommentPanel = new CommentPanel;
     leftLayout->addWidget(mCommentPanel, 1);
     leftLayout->addWidget(mAgentStatus);
@@ -302,13 +221,19 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     connect(mViewer, &Viewer::currentChanged, this, &Workspace::selectCurrent);
     connect(mViewer, &Viewer::currentChanged, this, [this]() {
         // The user has seen a single one when they go on. With more of them they can come back for the next.
-        if (mPlaces.size() == 1 && !mPlaces[0].isSameFile(mViewer->current())) {
-            clearPlaces();
+        if (mPlaces->places().size() == 1 && !mPlaces->places()[0].isSameFile(mViewer->current())) {
+            mPlaces->clear();
         }
     });
-    mPlacesTimer.setSingleShot(true);
-    mPlacesTimer.setTimerType(Qt::VeryCoarseTimer);
-    connect(&mPlacesTimer, &QTimer::timeout, this, &Workspace::clearPlaces);
+    connect(mPlaces, &PlacesPanel::opened, this, [this](const Location &location) {
+        userMoved();
+        mViewer->open(location);
+    });
+    connect(mPlaces, &PlacesPanel::left, this, [this](const PlacesPanel::Before &before) {
+        mViewer->open(before.location);
+        mFollow->setChecked(before.follow);
+    });
+    connect(mPlaces, &PlacesPanel::changed, this, &Workspace::saveSoon);
     connect(mViewer, &Viewer::currentChanged, this, &Workspace::saveSoon);
     connect(mViewer, &Viewer::sessionChanged, this, &Workspace::saveSoon);
     connect(mSplitter, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
@@ -338,6 +263,13 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
             mUpdatingTree = false;
             selectCurrent();
             save();
+        } else if (Repo *repo = mModel.repo(index)) {
+            // It can be the current one while the viewer has a commit
+            const FileChange *file = mModel.file(index);
+            const Location location{repo, file ? file->path : QString()};
+            if (!mViewer->current().isSameFile(location) || mRight->currentWidget() != mViewer) {
+                showChanges(location.repo, location.path);
+            }
         }
     });
     connect(mTree->verticalScrollBar(), &QScrollBar::actionTriggered, this, &Workspace::userMoved);
@@ -383,6 +315,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         }
     });
 
+    setFocusProxy(mTree); // Until a review is shown
     mAgents = new Agents(tabIdFor(stateFile), this);
     connect(mAllowPictures, &QPushButton::toggled, this, [this](bool on) {
         mAgents->setPicturesAllowed(on);
@@ -412,6 +345,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         userMoved();
         mViewer->open(location);
     });
+    connect(mReview, &ReviewPanel::filled, this, &Workspace::selectCurrent);
     connect(mReview, &ReviewPanel::descriptionWanted, this, &Workspace::showDescription);
     connect(mReview, &ReviewPanel::repoChanged, this, [this]() {
         if (mRight->currentWidget() != mViewer) {
@@ -464,7 +398,6 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
             button->setFocusPolicy(Qt::TabFocus);
         }
     }
-    setFocusProxy(mTree);
 }
 
 Workspace::~Workspace()
@@ -494,9 +427,9 @@ void Workspace::makeMenu()
                 menu.make(tr("Previous File Tab"), Qt::CTRL | Qt::SHIFT | Qt::Key_Tab, [this]() { mViewer->changeTab(-1); }), nullptr,
                 menu.make(tr("Next File Tab"), Qt::CTRL | Qt::Key_Tab, [this]() { mViewer->changeTab(1); }));
     menu.addRow(u"place"_s, tr("Place in the List"), tr("Alt"),
-                menu.make(tr("Previous Place"), Qt::ALT | Qt::Key_Up, [this]() { changePlace(-1); }), nullptr,
-                menu.make(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { changePlace(1); }));
-    menu.add(u"leave"_s, tr("Back from the List"), Qt::ALT | Qt::Key_Home, [this]() { leavePlaces(); });
+                menu.make(tr("Previous Place"), Qt::ALT | Qt::Key_Up, [this]() { mPlaces->changePlace(-1); }), nullptr,
+                menu.make(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { mPlaces->changePlace(1); }));
+    menu.add(u"leave"_s, tr("Back from the List"), Qt::ALT | Qt::Key_Home, [this]() { mPlaces->leave(); });
 
     menu.startGroup(tr("This File"));
     menu.add(u"page"_s, tr("Changes or Whole File"), Qt::CTRL | Qt::Key_D, [this]() { mViewer->toggleWholeFile(); });
@@ -530,138 +463,15 @@ void Workspace::makeMenu()
     }
 }
 
-QWidget *Workspace::makePlacesPanel()
-{
-    mPlacesPanel = new QWidget;
-    auto *layout = new QVBoxLayout(mPlacesPanel);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
-    mPlacesTitle = new QLabel;
-    mPlacesTitle->setTextFormat(Qt::PlainText);
-    mPlacesTitle->setWordWrap(true);
-    mPlacesTitle->setObjectName(u"placesTitle"_s);
-    mPlacesList = new QListWidget;
-    mPlacesList->setObjectName(u"places"_s);
-    mPlacesList->setIconSize(QSize(10, 10));
-    mPlacesList->setFrameShape(QFrame::NoFrame);
-    mPlacesList->setWordWrap(true);
-    mPlacesList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto *buttons = new QHBoxLayout;
-    buttons->setContentsMargins(4, 2, 4, 2);
-    buttons->setSpacing(3);
-    auto *back = new QPushButton(tr("Back"));
-    back->setToolTip(tr("To where you were before this list (Alt+Home)"));
-    auto *previous = new QToolButton;
-    auto *next = new QToolButton;
-    previous->setArrowType(Qt::UpArrow);
-    previous->setToolTip(tr("Previous place (Alt+Up)"));
-    next->setArrowType(Qt::DownArrow);
-    next->setToolTip(tr("Next place (Alt+Down)"));
-    auto *close = new QPushButton(tr("Close"));
-    close->setToolTip(tr("Remove this list and stay here"));
-    buttons->addWidget(back);
-    buttons->addWidget(previous);
-    buttons->addWidget(next);
-    buttons->addStretch();
-    buttons->addWidget(close);
-    layout->addWidget(mPlacesTitle);
-    layout->addWidget(mPlacesList);
-    layout->addLayout(buttons);
-    mPlacesPanel->hide();
-
-    connect(back, &QPushButton::clicked, this, &Workspace::leavePlaces);
-    connect(previous, &QToolButton::clicked, this, [this]() { changePlace(-1); });
-    connect(next, &QToolButton::clicked, this, [this]() { changePlace(1); });
-    connect(close, &QPushButton::clicked, this, &Workspace::clearPlaces);
-    connect(mPlacesList, &QListWidget::currentRowChanged, this, [this](int row) {
-        if (row >= 0 && row < mPlaces.size()) {
-            ActionLog::add(u"place"_s, {{u"number"_s, row + 1}, {u"of"_s, mPlaces.size()}});
-            userMoved();
-            placesUsed();
-            mViewer->open(mPlaces[row]);
-        }
-    });
-    // Also when it is the current one but the user went somewhere else
-    connect(mPlacesList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
-        placesUsed();
-        mViewer->open(mPlaces[mPlacesList->row(item)]);
-    });
-    return mPlacesPanel;
-}
-
-void Workspace::fillPlaces(const QString &title, const QList<Location> &places)
-{
-    mPlaces.clear(); // Nothing is opened while the list changes
-    mPlacesList->clear();
-    for (const Location &place : places) {
-        QString text = u"%1. %2"_s.arg(mPlacesList->count() + 1)
-                       .arg(!place.path.isEmpty() ? place.path.section(u'/', -1)
-                            : place.commit.isEmpty() ? tr("All changes") : tr("Commit %1").arg(place.commit));
-        if (place.firstLine > 0) {
-            text += u":%1"_s.arg(place.firstLine);
-        }
-        text += u"  –  "_s + place.repo->name();
-        if (!place.note.isEmpty() || !place.label.isEmpty()) {
-            text += u'\n' + (place.note.isEmpty() ? place.label : place.note);
-        }
-        mPlacesList->addItem(new QListWidgetItem(colorIcon(place.repo->color()), text));
-    }
-    mPlaces = places;
-    mPlacesTitle->setText(title);
-    mPlacesPanel->show();
-}
-
 void Workspace::showPlaces(const QString &title, const QList<Location> &places)
 {
-    // Remember where the user was, but not when that is a place from an agent too
-    const Location current = mViewer->current();
-    const bool isPlace = std::any_of(mPlaces.cbegin(), mPlaces.cend(), [&](const Location &place) {
-        return place.isSamePlace(current);
-    });
-    if (!isPlace || !mBefore.repo) {
-        mBefore = current;
-        mFollowBefore = mFollow->isChecked();
-    }
-
-    ActionLog::add(u"places"_s, {{u"title"_s, title}, {u"count"_s, places.size()}});
-    fillPlaces(title, places);
-    mPlacesList->setCurrentRow(0);
+    mPlaces->setPlaces(title, places, {mViewer->current(), mFollow->isChecked()});
     emit attention(true);
 }
 
 void Workspace::clearPlaces()
 {
-    mPlaces.clear();
-    mPlacesList->clear();
-    mPlacesPanel->hide();
-    mPlacesTimer.stop();
-    mBefore = Location();
-    saveSoon();
-}
-
-void Workspace::placesUsed(const QDateTime &when)
-{
-    mPlacesUsed = when;
-    mPlacesTimer.start(int(qBound(qint64(0), placesMs - when.msecsTo(QDateTime::currentDateTime()), placesMs)));
-}
-
-void Workspace::changePlace(int step)
-{
-    const int row = mPlacesList->currentRow() + step;
-    if (row >= 0 && row < mPlaces.size()) {
-        mPlacesList->setCurrentRow(row);
-    }
-}
-
-void Workspace::leavePlaces()
-{
-    if (mPlacesPanel->isHidden()) {
-        return;
-    }
-    const Location before = mBefore;
-    clearPlaces();
-    mViewer->open(before);
-    mFollow->setChecked(mFollowBefore);
+    mPlaces->clear();
 }
 
 void Workspace::ask()
@@ -670,7 +480,7 @@ void Workspace::ask()
         mDescription->ask(this);
         return;
     }
-    auto *dialog = new AskDialog(mAgents, mTerminals, mViewer, mPlaces, mWish, this);
+    auto *dialog = new AskDialog(mAgents, mTerminals, mViewer, mPlaces->places(), mWish, this);
     connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) {
         mWish = wish;
         saveSoon();
@@ -713,7 +523,10 @@ bool Workspace::isReviewing() const
 
 void Workspace::setReviewing(bool on)
 {
-    mReviewButton->setChecked(on); // Comes back here when it was not
+    if (mReviewButton->isChecked() != on) {
+        mReviewButton->setChecked(on); // Comes back here
+        return;
+    }
     const QWidget *focus = QApplication::focusWidget();
     const bool wasInList = focus && (focus == mTree || mReview->isAncestorOf(focus));
     mReview->setVisible(on);
@@ -735,6 +548,7 @@ void Workspace::setReviewing(bool on)
             mReview->repoUpdated(mReview->repo());
         }
     } else {
+        mDescriptionWanted = false;
         hideDescription();
     }
     selectCurrent();
@@ -865,7 +679,7 @@ void Workspace::updateAgents()
                                        : tr("● Waiting for your request: %1").arg(names.join(", "_L1)));
     }
     if (!mAgents->lastAction().isEmpty()) {
-        lines.append(mAgents->lastAction() + QDateTime::currentDateTime().toString(u" (HH:mm)"_s));
+        lines.append(mAgents->lastAction());
     }
     mAgentStatus->setText(lines.join(u'\n'));
     mAgentStatus->setVisible(mAgents->allowed() && !lines.isEmpty());
@@ -965,21 +779,7 @@ void Workspace::loadSession()
     session.findText = mSettings.value("find"_L1).toString();
     session.findOpen = mSettings.value("findOpen"_L1).toBool();
 
-    QList<Location> places;
-    int row = mSettings.value("place"_L1, -1).toInt();
-    readList(u"places"_s, row, [&](const Location &location) { places.append(location); });
-    const QDateTime used = mSettings.value("placesUsed"_L1).toDateTime();
-    const bool isDone = !used.isValid() || used.msecsTo(QDateTime::currentDateTime()) >= placesMs;
-    if (!places.isEmpty() && !isDone) {
-        placesUsed(used);
-        const QSignalBlocker blocker(mPlacesList); // The view is where the user was, which can be somewhere else
-        fillPlaces(mSettings.value("placesTitle"_L1).toString(), places);
-        mPlacesList->setCurrentRow(row);
-        mSettings.beginGroup("before"_L1);
-        mBefore = readLocation(mSettings, mModel.repos());
-        mSettings.endGroup();
-        mFollowBefore = mSettings.value("followBefore"_L1).toBool();
-    }
+    mPlaces->load(mSettings, mModel.repos());
     QList<Comment> comments;
     int none = -1;
     readList(u"comments"_s, none, [&](const Location &location) {
@@ -1032,14 +832,7 @@ void Workspace::saveSession()
     mSettings.setValue("find"_L1, session.findText);
     mSettings.setValue("findOpen"_L1, session.findOpen);
 
-    writeList(u"places"_s, mPlaces);
-    mSettings.setValue("place"_L1, mPlacesList->currentRow());
-    mSettings.setValue("placesTitle"_L1, mPlacesTitle->text());
-    mSettings.setValue("placesUsed"_L1, mPlacesUsed);
-    mSettings.beginGroup("before"_L1);
-    writeLocation(mSettings, mBefore);
-    mSettings.endGroup();
-    mSettings.setValue("followBefore"_L1, mFollowBefore);
+    mPlaces->save(mSettings);
     mSettings.remove("comments"_L1);
     mSettings.beginWriteArray("comments"_L1, int(mViewer->comments().size()));
     for (int i = 0; i < mViewer->comments().size(); i++) {
@@ -1061,8 +854,13 @@ void Workspace::saveSession()
 
 void Workspace::saveSoon()
 {
-    if (!mLoading && !mSaveTimer.isActive()) {
-        mSaveTimer.start();
+    if (mLoading) {
+        return;
+    } else if (!mSaveTimer.isActive()) {
+        mSinceChange.start();
+    }
+    if (!mSaveTimer.isActive() || mSinceChange.elapsed() < longestSaveMs) {
+        mSaveTimer.start(); // From the start again, so not each second while the user scrolls
     }
 }
 
@@ -1183,6 +981,9 @@ void Workspace::saveCopy()
     }
     file += file.endsWith(".repowatch"_L1) ? QString() : u".repowatch"_s;
     saveAll();
+    if (QFileInfo(file) == QFileInfo(mSettings.fileName())) {
+        return; // It is where it was saved just now
+    }
     QFile::remove(file); // The dialog asked about it
     QFile copy(mSettings.fileName());
     if (!copy.copy(file)) {
@@ -1216,9 +1017,7 @@ void Workspace::saveSet()
 
 void Workspace::chooseFolder()
 {
-    const QString folder = QFileDialog::getExistingDirectory(this, tr("Add Folder"), settings().value("lastFolder"_L1).toString());
-    if (!folder.isEmpty()) {
-        settings().setValue("lastFolder"_L1, QFileInfo(folder).path());
+    if (const QString folder = askForFolder(this, tr("Add Folder")); !folder.isEmpty()) {
         addFolders({folder});
     }
 }
@@ -1305,7 +1104,7 @@ void Workspace::addFolders(const QStringList &folders, bool offerMore)
     struct Found {
         QStringList repos;
         QStringList without; // Folders that are in no repository
-        QList<Offer> worktrees, inside;
+        QList<OfferDialog::Offer> worktrees, inside;
     };
     mAddPool.start([this, folders, offerMore]() {
         Found found;
@@ -1337,8 +1136,8 @@ void Workspace::addFolders(const QStringList &folders, bool offerMore)
             if (!offerMore) {
                 return;
             }
-            QList<Offer> offers;
-            for (const Offer &offer : found.worktrees + found.inside) {
+            QList<OfferDialog::Offer> offers;
+            for (const OfferDialog::Offer &offer : found.worktrees + found.inside) {
                 auto known = [&](const auto &other) { return other.path == offer.path; };
                 auto shown = [&](const Repo *repo) { return repo->path() == offer.path; };
                 if (!std::any_of(offers.cbegin(), offers.cend(), known)
@@ -1347,8 +1146,14 @@ void Workspace::addFolders(const QStringList &folders, bool offerMore)
                 }
             }
             if (!offers.isEmpty()) {
-                offerRepos(found.inside.isEmpty() ? tr("This repository has other worktrees. Which ones do you want to add?")
-                                                  : tr("Which repositories do you want to add?"), offers);
+                auto *dialog = new OfferDialog(found.inside.isEmpty() ? tr("This repository has other worktrees. Which ones do you want to add?")
+                                                                      : tr("Which repositories do you want to add?"), offers, this);
+                connect(dialog, &OfferDialog::chosen, this, [this](const QStringList &paths) {
+                    for (const QString &path : paths) {
+                        addRepo(path);
+                    }
+                });
+                dialog->open();
             } else if (!found.without.isEmpty() && found.inside.isEmpty()) {
                 showMessage(this, QMessageBox::Information, tr("Add Folder"), tr("There is no git repository in %1.")
                             .arg(QDir::toNativeSeparators(found.without.join(", "_L1))));
@@ -1357,51 +1162,12 @@ void Workspace::addFolders(const QStringList &folders, bool offerMore)
     });
 }
 
-void Workspace::offerRepos(const QString &text, const QList<Offer> &offers)
-{
-    auto *dialog = new QDialog(this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(tr("Add Folder"));
-    auto *layout = new QVBoxLayout(dialog);
-    auto *list = new QListWidget;
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
-    buttons->addButton(tr("Add"), QDialogButtonBox::AcceptRole);
-    layout->addWidget(new QLabel(text));
-    layout->addWidget(list);
-    layout->addWidget(buttons);
-    for (const Offer &offer : offers) {
-        QString name = offer.path.section(u'/', -1);
-        if (!offer.note.isEmpty() && offer.note != name) {
-            name += u"  (%1)"_s.arg(offer.note);
-        }
-        auto *item = new QListWidgetItem(name, list);
-        item->setToolTip(plainTip(QDir::toNativeSeparators(offer.path)));
-        item->setData(Qt::UserRole, offer.path);
-        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
-        item->setCheckState(Qt::Unchecked);
-    }
-    // A click on the name is enough too
-    connect(list, &QListWidget::itemActivated, list, [](QListWidgetItem *item) {
-        item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
-    });
-    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
-    connect(dialog, &QDialog::accepted, this, [this, list]() {
-        for (int i = 0; i < list->count(); i++) {
-            if (list->item(i)->checkState() == Qt::Checked) {
-                addRepo(list->item(i)->data(Qt::UserRole).toString());
-            }
-        }
-    });
-    dialog->resize(480, 320);
-    dialog->open();
-}
-
 void Workspace::removeRepo(Repo *repo)
 {
     mViewer->repoRemoved(repo);
-    if (std::any_of(mPlaces.cbegin(), mPlaces.cend(), [&](const Location &place) { return place.repo == repo; })) {
-        clearPlaces();
+    const QList<Location> places = mPlaces->places();
+    if (std::any_of(places.cbegin(), places.cend(), [&](const Location &place) { return place.repo == repo; })) {
+        mPlaces->clear();
     }
     mUpdatingTree = true;
     mModel.removeRepo(repo);
@@ -1443,7 +1209,9 @@ void Workspace::repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const
     if (isReviewing()) {
         mReview->repoUpdated(repo);
         if (repo == mReview->repo()) {
-            const bool isOther = mRight->currentWidget() != mViewer && mDescription->path() != descriptionFile(repo);
+            // Not while the user writes in the one that is there
+            const bool isOther = mRight->currentWidget() != mViewer && mDescription->path() != descriptionFile(repo)
+                                 && !mDescription->isAncestorOf(QApplication::focusWidget());
             if (std::exchange(mDescriptionWanted, false) || isOther) { // isOther is when the branch was changed
                 showDescription();
             }
@@ -1615,8 +1383,8 @@ void Workspace::updateFolders()
         color->setPixmap(colorIcon(repo->color()).pixmap(10, 10));
         auto *text = new QLabel(tr("%1: only %2").arg(repo->name(), folder));
         text->setTextFormat(Qt::PlainText);
-        text->setToolTip(tr("The list, all changes and the review only have what is in\n%1")
-                         .arg(QDir::toNativeSeparators(repo->path() + u'/' + folder)));
+        text->setToolTip(plainTip(tr("The list, all changes and the review only have what is in\n%1")
+                                  .arg(QDir::toNativeSeparators(repo->path() + u'/' + folder))));
         text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         auto *all = new QToolButton;
         all->setIcon(symbolIcon(u"close"_s));
@@ -1727,8 +1495,14 @@ void Workspace::showContextMenu(const QPoint &pos)
         menu->addAction(tr("Add Other Worktrees…"), this, [this, path = repo->path()]() { addFolders({path}); });
         addFolderActions(menu, repo, QString());
         menu->addSeparator();
-        QAction *up = menu->addAction(tr("Move Up"), this, [this, row]() { mModel.moveRepo(row, row - 1); save(); });
-        QAction *down = menu->addAction(tr("Move Down"), this, [this, row]() { mModel.moveRepo(row, row + 1); save(); });
+        const auto move = [this, guarded](int step) {
+            if (const int now = int(mModel.repos().indexOf(guarded)); now >= 0) {
+                mModel.moveRepo(now, now + step);
+                save();
+            }
+        };
+        QAction *up = menu->addAction(tr("Move Up"), this, [move]() { move(-1); });
+        QAction *down = menu->addAction(tr("Move Down"), this, [move]() { move(1); });
         up->setEnabled(row > 0);
         down->setEnabled(row < mModel.repos().size() - 1);
         menu->addSeparator();

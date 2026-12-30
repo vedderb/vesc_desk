@@ -13,7 +13,7 @@ agents work in them.
 - **Terminals** below the changes, where agents go on with their session after a restart
 - **Markdown** pages and an editor, with tables, code in color and a spelling check
 
-It never stages, commits or fetches anything. The Markdown that you save is the only thing that it writes.
+It never stages, commits or fetches anything. In your folders it only writes the Markdown and the repository sets that you save.
 
 RepoWatch is new and mostly used on Linux. There are packages for Windows and macOS too, but without terminals on Windows, and
 hardly tested. Please open an issue when something does not work.
@@ -21,7 +21,7 @@ hardly tested. Please open an issue when something does not work.
 ## Get it
 
 Take the package for your system from the [release page](../../releases/latest). They are built from the latest `main`, and the
-☰ menu shows from which commit and day yours is. git has to be installed.
+☰ menu shows from which commit and day yours is. git 2.31 or later has to be installed.
 
 - **Linux:** make `RepoWatch-x86_64.AppImage` executable and start it. **Add to the Application Menu** in the ☰ menu makes it start
   like other programs.
@@ -44,7 +44,8 @@ Click a file in the list to see its changes. Every control has a tooltip, and th
 
 Home (Ctrl+H) is where you start, and **+** (Ctrl+T) opens another tab. Each set of repositories has its own tab, with its open
 files, the position in them, its comments and its terminals. All of it is saved all the time, so the next start goes on where you
-were. Right-click a tab to rename it.
+were. Right-click a tab to rename it. **Save a Copy** in the ☰ menu makes a file of it, which starts without agents and terminals
+when it is opened again.
 
 When there is a newer program than the one that runs, a button at the top right restarts it, which keeps everything too.
 
@@ -150,9 +151,10 @@ hidden. Each repository has one, **+** or Ctrl+Shift+T adds more, and **One per 
 - **To start Claude Code or Codex**, click the star beside **+**, or right-click a repository. It is told how to show you things in this
   window, and **Agents** is turned on for it. They have to be installed.
 - **After a restart** of RepoWatch everything in the terminals goes on. When you close the tab or RepoWatch the programs end, after a
-  question.
+  question. As in other terminals, those that were started with `nohup` do not.
 - **Claude Code and Codex** that ran when RepoWatch was closed, or when the computer was turned off, go on with their session when you
-  see their terminal again. When it is not known which session it was, the latest one of the folder is used.
+  see their terminal again. When it is not known which session it was, the latest one of the folder is used. This only works
+  on Linux.
 - **A conversation that Claude Code moved to the background** goes on too. It does not end with the terminal or with RepoWatch, which
   tells you so when you close it.
 - **Agents can write a command** at the prompt when **Agents** is on. It says who wrote it, and it only runs when you press Enter, so
@@ -262,7 +264,9 @@ run on another thread. There is also a check once a minute and when the window i
 on other systems, it checks every three seconds. Nothing is done while the window is minimized.
 
 git is run so that it does not lock or write the index. Besides `GIT_OPTIONAL_LOCKS=0` that takes `diff.autoRefreshIndex=false`,
-as `git diff` otherwise writes the index anyway.
+as `git diff` otherwise writes the index anyway. A repository can have programs in its own configuration, such as filters, and
+those are not started, so that you can look at one that you do not trust. Filters in your global configuration and Git LFS are.
+Submodules are an exception: git does start the filters in the configuration of those.
 
 Markdown is read by [md4c](https://github.com/mity/md4c), which follows CommonMark and GitHub. `markdown/` makes pages of it, and
 `spelling/` is the spelling check of [VESC Tool](https://github.com/vedderb/vesc_tool). They need little or nothing of the rest, so

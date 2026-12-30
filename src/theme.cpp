@@ -28,7 +28,7 @@
 #include <QFontDatabase>
 #include <QPalette>
 #include <QRegularExpression>
-#include <QSettings>
+#include <QStyle>
 #include <QStyleHints>
 
 using namespace Qt::StringLiterals;
@@ -261,4 +261,13 @@ QAction *addMenuChoice(QActionGroup *group, const QString &text, bool checked)
     action->setCheckable(true);
     action->setChecked(checked);
     return action;
+}
+
+void setStyleProperty(QWidget *widget, const char *name, bool value)
+{
+    if (widget->property(name).toBool() != value) {
+        widget->setProperty(name, value);
+        widget->style()->unpolish(widget);
+        widget->style()->polish(widget);
+    }
 }

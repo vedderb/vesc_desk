@@ -19,7 +19,7 @@
 
 #include "reviewpanel.h"
 #include "agentclient.h"
-#include "messages.h"
+#include "dialogs.h"
 #include "repo.h"
 #include "repomodel.h"
 #include "theme.h"
@@ -75,6 +75,7 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
     mSummary = new QLabel;
     mSummary->setObjectName(u"hint"_s);
     mSummary->setTextFormat(Qt::PlainText);
+    mSummary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred); // Cut off when there is no space
     mSummary->setToolTip(tr("What the branch is compared with can be chosen above the text at the right"));
     mItems = new QStandardItemModel(this);
     mTree = new RepoTree;
@@ -95,7 +96,7 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
     bar->setContentsMargins(4, 0, 6, 3);
     bar->setSpacing(8);
     bar->addWidget(mRepos, 1);
-    bar->addWidget(mSummary);
+    bar->addWidget(mSummary, 1);
     layout->addLayout(bar);
     layout->addWidget(mTree, 1);
 
@@ -248,6 +249,8 @@ void ReviewPanel::fill(const QList<Commit> &commits)
     mUpdating = false;
     if (!hash.isEmpty()) {
         setCurrent({mRepo, path, false, hash});
+    } else if (!current.isValid()) {
+        emit filled();
     }
 }
 

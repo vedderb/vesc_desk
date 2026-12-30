@@ -19,7 +19,7 @@
 
 #include "placelabel.h"
 #include "actionlog.h"
-#include "messages.h"
+#include "dialogs.h"
 #include "theme.h"
 #include <QApplication>
 #include <QClipboard>

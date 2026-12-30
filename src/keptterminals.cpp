@@ -20,7 +20,6 @@
 #include "keptterminals.h"
 #include "shell.h"
 #include <QDataStream>
-#include <QDir>
 #include <QFile>
 #include <QTemporaryFile>
 #include <cstring>
@@ -150,7 +149,9 @@ void receiveKeptTerminals()
 {
     const QList<QByteArray> parts = qgetenv(variable).split(' ');
     qunsetenv(variable); // Not for the programs that are started from here
-    if (parts.size() != 3 || parts[0].toLongLong() != getpid()) {
+    const qint64 process = parts[0].toLongLong();
+    const bool isThis = process == getpid(); // Something between the two can have started this one in a process of its own
+    if (parts.size() != 3 || (!isThis && process != getppid())) {
         return;
     }
     const QList<int> files = receiveFiles(parts[1].toInt());
@@ -176,10 +177,10 @@ void receiveKeptTerminals()
         }
         one.index = index;
         one.file = files[i];
-        if (one.process > 0 && stream.status() == QDataStream::Ok) {
+        if (isThis && one.process > 0 && stream.status() == QDataStream::Ok) {
             kept().append(one);
         } else {
-            ::close(files[i]);
+            ::close(files[i]); // The terminal ends
         }
     }
 }

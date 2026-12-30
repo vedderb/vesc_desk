@@ -17,18 +17,31 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
-#ifndef MESSAGES_H
-#define MESSAGES_H
+#ifndef LISTBAR_H
+#define LISTBAR_H
 
-#include <QMessageBox>
+#include <QStringList>
+#include <QWidget>
 
-// What comes from repositories and programs is shown as it is, also when it looks like HTML. Qt would guess what it is.
+class QPushButton;
 
-QMessageBox::StandardButton showMessage(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text,
-                                        QMessageBox::StandardButtons buttons = QMessageBox::Ok,
-                                        QMessageBox::StandardButton normal = QMessageBox::NoButton);
-void warn(QWidget *parent, const QString &title, const QString &text);
-bool confirm(QWidget *parent, const QString &title, const QString &question); // With Yes and No
-QString plainTip(const QString &text); // For a tooltip
+// The buttons above the list. Those that also have a symbol show only that when the list is narrow.
+class ListBar : public QWidget
+{
+public:
+    explicit ListBar(const QList<QPushButton *> &buttons, QWidget *parent = nullptr);
+    QSize minimumSizeHint() const override;
 
-#endif // MESSAGES_H
+protected:
+    bool event(QEvent *event) override;
+
+private:
+    int textWidth() const;
+    int fullWidth() const;
+
+    QList<QPushButton *> mButtons;
+    QStringList mTexts;
+    bool mHasTexts = true;
+};
+
+#endif // LISTBAR_H

@@ -24,6 +24,8 @@
 #include <QIcon>
 #include <QPointer>
 
+class QSettings;
+
 // Something that can be shown: the changes of a repository or a file, or a whole file
 struct Location {
     QPointer<Repo> repo;
@@ -57,5 +59,9 @@ struct Comment {
 
 QIcon colorIcon(const QColor &color); // For the repository
 QString rangeText(const Location &location); // Such as ":12-20"
+
+// In the group or array that the settings are in
+void writeLocation(QSettings &settings, const Location &location);
+Location readLocation(const QSettings &settings, const QList<Repo *> &repos); // Without a repository when it is not one of these
 
 #endif // LOCATION_H

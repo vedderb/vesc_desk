@@ -15,7 +15,7 @@ QPushButton:checked { background: @accentDim; border-color: @accent; color: @acc
 QPushButton:disabled { background: transparent; color: @disabled; }
 QPushButton:default, QPushButton[primary="true"] { background: @accentFill; border-color: transparent; color: white; }
 QPushButton:default:hover, QPushButton[primary="true"]:hover { background: @accent; }
-QPushButton:default:disabled { background: transparent; border-color: @line; color: @disabled; }
+QPushButton:default:disabled, QPushButton[primary="true"]:disabled { background: transparent; border-color: @line; color: @disabled; }
 
 QToolButton { background: transparent; color: @text; border: none; border-radius: 5px; padding: 2px; min-width: 18px; min-height: 18px; }
 QToolButton:hover { background: @raised; color: @title; }

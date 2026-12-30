@@ -34,6 +34,7 @@
 #include <QLocale>
 #include <QPainter>
 #include <QPushButton>
+#include <QShortcut>
 #include <QStyledItemDelegate>
 #include <QStyle>
 
@@ -194,6 +195,13 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     connect(mList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
         emit chosen(mSets[mList->row(item)].path);
     });
+    for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter}) {
+        connect(new QShortcut(key, mList, nullptr, nullptr, Qt::WidgetShortcut), &QShortcut::activated, this, [this]() {
+            if (const int row = mList->currentRow(); row >= 0) {
+                emit chosen(mSets[row].path);
+            }
+        });
+    }
     mText->setText(tr("Looking for them…"));
 }
 
@@ -232,11 +240,11 @@ void StartPage::find()
     mPool.start([this, folder = mFolder, cancel = mCancel]() {
         const QList<RepoSetFile> sets = findRepoSets(folder, cancel);
         // The pool is a part of this, which waits for it before it is gone
-        QMetaObject::invokeMethod(this, [this, sets]() { show(sets); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, sets]() { fill(sets); }, Qt::QueuedConnection);
     });
 }
 
-void StartPage::show(const QList<RepoSetFile> &sets)
+void StartPage::fill(const QList<RepoSetFile> &sets)
 {
     mSets = sets;
     mList->clear();

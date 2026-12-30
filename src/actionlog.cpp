@@ -25,7 +25,6 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QSettings>
 #include <optional>
 
 using namespace Qt::StringLiterals;

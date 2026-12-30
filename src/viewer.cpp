@@ -20,6 +20,7 @@
 #include "viewer.h"
 #include "actionlog.h"
 #include "comments.h"
+#include "dialogs.h"
 #include "diffview.h"
 #include "tabbar.h"
 #include "repomodel.h"
@@ -28,18 +29,14 @@
 #include "reposet.h"
 #include <QActionGroup>
 #include <QCheckBox>
-#include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
-#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
-#include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
-#include <QStyle>
 #include <QTabBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -48,18 +45,6 @@ using namespace Qt::StringLiterals;
 
 namespace {
 constexpr int maxHistory = 100;
-}
-
-QIcon colorIcon(const QColor &color)
-{
-    QPixmap pixmap(32, 32);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(color);
-    painter.drawRoundedRect(4, 4, 24, 24, 6, 6);
-    return pixmap;
 }
 
 Viewer::Viewer(QWidget *parent) : QWidget(parent)
@@ -189,8 +174,16 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
         const Location location = mTabs[index].location;
         QAction *keep = menu->addAction(tr("Keep Open"), this, [this, location]() { open(location, Keep); });
         keep->setEnabled(!mTabs[index].kept);
-        menu->addAction(tr("Close"), this, [this, index]() { closeTab(index); });
+        menu->addAction(tr("Close"), this, [this, location]() { // It can be at another place when the user chooses it
+            const auto same = std::find_if(mTabs.cbegin(), mTabs.cend(), [&](const Tab &tab) { return tab.location.isSameFile(location); });
+            if (same != mTabs.cend()) {
+                closeTab(int(same - mTabs.cbegin()));
+            }
+        });
         menu->addAction(tr("Close Others"), this, [this, location]() {
+            if (!location.repo) {
+                return;
+            }
             open(location, Keep);
             mTabs = {mTabs[mCurrent]};
             mCurrent = 0;
@@ -223,7 +216,12 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
             mComments.append(mCommentBox->comment());
             ActionLog::add(u"comment"_s, {{u"file"_s, mComments.last().location.path}, {u"line"_s, mComments.last().location.firstLine}});
         }
+        mEdited = -1;
         setComments(mComments);
+        mView->setFocus();
+    });
+    connect(mCommentBox, &CommentBox::closed, this, [this]() {
+        mEdited = -1;
         mView->setFocus();
     });
 
@@ -307,7 +305,6 @@ void Viewer::restore(const Session &session)
     mFindBar->setVisible(session.findOpen);
     updateTabs();
     load();
-    emit historyChanged();
 }
 
 void Viewer::saveTop()
@@ -373,7 +370,6 @@ void Viewer::addToHistory(const Location &location, bool follow)
         }
     }
     mLastWasFollow = follow;
-    emit historyChanged();
 }
 
 // The next one whose repository is still in the list, or -1
@@ -395,8 +391,7 @@ void Viewer::goBack()
         mHistoryIndex = index;
         mLastWasFollow = false;
         open(mHistory[index]);
-        emit historyChanged();
-    }
+        }
 }
 
 void Viewer::goForward()
@@ -408,8 +403,7 @@ void Viewer::goForward()
         mHistoryIndex = index;
         mLastWasFollow = false;
         open(mHistory[index]);
-        emit historyChanged();
-    }
+        }
 }
 
 void Viewer::changeTab(int step)
@@ -494,9 +488,9 @@ void Viewer::updateTabs()
         mTabBar->setTabText(i, name(location, level).replace(u'&', "&&"_L1));
         mTabBar->setTabIcon(i, colorIcon(location.repo->color()));
         mTabBar->setTabTextColor(i, mTabs[i].kept || i == mCurrent ? QColor() : colors().muted);
-        mTabBar->setTabToolTip(i, (location.path.isEmpty() ? tr("All changes") : location.path) + u'\n'
-                               + location.repo->place()
-                               + (mTabs[i].kept ? QString() : u'\n' + tr("Double-click to keep it open")));
+        mTabBar->setTabToolTip(i, plainTip((location.path.isEmpty() ? tr("All changes") : location.path) + u'\n'
+                                           + location.repo->place()
+                                           + (mTabs[i].kept ? QString() : u'\n' + tr("Double-click to keep it open"))));
     }
     mTabBar->setCurrentIndex(mCurrent);
     mTabBar->setVisible(!mTabs.isEmpty());
@@ -537,7 +531,8 @@ void Viewer::updateHeader()
 
     // A long name must not take the space of the file
     const QString branch = fontMetrics().elidedText(repo->state().branch, Qt::ElideMiddle, 24 * fontMetrics().averageCharWidth());
-    mBase->setText((branch + u' ' + repo->comparedWith()).replace(u'&', "&&"_L1));
+    const QString base = fontMetrics().elidedText(repo->comparedWith(), Qt::ElideMiddle, 32 * fontMetrics().averageCharWidth());
+    mBase->setText((branch + u' ' + base).replace(u'&', "&&"_L1));
     constexpr int maxWidth = 160;
     const QString shown = mFolder->fontMetrics().elidedText(repo->compare().folder, Qt::ElideMiddle, qRound(maxWidth * textZoom()));
     mFolder->setText(shown.isEmpty() ? tr("All Folders") : QString(shown).replace(u'&', "&&"_L1));
@@ -552,12 +547,9 @@ void Viewer::toggleWholeFile()
         const int line = mView->visibleNumbers().first;
         location.wholeFile = !location.wholeFile;
         location.top = -1;
+        open(location);
         if (location.firstLine == 0 && line > 0) {
-            mTabs[mCurrent].location = location;
-            open(location);
             mScrollToFile = u"line %1"_s.arg(line);
-        } else {
-            open(location);
         }
     }
     updateHeader();
@@ -582,9 +574,7 @@ void Viewer::find(bool backward)
     }
     emit userMoved();
     auto showMissing = [this](bool missing) {
-        mFindText->setProperty("missing", missing);
-        mFindText->style()->unpolish(mFindText);
-        mFindText->style()->polish(mFindText);
+        setStyleProperty(mFindText, "missing", missing);
     };
     const QTextDocument::FindFlags flags = backward ? QTextDocument::FindBackward : QTextDocument::FindFlags();
     if (!mView->find(text, flags)) {
@@ -611,9 +601,15 @@ void Viewer::scrollToChange(const QString &path)
 
 void Viewer::setComments(const QList<Comment> &comments)
 {
+    const Comment edited = mComments.value(mEdited);
     mComments = comments;
     mComments.removeIf([](const Comment &comment) { return !comment.location.repo; });
-    mEdited = -1;
+    if (mEdited >= 0) { // The box can be open while they are sent or others are removed
+        const auto same = std::find_if(mComments.cbegin(), mComments.cend(), [&](const Comment &comment) {
+            return comment.location.isSamePlace(edited.location) && comment.text == edited.text && comment.code == edited.code;
+        });
+        mEdited = same == mComments.cend() ? -1 : int(same - mComments.cbegin());
+    }
     placeComments();
     emit commentsChanged();
 }
@@ -660,8 +656,9 @@ void Viewer::placeComments()
         if (!here || (!shown.path.isEmpty() && location.path != shown.path)) {
             continue;
         }
-        if (!shown.path.isEmpty() && location.commit.isEmpty()) {
-            // The first of its lines that is in the new file tells where it is now
+        if (!shown.path.isEmpty() && location.commit.isEmpty() && (shown.wholeFile || mView->hasNumber(location.firstLine))) {
+            // The first of its lines that is in the new file tells where it is now. Not when the changes are of another part of
+            // the file, where the same text can be by chance.
             const QStringList code = comment.code.split(u'\n');
             const auto line = std::find_if(code.cbegin(), code.cend(), [](const QString &text) { return !text.startsWith(u'-'); });
             const int now = line == code.cend() ? 0 : mView->findNumber(line->mid(2), location.firstLine);
@@ -684,6 +681,7 @@ void Viewer::colorsChanged()
     updateTabs();
     updateHeader();
     mView->highlightVisible();
+    emit commentsChanged(); // Those that were sent have another color
 }
 
 void Viewer::repoUpdated(Repo *repo)
@@ -696,7 +694,7 @@ void Viewer::repoUpdated(Repo *repo)
     updateHeader();
     if (location.commit.isEmpty()) {
         const FileChange *file = location.path.isEmpty() ? nullptr : repo->file(location.path);
-        if (location.path.isEmpty() || location.wholeFile || repo->state().against != mShownAgainst
+        if (location.path.isEmpty() || location.wholeFile || mTargetInView != mTarget || repo->state().against != mShownAgainst
                 || mShownFile != (file ? *file : FileChange())) {
             startDiff();
         }

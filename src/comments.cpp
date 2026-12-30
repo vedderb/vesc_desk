@@ -18,7 +18,7 @@
     */
 
 #include "comments.h"
-#include "messages.h"
+#include "dialogs.h"
 #include "theme.h"
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -30,15 +30,6 @@
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
-
-QString rangeText(const Location &location)
-{
-    if (location.firstLine <= 0) {
-        return QString();
-    }
-    return u":%1"_s.arg(location.firstLine)
-           + (location.lastLine > location.firstLine ? u"-%1"_s.arg(location.lastLine) : QString());
-}
 
 CommentBox::CommentBox(QWidget *parent) : QFrame(parent)
 {
@@ -69,7 +60,7 @@ CommentBox::CommentBox(QWidget *parent) : QFrame(parent)
     layout->addLayout(buttons);
     hide();
 
-    connect(cancel, &QPushButton::clicked, this, &QWidget::hide);
+    connect(cancel, &QPushButton::clicked, this, &CommentBox::cancel);
     connect(add, &QPushButton::clicked, this, &CommentBox::add);
 }
 
@@ -94,6 +85,12 @@ void CommentBox::place(const QRect &lines)
     move(lines.left() + 4, std::clamp(y, 4, std::max(4, lowest)));
 }
 
+void CommentBox::cancel()
+{
+    hide();
+    emit closed();
+}
+
 void CommentBox::add()
 {
     mComment.text = mText->toPlainText().trimmed();
@@ -108,7 +105,7 @@ bool CommentBox::eventFilter(QObject *object, QEvent *event)
     if (event->type() == QEvent::KeyPress) {
         const auto *key = static_cast<QKeyEvent *>(event);
         if (key->key() == Qt::Key_Escape) {
-            hide();
+            cancel();
             return true;
         } else if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) && !(key->modifiers() & Qt::ShiftModifier)) {
             add();

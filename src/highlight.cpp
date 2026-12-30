@@ -19,7 +19,6 @@
 
 #include "highlight.h"
 #include "theme.h"
-#include <QFileInfo>
 #include <QHash>
 #include <QSet>
 

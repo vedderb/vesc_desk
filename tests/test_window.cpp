@@ -22,6 +22,7 @@
 #include "pagetab.h"
 #include "reposet.h"
 #include "reviewpanel.h"
+#include "startpage.h"
 #include "tabbar.h"
 #include "mainmenu.h"
 #include "diffview.h"
@@ -761,7 +762,7 @@ private slots:
         menu->close();
     }
 
-    // The commits of a branch, and the description of its pull request
+    // Only what is in one folder of a repository
     void oneFolder()
     {
         TempHome home;
@@ -950,6 +951,85 @@ private slots:
         QVERIFY(add->x() - tabs->geometry().right() <= 6);
     }
 
+    // From the changes to the whole file and back, with a comment that stays at its lines
+    void wholeFile()
+    {
+        TempHome home;
+        TempRepo repo;
+        QByteArray text;
+        for (int i = 1; i <= 60; i++) {
+            text += i % 20 == 9 ? QByteArray("}\n") : "line " + QByteArray::number(i) + '\n';
+        }
+        repo.write(u"a.txt"_s, text);
+        repo.commit("Start");
+        repo.write(u"a.txt"_s, QByteArray(text).replace("line 30\n", "line 30 is new\n"));
+        Workspace window(home.dir.path() + u"/a.repowatch"_s);
+        window.show();
+        Repo *one = window.addRepo(repo.path);
+        QTRY_VERIFY(one->hasState());
+        Viewer *viewer = window.viewer();
+        viewer->open({one, u"a.txt"_s});
+        QTRY_VERIFY(shown(window).contains(u"line 30 is new"_s));
+        QVERIFY(!shown(window).contains(u"line 5\n"_s));
+        Location lines{one, u"a.txt"_s, true};
+        lines.firstLine = lines.lastLine = 49;
+        viewer->setComments({{lines, u"  }"_s, u"Why?"_s}});
+        viewer->toggleWholeFile();
+        QVERIFY(viewer->current().wholeFile);
+        QTRY_VERIFY(shown(window).contains(u"line 5\n"_s));
+        viewer->toggleWholeFile();
+        QTRY_VERIFY(!shown(window).contains(u"line 5\n"_s));
+        QCOMPARE(viewer->comments().first().location.firstLine, 49); // There is another } in the changes
+
+        // The menu is about the line that was clicked
+        DiffView *view = viewer->view();
+        view->moveCursor(QTextCursor::Start);
+        const QTextBlock block = view->document()->lastBlock();
+        const QPoint pos = view->cursorRect(QTextCursor(block)).center();
+        QTimer::singleShot(0, view, []() {
+            if (QWidget *menu = QApplication::activePopupWidget()) {
+                menu->close();
+            }
+        });
+        QContextMenuEvent event(QContextMenuEvent::Mouse, pos, view->viewport()->mapToGlobal(pos));
+        QApplication::sendEvent(view->viewport(), &event);
+        QCOMPARE(view->textCursor().blockNumber(), block.blockNumber());
+    }
+
+    // While a comment is written, others can be sent or removed
+    void editedComment()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"a.txt"_s, "1\n2\n3\n");
+        Workspace window(home.dir.path() + u"/a.repowatch"_s);
+        window.show();
+        Repo *one = window.addRepo(repo.path);
+        QTRY_VERIFY(one->hasState());
+        Viewer *viewer = window.viewer();
+        QList<Comment> comments;
+        for (int i = 1; i <= 3; i++) {
+            Location line{one, u"a.txt"_s, true};
+            line.firstLine = line.lastLine = i;
+            comments.append({line, QString::number(i), u"About %1"_s.arg(i)});
+        }
+        viewer->setComments(comments);
+        viewer->editComment(1);
+        auto *text = viewer->findChild<QPlainTextEdit *>(u"wish"_s);
+        QVERIFY(text && text->isVisible());
+        comments.removeFirst();
+        for (Comment &comment : comments) {
+            comment.sent = true;
+        }
+        viewer->setComments(comments);
+        text->setPlainText(u"Another"_s);
+        QTest::keyClick(text, Qt::Key_Return);
+        QCOMPARE(viewer->comments().size(), 2);
+        QCOMPARE(viewer->comments()[0].text, u"Another"_s);
+        QCOMPARE(viewer->comments()[1].text, u"About 3"_s);
+    }
+
+    // The commits of a branch, and the description of its pull request
     void review()
     {
         TempHome home;
@@ -1049,6 +1129,44 @@ private slots:
         QCOMPARE(window.description()->edit()->text(), u"Makes it faster"_s);
         window.setReviewing(false);
         QVERIFY(window.viewer()->isVisible());
+
+        // A click on the repository goes to its changes from a commit, also when it is marked already
+        Repo *one = window.model()->repos()[0];
+        QTreeView *list = window.findChild<QTreeView *>();
+        window.viewer()->open({one, QString(), false, QString::fromUtf8(repo.git({"rev-parse", "HEAD"}).trimmed())});
+        const QModelIndex row = list->model()->index(0, 0);
+        QCOMPARE(list->currentIndex(), row);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(row).center());
+        QVERIFY(window.viewer()->current().commit.isEmpty());
+    }
+
+    // The sets on the Home tab open with the keyboard too
+    void startWithKeys()
+    {
+        TempHome home;
+        QTemporaryDir dir;
+        TempRepo repo;
+        repo.write(u"a.txt"_s, "a\n");
+        QFile file(dir.filePath(u"set.md"_s));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("# A Set\n\n- [a](" + repo.path.toUtf8() + "): One\n");
+        file.close();
+        const QString before = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(dir.path())); // It looks around the working folder
+        StartPage page;
+        QDir::setCurrent(before);
+        page.find();
+        page.show();
+        QTRY_COMPARE(page.sets().size(), 1);
+        QString chosen;
+        connect(&page, &StartPage::chosen, &page, [&](const QString &path) { chosen = path; });
+        auto *list = page.findChild<QListWidget *>();
+        page.activateWindow();
+        list->setFocus();
+        QTRY_VERIFY(list->hasFocus());
+        list->setCurrentRow(0);
+        QTest::keyClick(list, Qt::Key_Return);
+        QCOMPARE(QFileInfo(chosen).fileName(), u"set.md"_s);
     }
 };
 

@@ -53,7 +53,7 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
-    void show(const QList<RepoSetFile> &sets);
+    void fill(const QList<RepoSetFile> &sets);
     void showLogSize();
 
     QString mFolder; // The working folder

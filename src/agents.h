@@ -54,7 +54,7 @@ public:
     bool picturesAllowed() const { return mAllowed && mPicturesAllowed; }
     void setPicturesAllowed(bool allowed) { mPicturesAllowed = allowed; }
     void sayRestart(); // To those that wait, so that they come back
-    QString lastAction() const { return mLastAction; }
+    QString lastAction() const { return mLastAction; } // With the time
 
     // What an agent has to know about something that is open
     static QString describe(const Location &location);
@@ -71,6 +71,7 @@ signals:
 private:
     void show(QLocalSocket *socket, const QString &name, const QJsonArray &places, bool onlyAdd);
     void showFound(QLocalSocket *socket, const QString &name, const QList<AgentPlace> &places, bool onlyAdd);
+    void setLastAction(const QString &action);
     QString status() const;
     void writeCommand(QLocalSocket *socket, const QString &name, const QString &agent, const QJsonObject &request);
     void sendPicture(QLocalSocket *socket, const QString &name);

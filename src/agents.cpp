@@ -32,6 +32,7 @@
 #include <QLocalSocket>
 #include <QPainter>
 #include <QRegularExpression>
+#include <QTime>
 #include <algorithm>
 #include <utility>
 
@@ -180,6 +181,11 @@ QString Agents::command(const QString &name) const
     return shellQuoted(programPath()) + u' ' + name + u" --tab "_s + mTabId;
 }
 
+void Agents::setLastAction(const QString &action)
+{
+    mLastAction = action + QTime::currentTime().toString(u" (HH:mm)"_s);
+}
+
 void Agents::setAllowed(bool allowed)
 {
     if (allowed == mAllowed) {
@@ -216,7 +222,7 @@ bool Agents::send(const Waiting &to, const QString &text)
             const Waiting waiting = mWaiting.takeAt(i);
             answer(waiting.socket, true, text + u"\n\nTo get what the user sends next, run this in the background again:\n%1\n"_s
                    .arg(command(u"wait"_s)));
-            mLastAction = tr("%1 got your request").arg(waiting.name);
+            setLastAction(tr("%1 got your request").arg(waiting.name));
             emit changed();
             return true;
         }
@@ -245,7 +251,7 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
     if (command == "show"_L1 || command == "add"_L1) {
         show(socket, name, places, command == "add"_L1);
     } else if (command == "status"_L1) {
-        mLastAction = tr("%1 looked at what is open").arg(name);
+        setLastAction(tr("%1 looked at what is open").arg(name));
         answer(socket, true, status());
         emit changed();
     } else if (command == "screenshot"_L1) {
@@ -256,7 +262,7 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
         mWorkspace->clearPlaces();
         answer(socket, true, u"The places were removed"_s);
     } else if (command == "attach"_L1) {
-        mLastAction = tr("%1 connected").arg(name);
+        setLastAction(tr("%1 connected").arg(name));
         answer(socket, true, u"You are connected to a tab in RepoWatch.\n\n%1\nUse the commands below with %2 and add --tab %3\n\n%4"_s
                .arg(status(), shellQuoted(programPath()), mTabId, helpText(u"repowatch"_s)));
         emit changed();
@@ -284,8 +290,8 @@ void Agents::writeCommand(QLocalSocket *socket, const QString &name, const QStri
             return;
         }
         const bool ok = error.isEmpty();
-        guarded->mLastAction = ok ? tr("%1 wrote a command in a terminal. Read it before you press Enter").arg(name)
-                                  : tr("%1 could not write a command in a terminal").arg(name);
+        guarded->setLastAction(ok ? tr("%1 wrote a command in a terminal. Read it before you press Enter").arg(name)
+                                  : tr("%1 could not write a command in a terminal").arg(name));
         if (socket) {
             answer(socket, ok, !ok ? error : u"The command is at the prompt of a terminal in %1, and only the user can run it. Tell them what it does. "
                                              "You do not see what it writes."_s.arg(folder)
@@ -330,12 +336,12 @@ static QImage pictureOfWindows(QWidget *main)
 void Agents::sendPicture(QLocalSocket *socket, const QString &name)
 {
     if (!picturesAllowed()) {
-        mLastAction = tr("%1 wants to see a picture of this window. Turn on Pictures to allow it").arg(name);
+        setLastAction(tr("%1 wants to see a picture of this window. Turn on Pictures to allow it").arg(name));
         answer(socket, false, u"The user has not allowed pictures of the window. They can turn on Pictures beside Agents in it. "
                               "Try again when they have, or use status, which says what is open."_s);
     } else if (!mWorkspace->isVisible()) {
         // The other tab has its own setting
-        mLastAction = tr("%1 wanted a picture, but another tab was shown").arg(name);
+        setLastAction(tr("%1 wanted a picture, but another tab was shown").arg(name));
         answer(socket, false, u"The user is in another tab. Ask them to go to %1, where pictures are allowed."_s.arg(mWorkspace->title()));
     } else {
         const QImage image = pictureOfWindows(mWorkspace->window());
@@ -343,7 +349,7 @@ void Agents::sendPicture(QLocalSocket *socket, const QString &name)
         QBuffer buffer(&data);
         buffer.open(QIODevice::WriteOnly);
         const bool ok = image.save(&buffer, "PNG");
-        mLastAction = tr("%1 took a picture of this window").arg(name);
+        setLastAction(tr("%1 took a picture of this window").arg(name));
         answer(socket, ok, ok ? u"%1x%2 pixels, text size %3 %"_s.arg(image.width()).arg(image.height()).arg(qRound(textZoom() * 100))
                               : u"The picture could not be made"_s, data);
     }
@@ -440,8 +446,8 @@ void Agents::showFound(QLocalSocket *socket, const QString &name, const QList<Ag
         }
         const QString shown = locations.first().path.isEmpty() ? folders.value(locations.first().repo) : locations.first().path;
         const QString file = shown.section(u'/', -1);
-        mLastAction = onlyAdd ? tr("%1 added %2").arg(name, locations.first().repo->name())
-                      : tr("%1 showed %2").arg(name, file.isEmpty() ? locations.first().repo->name() : file);
+        setLastAction(onlyAdd ? tr("%1 added %2").arg(name, locations.first().repo->name())
+                      : tr("%1 showed %2").arg(name, file.isEmpty() ? locations.first().repo->name() : file));
         emit changed();
     }
     if (socket) {

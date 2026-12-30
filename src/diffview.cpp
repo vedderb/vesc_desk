@@ -19,7 +19,6 @@
 
 #include "diffview.h"
 #include "theme.h"
-#include <QApplication>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -269,6 +268,11 @@ DiffView::Selection DiffView::selection() const
     return selection;
 }
 
+bool DiffView::hasNumber(int number) const
+{
+    return std::any_of(mLines.cbegin(), mLines.cend(), [number](const DiffLine &line) { return line.newNumber == number; });
+}
+
 int DiffView::findNumber(const QString &text, int near) const
 {
     int best = 0;
@@ -362,6 +366,10 @@ void DiffView::mouseReleaseEvent(QMouseEvent *event)
 
 void DiffView::contextMenuEvent(QContextMenuEvent *event)
 {
+    if (const QTextCursor clicked = cursorForPosition(event->pos()); event->reason() == QContextMenuEvent::Mouse
+        && (clicked.position() < textCursor().selectionStart() || clicked.position() > textCursor().selectionEnd())) {
+        setTextCursor(clicked); // What is in the menu is about this line
+    }
     QMenu *menu = createStandardContextMenu();
     menu->setAttribute(Qt::WA_DeleteOnClose);
     auto *comment = new QAction(tr("Comment…\tCtrl+M"), menu);
@@ -435,6 +443,9 @@ int DiffView::updateDiff(const Diff &diff)
         }
         mLines.clear(); // Nothing is painted with the old ones while the document changes
         cursor.insertText(text);
+        if (hasNew) {
+            document()->findBlockByNumber(int(start)).setUserState(-1); // The one that was there before can have its colors
+        }
     }
     mLines = lines;
     for (DiffLine &line : mLines) {

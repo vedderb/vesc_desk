@@ -23,7 +23,7 @@
 #include "askdialog.h"
 #include "config.h"
 #include "mainmenu.h"
-#include "messages.h"
+#include "dialogs.h"
 #include "pagetab.h"
 #include "reposet.h"
 #include "startpage.h"
@@ -575,9 +575,7 @@ void MainWindow::openLink(PageTab *from, const QString &file, const QString &anc
 
 void MainWindow::chooseFolder()
 {
-    const QString folder = QFileDialog::getExistingDirectory(this, tr("Add Folder"), settings().value("lastFolder"_L1).toString());
-    if (!folder.isEmpty()) {
-        settings().setValue("lastFolder"_L1, QFileInfo(folder).path());
+    if (const QString folder = askForFolder(this, tr("Add Folder")); !folder.isEmpty()) {
         openFolders({folder});
     }
 }

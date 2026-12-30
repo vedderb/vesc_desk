@@ -20,7 +20,7 @@
 #include "terminalpanel.h"
 #include "keptterminals.h"
 #include "location.h"
-#include "messages.h"
+#include "dialogs.h"
 #include "repo.h"
 #include "repomodel.h"
 #include "shell.h"
@@ -108,6 +108,7 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
     mSummary = new QLabel;
     mSummary->setObjectName(u"hint"_s);
     mSummary->setTextFormat(Qt::PlainText);
+    mSummary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred); // The window can be narrower than it
     mTabs = new TabBar;
     mTabs->setTabsClosable(true);
     mTabs->setMovable(true);
@@ -253,8 +254,7 @@ void TerminalPanel::add(const QString &repo, const QString &folder, int at)
     // Agents use it when they are done or want something
     connect(terminal, &Terminal::bell, this, [this, terminal]() {
         if (!mOpen) {
-            mButton->setProperty("marked", true);
-            mButton->style()->polish(mButton);
+            setStyleProperty(mButton, "marked", true);
         }
         if (find(terminal) >= 0 && (!mOpen || mStack->currentWidget() != terminal)) {
             mTabs->setTabTextColor(find(terminal), colors().accentText);
@@ -459,6 +459,7 @@ void TerminalPanel::updatePages()
     const QString writtenBy = mOpen ? mPages.value(mTabs->currentIndex()).writtenBy : QString();
     mSummary->setText(!writtenBy.isEmpty() ? tr("%1 wrote this command. It runs when you press Enter.").arg(writtenBy)
                       : mOpen ? QString() : summary.join(u",  "_s));
+    mSummary->setToolTip(plainTip(mSummary->text()));
     mSummary->setVisible(!mSummary->text().isEmpty());
     mTabs->setVisible(mOpen);
     mAdd->setVisible(mOpen);
@@ -478,8 +479,7 @@ void TerminalPanel::setOpen(bool open, bool takeFocus)
     }
     mOpen = open;
     mButton->setArrowType(open ? Qt::DownArrow : Qt::UpArrow);
-    mButton->setProperty("marked", false);
-    mButton->style()->polish(mButton);
+    setStyleProperty(mButton, "marked", false);
     if (open && mPages.isEmpty()) {
         reset();
     }

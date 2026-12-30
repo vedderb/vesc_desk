@@ -56,6 +56,7 @@ signals:
     void opened(const Location &location);
     void descriptionWanted();
     void repoChanged();
+    void filled(); // For the first time, so that something can be marked
 
 private:
     void read();

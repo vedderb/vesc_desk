@@ -28,7 +28,6 @@
 #include <QScrollBar>
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
-#include <QUrl>
 
 using namespace Qt::StringLiterals;
 

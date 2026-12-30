@@ -108,7 +108,7 @@ private:
     void check(); // Whether it was changed there
     void watch();
     void render();
-    void update();
+    void updateBar();
     void showOutline();
     void showPlace(); // The heading of what is in view
     void follow(const QUrl &url, bool newTab);

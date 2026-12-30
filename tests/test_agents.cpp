@@ -21,7 +21,7 @@
 #include "askdialog.h"
 #include "diffview.h"
 #include "mainwindow.h"
-#include "messages.h"
+#include "dialogs.h"
 #include "agentserver.h"
 #include "config.h"
 #include "workspace.h"

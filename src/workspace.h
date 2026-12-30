@@ -24,7 +24,7 @@
 #include "repomodel.h"
 #include "tab.h"
 #include "viewer.h"
-#include <QDateTime>
+#include <QElapsedTimer>
 #include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
@@ -35,7 +35,7 @@ class CommentPanel;
 class QLabel;
 class QMenu;
 class PageTab;
-class QListWidget;
+class PlacesPanel;
 class QStackedWidget;
 class ReviewPanel;
 class TerminalPanel;
@@ -97,10 +97,6 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
-    void fillPlaces(const QString &title, const QList<Location> &places);
-
-    struct Offer { QString path, note; };
-
     void makeMenu();
     void load();
     void save();
@@ -110,7 +106,6 @@ private:
     void saveCopy();
     void saveSet();
     void chooseFolder();
-    void offerRepos(const QString &text, const QList<Offer> &offers);
     void removeRepo(Repo *repo);
     void repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const QString &newest);
     void selectInTree(Repo *repo, const QString &path, bool scroll);
@@ -123,15 +118,11 @@ private:
     void addAges(QMenu *menu); // After which files are older ones
     void setOrder(const ListOrder &order);
     void setUntracked(bool untracked);
-    void placesUsed(const QDateTime &when = QDateTime::currentDateTime());
     void userMoved(); // The view stays where the user went
     void goToNewest(bool onlyWhenAllAreRead);
     void followTo(Repo *repo, const QString &path);
     void search();
     void changeFile(int step); // To the next one in the list
-    QWidget *makePlacesPanel();
-    void changePlace(int step);
-    void leavePlaces(); // Back to where the user was before the agent came
     void updateAgents();
     void hideDescription();
     void showFile(const QString &path, int line); // From a terminal
@@ -141,9 +132,8 @@ private:
     QThreadPool mStatePool;
     QThreadPool mAddPool;
     QTimer mAgeTimer;
-    QTimer mPlacesTimer;
-    QDateTime mPlacesUsed;
     QTimer mSaveTimer;
+    QElapsedTimer mSinceChange; // The first one that is not saved
     QString mSetFile; // The Markdown file that this tab is for, if any
     QString mSetTitle;
     QString mSearchText;
@@ -171,13 +161,8 @@ private:
     QLabel *mAgentStatus;
     QWidget *mAskedBar; // When an agent that is not allowed yet wants something
     QLabel *mAsked;
-    QWidget *mPlacesPanel;
-    QLabel *mPlacesTitle;
-    QListWidget *mPlacesList;
-    QList<Location> mPlaces;
+    PlacesPanel *mPlaces;
     CommentPanel *mCommentPanel;
-    Location mBefore; // Where the user was
-    bool mFollowBefore = false;
 
     QTimer mFollowTimer; // Runs for a moment after each jump, so that two agents do not make it flicker
     QPointer<Repo> mFollowRepo; // Where to go when it is done

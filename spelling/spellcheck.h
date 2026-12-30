@@ -32,8 +32,8 @@ class QMenu;
 class QPlainTextEdit;
 
 // The spelling check in an editor. A comment that was typed is checked after a pause, and the whole text or a selection when
-// it is asked for. It changes nothing by itself: what it finds is underlined, with
-// the suggestion in the tooltip and in the menu, and the message in the corner goes from one to the next.
+// it is asked for. It changes nothing by itself: what it finds is underlined, with the suggestion in the tooltip and in the menu,
+// and the message in the corner goes from one to the next.
 class SpellCheck : public QObject
 {
     Q_OBJECT

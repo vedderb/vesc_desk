@@ -62,7 +62,7 @@ add_library(core STATIC
     src/reposet.cpp src/reposet.h
     src/actionlog.cpp src/actionlog.h
     src/config.cpp src/config.h
-    src/messages.cpp src/messages.h
+    src/dialogs.cpp src/dialogs.h
     src/workspace.cpp src/workspace.h
     src/agentserver.cpp src/agentserver.h
     src/startpage.cpp src/startpage.h
@@ -70,7 +70,10 @@ add_library(core STATIC
     src/reviewpanel.cpp src/reviewpanel.h
     src/textchanges.cpp src/textchanges.h
     src/diffview.cpp src/diffview.h
-    src/location.h
+    src/location.cpp src/location.h
+    src/listbar.cpp src/listbar.h
+    src/offerdialog.cpp src/offerdialog.h
+    src/placespanel.cpp src/placespanel.h
     src/comments.cpp src/comments.h
     src/viewer.cpp src/viewer.h
     src/search.cpp src/search.h

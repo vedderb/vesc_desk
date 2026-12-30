@@ -24,10 +24,10 @@
 #include <QPlainTextEdit>
 #include <QSet>
 
-// Shows a diff with line numbers and colors. The colors are painted for the lines that can be seen and are not a part of
-// the document, which keeps long diffs small and fast.
 class QPushButton;
 
+// Shows a diff with line numbers and colors. The colors are painted for the lines that can be seen and are not a part of
+// the document, which keeps long diffs small and fast.
 class DiffView : public QPlainTextEdit
 {
     Q_OBJECT
@@ -55,6 +55,7 @@ public:
     };
     Selection selection() const;
     void hideCommentButton();
+    bool hasNumber(int number) const; // Of a line in the new file
     int findNumber(const QString &text, int near) const; // Of the closest line with this text, 0 when there is none
 
     struct Range { QString file; int first, last; };
