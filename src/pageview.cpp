@@ -18,7 +18,6 @@
     */
 
 #include "pageview.h"
-#include "config.h"
 #include "highlight.h"
 #include "theme.h"
 #include <QAbstractTextDocumentLayout>
@@ -33,7 +32,6 @@
 #include <QPainter>
 #include <QRegularExpression>
 #include <QScrollBar>
-#include <QSettings>
 #include <QSvgRenderer>
 #include <QTextBlock>
 #include <QTextDocumentFragment>
@@ -68,7 +66,7 @@ MarkdownLook look()
     look.warning = c.dark ? QColor(0xd2, 0x99, 0x22) : QColor(0x9a, 0x67, 0x00);
     look.caution = c.dark ? QColor(0xf8, 0x51, 0x49) : QColor(0xcf, 0x22, 0x2e);
     look.codeFont = codeFont;
-    look.size = textSize * PageView::zoom();
+    look.size = textSize * textZoom();
     look.colorCode = [](const QString &code, const QString &language) {
         // LispBM is often there without a name
         const bool isLisp = language.isEmpty() && (code.startsWith(u'(') || code.startsWith(u';'));
@@ -101,16 +99,6 @@ PageView::PageView(QWidget *parent) : QTextBrowser(parent)
     connect(this, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
         emit linkClicked(url, QApplication::keyboardModifiers() & Qt::ControlModifier);
     });
-}
-
-double PageView::zoom()
-{
-    return qBound(0.5, QSettings(settingsFile(), QSettings::IniFormat).value("pageZoom"_L1, 1.0).toDouble(), 3.0);
-}
-
-void PageView::setZoom(double zoom)
-{
-    QSettings(settingsFile(), QSettings::IniFormat).setValue("pageZoom"_L1, qBound(0.5, zoom, 3.0));
 }
 
 void PageView::setPage(const QString &text, const QString &folder)
@@ -295,7 +283,7 @@ QVariant PageView::loadResource(int type, const QUrl &url)
 
 void PageView::placeText()
 {
-    const int side = qMax(0, (width() - verticalScrollBar()->sizeHint().width() - qRound(widest * zoom())) / 2);
+    const int side = qMax(0, (width() - verticalScrollBar()->sizeHint().width() - qRound(widest * textZoom())) / 2);
     if (viewportMargins().left() != side) {
         setViewportMargins(side, 0, side, 0);
     }
@@ -327,6 +315,14 @@ void PageView::placePictures()
 // Events
 // ---------------------------------------------------------------------------------------------------------------------
 
+void PageView::changeEvent(QEvent *event)
+{
+    // The text has sizes of its own, and the new layout that comes with another font takes long
+    if (event->type() != QEvent::FontChange && event->type() != QEvent::ApplicationFontChange) {
+        QTextBrowser::changeEvent(event);
+    }
+}
+
 void PageView::resizeEvent(QResizeEvent *event)
 {
     const double line = topLine();
@@ -338,16 +334,6 @@ void PageView::resizeEvent(QResizeEvent *event)
         showLine(line);
     }
     blockSignals(blocked);
-}
-
-void PageView::wheelEvent(QWheelEvent *event)
-{
-    if (event->modifiers() & Qt::ControlModifier) {
-        emit zoomWanted(event->angleDelta().y() > 0 ? 1 : -1);
-        event->accept();
-        return;
-    }
-    QTextBrowser::wheelEvent(event);
 }
 
 void PageView::mouseReleaseEvent(QMouseEvent *event)

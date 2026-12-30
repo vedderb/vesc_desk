@@ -24,6 +24,7 @@
 #include "pageview.h"
 #include "placelabel.h"
 #include "reposet.h"
+#include "sidesplitter.h"
 #include "theme.h"
 #include <QApplication>
 #include <QButtonGroup>
@@ -41,7 +42,6 @@
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QShortcut>
-#include <QSplitter>
 #include <QStyle>
 #include <QToolButton>
 #include <QUrl>
@@ -54,6 +54,8 @@ namespace {
 
 constexpr int checkMs = 150; // Programs write files in several steps
 constexpr int saveMs = 1000;
+constexpr double slowMs = 60; // Pages that take longer to draw get a new text size first when the user pauses
+constexpr int zoomPauseMs = 200;
 constexpr qint64 largestFile = 20 * 1024 * 1024;
 const QByteArray byteOrderMark("\xef\xbb\xbf");
 
@@ -114,9 +116,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
     mOutline->setFocusPolicy(Qt::NoFocus);
     mEdit = new MarkdownEdit;
     mView = new PageView;
-    mSplitter = new QSplitter;
-    mSplitter->setHandleWidth(2);
-    mSplitter->setChildrenCollapsible(false);
+    mSplitter = new SideSplitter(200);
     mSplitter->addWidget(mOutline);
     mSplitter->addWidget(mEdit);
     mSplitter->addWidget(mView);
@@ -135,8 +135,6 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
     makeMenu();
 
     connect(mView, &PageView::linkClicked, this, &PageTab::follow);
-    connect(mView, &PageView::zoomWanted, this, &PageTab::zoom);
-    connect(mEdit, &MarkdownEdit::zoomWanted, this, &PageTab::zoom);
     connect(mOutline, &QListWidget::itemClicked, this, [this](const QListWidgetItem *item) { showLine(item->data(Qt::UserRole).toInt()); });
     connect(mEdit, &QPlainTextEdit::textChanged, this, [this]() {
         if (!mLoading) {
@@ -186,7 +184,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
         mVisits.append({mSettings.value("page"_L1).toString()});
     }
     const double line = mSettings.value("line"_L1, 1).toDouble();
-    mSplitter->restoreState(mSettings.value("splitter"_L1).toByteArray());
+    mSplitter->restore(mSettings.value("splitter"_L1).toByteArray());
     mOutlineButton->setChecked(mSettings.value("outline"_L1, true).toBool());
     load(mSettings.value("page"_L1).toString());
     if (mSettings.contains("text"_L1) && mCannotEdit.isEmpty()) {
@@ -251,7 +249,7 @@ void PageTab::makeBar()
         tools->addWidget(button);
         return button;
     };
-    QFont font = this->font();
+    QFont font;
     font.setBold(true);
     addTool(tr("B"), tr("Bold (Ctrl+B)"), [this]() { mEdit->mark(u"**"_s); })->setFont(font);
     font.setBold(false);
@@ -378,10 +376,6 @@ void PageTab::makeMenu()
     });
     typed->setCheckable(true);
     typed->setChecked(Spelling::mode() != Spelling::NoCheck);
-    addMenuSeparator();
-    addMenuAction(tr("Larger Text"), QKeySequence::ZoomIn, [this]() { zoom(1); });
-    addMenuAction(tr("Smaller Text"), QKeySequence::ZoomOut, [this]() { zoom(-1); });
-    addMenuAction(tr("Normal Text Size"), Qt::CTRL | Qt::Key_0, [this]() { zoom(0); });
 }
 
 QString PageTab::title() const
@@ -676,12 +670,28 @@ void PageTab::colorsChanged()
     update();
 }
 
-void PageTab::zoom(int step)
+void PageTab::zoomChanged()
 {
-    PageView::setZoom(step == 0 ? 1 : PageView::zoom() + step * 0.1);
+    if (!isVisible()) {
+        mZoomChanged = true;
+        return;
+    }
+    mZoomChanged = false;
     const double before = line();
-    render();
+    if (mRenderMs < slowMs) {
+        render();
+    } else {
+        mRenderTimer.start(zoomPauseMs);
+    }
     showLine(before);
+}
+
+void PageTab::showEvent(QShowEvent *event)
+{
+    Tab::showEvent(event);
+    if (mZoomChanged) {
+        zoomChanged();
+    }
 }
 
 void PageTab::showBar(const QString &text, const QString &load, const QString &keep)

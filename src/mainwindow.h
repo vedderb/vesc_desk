@@ -63,6 +63,7 @@ public:
 
 protected:
     void changeEvent(QEvent *event) override;
+    bool eventFilter(QObject *object, QEvent *event) override; // Ctrl+scroll anywhere in the program
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
@@ -81,7 +82,9 @@ private:
     void restart();
     void checkProgram(); // Whether there is a newer one to change to
     void saveTabs();
-    void saveGeometrySoon();
+    void zoom(int steps); // The size of all text. 0 is back to normal
+    void saveLook(); // Where the window is, and the size of the text
+    void saveLookSoon();
 
     QTabBar *mTabs; // The first one is Home, and the others are as in the list
     QStackedWidget *mPages;
@@ -93,7 +96,10 @@ private:
     QSet<Tab *> mMarked; // Something happened in them
 
     QTimer mProgramTimer;
-    QTimer mGeometryTimer;
+    QTimer mLookTimer;
+    QTimer mZoomTimer; // Steps that come quickly are made together
+    double mZoom;
+    int mWheel = 0; // Less than a step
     QElapsedTimer mSinceRefresh;
     QDateTime mProgramTime; // Of the file of this program when it was started
     bool mWantsRestart = false;

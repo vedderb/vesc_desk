@@ -35,8 +35,15 @@ struct Colors {
 };
 const Colors &colors();
 
-void applyTheme(bool light); // Can be called again
+// The size of all text, where 1 is normal. Both can be called again at any time.
+void applyTheme(bool light, double zoom = 1);
+void applyZoom(double zoom);
+double textZoom();
+constexpr double smallestZoom = 0.6;
+constexpr double largestZoom = 3;
 bool isLightWanted();
 void setLightWanted(bool light);
+double zoomWanted();
+void setZoomWanted(double zoom);
 
 #endif // THEME_H

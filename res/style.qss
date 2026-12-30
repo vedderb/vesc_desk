@@ -1,4 +1,4 @@
-/* After the desktop UI of VESC Tool, but compact. Names with an at sign are colors from theme.cpp. */
+/* After the desktop UI of VESC Tool, but compact. Names with an at sign are colors from theme.cpp, which also makes all sizes larger or smaller with the text. */
 
 QMainWindow { background: @frame; }
 QDialog, QMessageBox { background: @card; }
@@ -47,12 +47,12 @@ QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {
 
 QTabBar { background: transparent; }
 QTabBar::tab {
-    background: @card; color: @text; border: 1px solid @line; border-radius: 10px;
+    background: @card; color: @text; border: 1px solid @line; border-radius: 9px;
     padding: 0px 6px 0px 8px; margin: 3px 2px 2px 2px; min-height: 18px;
 }
 QTabBar::tab:hover { background: @raised; }
 QTabBar::tab:selected { background: @accentDim; color: @accentText; border-color: @accent; }
-QTabBar::close-button { image: url(:/close.png); width: 12px; height: 12px; border-radius: 6px; margin-right: 3px; }
+QTabBar::close-button { image: url(:/close.png); margin: 4px; border-radius: 6px; }
 QTabBar::close-button:hover { image: url(:/close_hover.png); background: @accentFill; }
 
 #workspaces::tab {
@@ -70,6 +70,8 @@ QListView::item:selected { background: @accentDim; color: @title; }
 QDialog QAbstractItemView { background: @well; border-radius: 6px; }
 
 QPlainTextEdit { background: @well; color: @text; border: none; selection-background-color: @selection; selection-color: white; }
+
+DiffView, MarkdownEdit { font-family: "Roboto Mono"; font-size: 10pt; }
 
 QScrollBar { background: transparent; border: none; padding: 1px; }
 QScrollBar:vertical { width: 9px; }

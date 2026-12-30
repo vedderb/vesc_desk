@@ -22,6 +22,7 @@
 #include "agentclient.h"
 #include "repomodel.h"
 #include "theme.h"
+#include <QEvent>
 #include <QCheckBox>
 #include <QDir>
 #include <QFileDialog>
@@ -154,9 +155,9 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
                               "them to improve the search. They are only in %1").arg(QDir::toNativeSeparators(ActionLog::folder())));
     }
 
-    auto *content = new QWidget;
-    content->setMaximumWidth(maxWidth);
-    auto *layout = new QVBoxLayout(content);
+    mContent = new QWidget;
+    mContent->setMaximumWidth(qRound(maxWidth * textZoom()));
+    auto *layout = new QVBoxLayout(mContent);
     layout->setContentsMargins(12, 12, 12, 8);
     layout->setSpacing(6);
     layout->addWidget(title);
@@ -170,7 +171,7 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     auto *outer = new QHBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->addStretch();
-    outer->addWidget(content, 100);
+    outer->addWidget(mContent, 100);
     outer->addStretch();
 
     connect(mLog, &QCheckBox::toggled, this, &ActionLog::setEnabled);
@@ -198,6 +199,14 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
 StartPage::~StartPage()
 {
     *mCancel = true;
+}
+
+void StartPage::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::FontChange) {
+        mContent->setMaximumWidth(qRound(maxWidth * textZoom()));
+    }
 }
 
 void StartPage::setFolder(const QString &folder)

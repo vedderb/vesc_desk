@@ -39,6 +39,7 @@ public:
     virtual void setPaused(bool) {} // While the window is minimized
     virtual void refresh() {}
     virtual void colorsChanged() = 0;
+    virtual void zoomChanged() {} // The size of all text, see textZoom()
     virtual bool mayClose() { return true; } // The user can be asked
     const QList<QAction *> &menuActions() const { return mMenuActions; }
 

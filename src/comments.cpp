@@ -66,7 +66,6 @@ CommentBox::CommentBox(QWidget *parent) : QFrame(parent)
     layout->setSpacing(4);
     layout->addWidget(mText);
     layout->addLayout(buttons);
-    resize(520, 118);
     hide();
 
     connect(cancel, &QPushButton::clicked, this, &QWidget::hide);
@@ -79,7 +78,7 @@ void CommentBox::start(const Comment &comment, const QRect &lines)
     mPlace->setText(comment.location.path.section(u'/', -1) + rangeText(comment.location));
     mText->setPlainText(comment.text);
     mText->moveCursor(QTextCursor::End);
-    resize(std::min(520, parentWidget()->width() - 20), height());
+    resize(std::min(qRound(520 * textZoom()), parentWidget()->width() - 20), qRound(118 * textZoom()));
     // Below them, or above them at the end of the window
     const int lowest = parentWidget()->height() - height() - 6;
     const int y = lines.bottom() + 4 <= lowest ? lines.bottom() + 4 : lines.top() - height() - 4;

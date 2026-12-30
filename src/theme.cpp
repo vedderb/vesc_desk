@@ -23,6 +23,7 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QPalette>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStyleHints>
 
@@ -102,7 +103,10 @@ Colors makeColors(bool light)
     return c;
 }
 
+constexpr double textSize = 10;
+
 Colors current = makeColors(false);
+double currentZoom = 1;
 
 } // namespace
 
@@ -121,6 +125,21 @@ void setLightWanted(bool light)
     QSettings(settingsFile(), QSettings::IniFormat).setValue("light"_L1, light);
 }
 
+double textZoom()
+{
+    return currentZoom;
+}
+
+double zoomWanted()
+{
+    return qBound(smallestZoom, QSettings(settingsFile(), QSettings::IniFormat).value("zoom"_L1, 1.0).toDouble(), largestZoom);
+}
+
+void setZoomWanted(double zoom)
+{
+    QSettings(settingsFile(), QSettings::IniFormat).setValue("zoom"_L1, zoom);
+}
+
 // Outside of a namespace, as the macro needs that. The files are in a library, where they are not found by themselves.
 static void addResources()
 {
@@ -128,7 +147,51 @@ static void addResources()
     Q_INIT_RESOURCE(spelling);
 }
 
-void applyTheme(bool light)
+static void applyStyle()
+{
+    const Colors &c = current;
+    QFile file(u":/style.qss"_s);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    QString style = QString::fromUtf8(file.readAll());
+    // Everything grows with the text, but lines stay thin
+    static const QRegularExpression sizeOf(u"\\b(\\d+)(px|pt)\\b"_s);
+    QString sized;
+    qsizetype last = 0;
+    for (const QRegularExpressionMatch &match : sizeOf.globalMatch(style)) {
+        const int size = match.capturedView(1).toInt();
+        const bool isText = match.capturedView(2) == "pt"_L1;
+        sized += QStringView(style).sliced(last, match.capturedStart() - last);
+        sized += isText ? QString::number(size * currentZoom) : QString::number(size > 2 ? qRound(size * currentZoom) : size);
+        sized += match.capturedView(2);
+        last = match.capturedEnd();
+    }
+    style = sized + QStringView(style).sliced(last);
+    // Longer names come before those that they start with
+    const QList<QPair<QLatin1StringView, QColor>> names{
+        {"@frame"_L1, c.frame}, {"@page"_L1, c.page}, {"@card"_L1, c.card}, {"@well"_L1, c.well}, {"@raised"_L1, c.raised},
+        {"@lightest"_L1, c.lightest}, {"@title"_L1, c.title}, {"@text"_L1, c.text}, {"@muted"_L1, c.muted},
+        {"@disabled"_L1, c.disabled}, {"@lineStrong"_L1, c.lineStrong}, {"@line"_L1, c.line}, {"@scroll"_L1, c.scroll},
+        {"@accentFill"_L1, c.accentFill}, {"@accentText"_L1, c.accentText}, {"@accentDim"_L1, c.accentDim},
+        {"@accent"_L1, c.accent}, {"@selection"_L1, c.selection}, {"@noteLine"_L1, c.noteLine}, {"@danger"_L1, c.removed}};
+    for (const auto &name : names) {
+        const QColor &color = name.second;
+        style.replace(name.first, u"rgba(%1,%2,%3,%4)"_s.arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.alpha()));
+    }
+    qApp->setStyleSheet(style);
+}
+
+void applyZoom(double zoom)
+{
+    currentZoom = zoom;
+    QFont font(u"Roboto"_s);
+    font.setPointSizeF(textSize * zoom);
+    QApplication::setFont(font);
+    applyStyle(); // Gives it to all widgets, and the size to those that have another font
+}
+
+void applyTheme(bool light, double zoom)
 {
     static bool hasFonts = false;
     if (!hasFonts) {
@@ -138,7 +201,6 @@ void applyTheme(bool light)
             QFontDatabase::addApplicationFont(u":/fonts/"_s + QLatin1StringView(name) + u".ttf"_s);
         }
         QApplication::setStyle(u"Fusion"_s);
-        QApplication::setFont(QFont(u"Roboto"_s, 10));
     }
     current = makeColors(light);
     QGuiApplication::styleHints()->setColorScheme(light ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark); // The frame
@@ -163,22 +225,5 @@ void applyTheme(bool light)
         palette.setColor(QPalette::Disabled, role, c.disabled);
     }
     QApplication::setPalette(palette);
-
-    QFile file(u":/style.qss"_s);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return;
-    }
-    QString style = QString::fromUtf8(file.readAll());
-    // Longer names come before those that they start with
-    const QList<QPair<QLatin1StringView, QColor>> names{
-        {"@frame"_L1, c.frame}, {"@page"_L1, c.page}, {"@card"_L1, c.card}, {"@well"_L1, c.well}, {"@raised"_L1, c.raised},
-        {"@lightest"_L1, c.lightest}, {"@title"_L1, c.title}, {"@text"_L1, c.text}, {"@muted"_L1, c.muted},
-        {"@disabled"_L1, c.disabled}, {"@lineStrong"_L1, c.lineStrong}, {"@line"_L1, c.line}, {"@scroll"_L1, c.scroll},
-        {"@accentFill"_L1, c.accentFill}, {"@accentText"_L1, c.accentText}, {"@accentDim"_L1, c.accentDim},
-        {"@accent"_L1, c.accent}, {"@selection"_L1, c.selection}, {"@noteLine"_L1, c.noteLine}, {"@danger"_L1, c.removed}};
-    for (const auto &name : names) {
-        const QColor &color = name.second;
-        style.replace(name.first, u"rgba(%1,%2,%3,%4)"_s.arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.alpha()));
-    }
-    qApp->setStyleSheet(style);
+    applyZoom(zoom);
 }

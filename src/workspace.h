@@ -33,7 +33,7 @@ class CommentPanel;
 class QCheckBox;
 class QLabel;
 class QListWidget;
-class QSplitter;
+class SideSplitter;
 class QTreeView;
 
 // A tab of the window: some repositories with everything that is open for them. All of it is in the state file, which is
@@ -117,7 +117,7 @@ private:
     bool mLoading = true;
     bool mUpdatingTree = false; // The selection does not come from the user
 
-    QSplitter *mSplitter;
+    SideSplitter *mSplitter;
     QTreeView *mTree;
     QCheckBox *mFollow;
     Viewer *mViewer;

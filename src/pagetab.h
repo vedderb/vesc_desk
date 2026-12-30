@@ -33,7 +33,7 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
-class QSplitter;
+class SideSplitter;
 class QToolButton;
 
 // A Markdown file to read and to edit. This is the only place where the program writes a file that is not its own, and only
@@ -58,6 +58,7 @@ public:
     void saveAll() override;
     void refresh() override { check(); }
     void colorsChanged() override;
+    void zoomChanged() override;
     bool mayClose() override;
 
     const QString &path() const { return mPath; }
@@ -75,6 +76,9 @@ public:
 signals:
     void linkWanted(const QString &path, const QString &anchor, bool newTab);
     void closeWanted();
+
+protected:
+    void showEvent(QShowEvent *event) override;
 
 private:
     // Where the user was, for going back
@@ -96,7 +100,6 @@ private:
     void follow(const QUrl &url, bool newTab);
     void visit(int step);
     void showBar(const QString &text, const QString &load = QString(), const QString &keep = QString());
-    void zoom(int step);
     void startFind();
     void find(bool backward);
     double line() const;
@@ -112,6 +115,7 @@ private:
     int mVisit = 0;
     bool mSyncing = false;
     bool mLoading = false;
+    bool mZoomChanged = false; // While another tab was in front
     double mRenderMs = 0;
 
     QToolButton *mBack;
@@ -126,7 +130,7 @@ private:
     QLabel *mChangedText;
     QPushButton *mLoadIt;
     QPushButton *mKeepMine;
-    QSplitter *mSplitter;
+    SideSplitter *mSplitter;
     QListWidget *mOutline;
     MarkdownEdit *mEdit;
     PageView *mView;

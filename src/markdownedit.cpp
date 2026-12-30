@@ -81,8 +81,12 @@ MarkdownEdit::MarkdownEdit(QWidget *parent) : QPlainTextEdit(parent)
 {
     setAcceptDrops(false); // They go to the window
     setFrameShape(QFrame::NoFrame);
-    setFont(QFont(u"Roboto Mono"_s, 10));
     document()->setDocumentMargin(margin);
+    updateTabWidth();
+}
+
+void MarkdownEdit::updateTabWidth()
+{
     setTabStopDistance(4 * fontMetrics().horizontalAdvance(u' '));
 }
 
@@ -279,12 +283,10 @@ void MarkdownEdit::resizeEvent(QResizeEvent *event)
     QPlainTextEdit::resizeEvent(event);
 }
 
-void MarkdownEdit::wheelEvent(QWheelEvent *event)
+void MarkdownEdit::changeEvent(QEvent *event)
 {
-    if (event->modifiers() & Qt::ControlModifier) {
-        emit zoomWanted(event->angleDelta().y() > 0 ? 1 : -1);
-        event->accept();
-        return;
+    QPlainTextEdit::changeEvent(event);
+    if (event->type() == QEvent::FontChange) {
+        updateTabWidth();
     }
-    QPlainTextEdit::wheelEvent(event);
 }

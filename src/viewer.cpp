@@ -21,6 +21,7 @@
 #include "actionlog.h"
 #include "comments.h"
 #include "diffview.h"
+#include "tabbar.h"
 #include "theme.h"
 #include "placelabel.h"
 #include "reposet.h"
@@ -66,7 +67,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     setObjectName(u"page"_s);
     setAttribute(Qt::WA_StyledBackground);
 
-    mTabBar = new QTabBar;
+    mTabBar = new TabBar;
     mTabBar->setDocumentMode(true);
     mTabBar->setExpanding(false);
     mTabBar->setMovable(true);

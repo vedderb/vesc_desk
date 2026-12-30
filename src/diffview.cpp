@@ -62,7 +62,7 @@ DiffView::DiffView(QWidget *parent) : QPlainTextEdit(parent), mGutter(new Gutter
     setLineWrapMode(NoWrap);
     setFrameShape(NoFrame);
     document()->setDocumentMargin(2);
-    updateFont();
+    updateTabWidth();
 
     mCommentButton = new QPushButton(tr("Comment"), viewport());
     mCommentButton->setToolTip(tr("Write something about these lines for an agent (Ctrl+M)"));
@@ -85,14 +85,8 @@ DiffView::DiffView(QWidget *parent) : QPlainTextEdit(parent), mGutter(new Gutter
     });
 }
 
-void DiffView::updateFont()
+void DiffView::updateTabWidth()
 {
-    QFont fixed(u"Roboto Mono"_s);
-    fixed.setStyleHint(QFont::Monospace);
-    fixed.setPointSizeF(QApplication::font().pointSizeF());
-    if (fixed != font()) {
-        setFont(fixed);
-    }
     setTabStopDistance(4 * QFontMetricsF(font()).horizontalAdvance(u' '));
 }
 
@@ -578,8 +572,8 @@ void DiffView::changeEvent(QEvent *event)
     if (event->type() == QEvent::PaletteChange) {
         highlightVisible();
         mGutter->update();
-    } else if (event->type() == QEvent::ApplicationFontChange) {
-        updateFont();
+    } else if (event->type() == QEvent::FontChange) {
+        updateTabWidth();
         updateGutter();
     }
 }

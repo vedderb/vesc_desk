@@ -40,20 +40,17 @@ public:
     void showLine(double line);
     bool showAnchor(const QString &name);
 
-    static double zoom();
-    static void setZoom(double zoom);
 
 signals:
     void linkClicked(const QUrl &url, bool newTab);
-    void zoomWanted(int step);
 
 protected:
+    void changeEvent(QEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
     bool event(QEvent *event) override;
     QVariant loadResource(int type, const QUrl &url) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
-    void wheelEvent(QWheelEvent *event) override;
 
 private:
     // The files are only read again when they were changed

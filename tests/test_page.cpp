@@ -37,6 +37,7 @@
 #include <QTest>
 #include <QTextBlock>
 #include <QTextTable>
+#include <QTreeView>
 
 using namespace Qt::StringLiterals;
 
@@ -361,6 +362,91 @@ private slots:
         qunsetenv("XDG_DATA_HOME");
     }
 #endif
+
+    // All text gets another size at once, also where fonts of their own are set
+    void zoom()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"a.md"_s, "# A\n\nSome text\n");
+        repo.write(u"b.md"_s, "# B\n\nSome text\n");
+        MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        window.openFolders({repo.path}, false);
+        PageTab *hidden = window.openPage(repo.path + u"/a.md"_s);
+        PageTab *page = window.openPage(repo.path + u"/b.md"_s);
+        applyZoom(1.1); // While the text to edit is hidden, which still has to get half of the width then
+        QCoreApplication::processEvents();
+        applyZoom(1);
+        page->setMode(PageTab::Both);
+        QTRY_VERIFY(qAbs(page->edit()->width() - page->view()->width()) < 20);
+        auto sizes = [&window]() {
+            QMap<QWidget *, double> all;
+            for (QWidget *widget : window.findChildren<QWidget *>()) {
+                all.insert(widget, widget->font().pointSizeF());
+            }
+            return all;
+        };
+        auto pageSize = [](PageTab *tab) {
+            return QTextCursor(tab->view()->document()->lastBlock()).charFormat().fontPointSize();
+        };
+        auto scroll = [](QWidget *widget, int delta) {
+            QWheelEvent wheel(QPointF(5, 5), widget->mapToGlobal(QPointF(5, 5)), QPoint(), QPoint(0, delta), Qt::NoButton,
+                              Qt::ControlModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(widget, &wheel);
+        };
+        const QMap<QWidget *, double> before = sizes();
+        const double textBefore = pageSize(page);
+        QVERIFY(textBefore > 0);
+        scroll(page->view()->viewport(), 120);
+        scroll(page->edit()->viewport(), 120);
+        QTRY_COMPARE(textZoom(), 1.2);
+        const QMap<QWidget *, double> after = sizes();
+        int wrong = 0;
+        for (auto it = before.cbegin(); it != before.cend(); ++it) {
+            if (after.contains(it.key()) && qAbs(after[it.key()] - it.value() * 1.2) > 0.02) {
+                qWarning() << it.key() << it.value() << after[it.key()] << it.key()->isVisible(); wrong++;
+            }
+        }
+        QCOMPARE(wrong, 0);
+        QCOMPARE(pageSize(page), textBefore * 1.2);
+        QCOMPARE(pageSize(hidden), textBefore);
+        window.setCurrent(hidden);
+        QCOMPARE(pageSize(hidden), textBefore * 1.2);
+
+        // A touchpad sends small parts of a step
+        for (int i = 0; i < 4; i++) {
+            scroll(&window, -30);
+        }
+        QTRY_COMPARE(textZoom(), 1.1);
+        QTest::keyClick(&window, Qt::Key_Plus, Qt::ControlModifier);
+        QTRY_COMPARE(textZoom(), 1.2);
+        QTest::keyClick(&window, Qt::Key_Equal, Qt::ControlModifier);
+        QTRY_COMPARE(textZoom(), 1.3);
+        QTest::keyClick(&window, Qt::Key_Plus, Qt::ControlModifier | Qt::KeypadModifier);
+        QTRY_COMPARE(textZoom(), 1.4);
+        QTest::keyClick(&window, Qt::Key_Minus, Qt::ControlModifier);
+        QTRY_COMPARE(textZoom(), 1.3);
+
+        // The list gets wider, but not too much, and it is as before when the text is
+        auto *list = window.workspaces().constFirst()->findChild<QTreeView *>();
+        window.setCurrent(window.workspaces().constFirst());
+        applyZoom(1);
+        QCoreApplication::processEvents();
+        const int listWidth = list->width();
+        applyZoom(1.2);
+        QTRY_COMPARE(list->width(), qRound(listWidth * 1.2));
+        applyZoom(largestZoom);
+        QTRY_VERIFY(list->width() <= window.width() / 2);
+        applyZoom(1);
+        QTRY_COMPARE(list->width(), listWidth);
+
+        window.close();
+        QCOMPARE(zoomWanted(), 1.3);
+        QTest::keyClick(&window, Qt::Key_0, Qt::ControlModifier);
+        applyZoom(1);
+    }
 
     void edits()
     {

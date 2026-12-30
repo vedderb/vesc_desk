@@ -24,6 +24,7 @@
 #include "pagetab.h"
 #include "reposet.h"
 #include "startpage.h"
+#include "tabbar.h"
 #include "theme.h"
 #include "version.h"
 #include "workspace.h"
@@ -46,6 +47,8 @@
 #include <QTabBar>
 #include <QToolButton>
 #include <QUrl>
+#include <QWheelEvent>
+#include <cmath>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -61,7 +64,7 @@ QSettings settings()
 }
 } // namespace
 
-MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mProgramTime(QFileInfo(programPath()).lastModified())
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom()), mProgramTime(QFileInfo(programPath()).lastModified())
 {
     setWindowTitle(QStringLiteral(APP_NAME));
     setAcceptDrops(true);
@@ -73,7 +76,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mProgramTime(QFil
     menu->setPopupMode(QToolButton::InstantPopup);
     mMenu = new QMenu(this);
     menu->setMenu(mMenu);
-    mTabs = new QTabBar;
+    mTabs = new TabBar;
     mTabs->setObjectName(u"workspaces"_s);
     mTabs->setDrawBase(false);
     mTabs->setExpanding(false);
@@ -131,9 +134,19 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mProgramTime(QFil
     connect(&mProgramTimer, &QTimer::timeout, this, &MainWindow::checkProgram);
     mProgramTimer.setTimerType(Qt::VeryCoarseTimer);
     mProgramTimer.start(programMs);
-    mGeometryTimer.setSingleShot(true);
-    mGeometryTimer.setInterval(saveMs);
-    connect(&mGeometryTimer, &QTimer::timeout, this, [this]() { settings().setValue("geometry"_L1, saveGeometry()); });
+    mLookTimer.setSingleShot(true);
+    mLookTimer.setInterval(saveMs);
+    connect(&mLookTimer, &QTimer::timeout, this, &MainWindow::saveLook);
+
+    mZoomTimer.setSingleShot(true);
+    connect(&mZoomTimer, &QTimer::timeout, this, [this]() {
+        applyZoom(mZoom);
+        for (Tab *tab : std::as_const(mOpen)) {
+            tab->zoomChanged();
+        }
+        mLookTimer.start();
+    });
+    qApp->installEventFilter(this);
 
     const QSettings saved(settingsFile(), QSettings::IniFormat);
     resize(1200, 750);
@@ -175,15 +188,27 @@ void MainWindow::makeMenu()
     add(tr("Previous Tab"), Qt::CTRL | Qt::Key_PageUp, [this]() {
         mTabs->setCurrentIndex((mTabs->currentIndex() + mTabs->count() - 1) % mTabs->count());
     });
-    auto *separator = new QAction(this);
-    separator->setSeparator(true);
-    mActions.append(separator);
+    auto addSeparator = [this]() {
+        auto *separator = new QAction(this);
+        separator->setSeparator(true);
+        mActions.append(separator);
+    };
+    addSeparator();
+    // Also in dialogs. The plus is where the equals sign is on some keyboards, which should not need Shift.
+    QAction *larger = add(tr("Larger Text"), Qt::CTRL | Qt::Key_Plus, [this]() { zoom(1); });
+    larger->setShortcuts({Qt::CTRL | Qt::Key_Plus, Qt::CTRL | Qt::Key_Equal});
+    QAction *smaller = add(tr("Smaller Text"), Qt::CTRL | Qt::Key_Minus, [this]() { zoom(-1); });
+    QAction *normal = add(tr("Normal Text Size"), Qt::CTRL | Qt::Key_0, [this]() { zoom(0); });
+    for (QAction *action : {larger, smaller, normal}) {
+        action->setShortcutContext(Qt::ApplicationShortcut);
+    }
+    addSeparator();
 #ifdef Q_OS_LINUX
     add(tr("Add to the Application Menu…"), QKeySequence(), [this]() { addToMenu(); });
 #endif
     QAction *light = add(tr("Light Colors"), QKeySequence(), [this](bool on) {
         setLightWanted(on);
-        applyTheme(on);
+        applyTheme(on, mZoom);
         for (Tab *tab : std::as_const(mOpen)) {
             tab->colorsChanged();
             updateTab(tab);
@@ -194,7 +219,8 @@ void MainWindow::makeMenu()
     add(tr("Restart"), QKeySequence(), [this]() { restart(); });
     add(QStringLiteral(APP_NAME) + u' ' + QString::fromLatin1(buildVersion()), QKeySequence(), []() {})->setEnabled(false);
 
-    connect(mMenu, &QMenu::aboutToShow, this, [this]() {
+    connect(mMenu, &QMenu::aboutToShow, this, [this, normal]() {
+        normal->setText(tr("Normal Text Size, Now %1 %").arg(qRound(mZoom * 100)));
         mMenu->clear();
         if (const Tab *tab = currentTab()) {
             mMenu->addActions(tab->menuActions());
@@ -454,10 +480,10 @@ void MainWindow::saveTabs()
     saved.setValue("currentTab"_L1, currentTab() ? currentTab()->file() : QString());
 }
 
-void MainWindow::saveGeometrySoon()
+void MainWindow::saveLookSoon()
 {
-    if (!mLoading && !mGeometryTimer.isActive()) {
-        mGeometryTimer.start();
+    if (!mLoading && !mLookTimer.isActive()) {
+        mLookTimer.start();
     }
 }
 
@@ -532,6 +558,38 @@ void MainWindow::restart()
     close();
 }
 
+void MainWindow::saveLook()
+{
+    settings().setValue("geometry"_L1, saveGeometry());
+    setZoomWanted(mZoom);
+}
+
+void MainWindow::zoom(int steps)
+{
+    mZoom = steps == 0 ? 1 : std::clamp(std::round(mZoom * 10 + steps) / 10, smallestZoom, largestZoom);
+    if (mZoom != textZoom()) {
+        mZoomTimer.start(0);
+    }
+}
+
+bool MainWindow::eventFilter(QObject *object, QEvent *event)
+{
+    if (event->type() == QEvent::Wheel) {
+        const auto *wheel = static_cast<QWheelEvent *>(event);
+        if (wheel->modifiers() == Qt::ControlModifier) {
+            constexpr int step = 120; // Touchpads and some mice send less at a time
+            mWheel += wheel->angleDelta().y();
+            if (const int steps = mWheel / step) {
+                mWheel -= steps * step;
+                zoom(steps);
+            }
+            return true;
+        }
+        mWheel = 0;
+    }
+    return QMainWindow::eventFilter(object, event);
+}
+
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
@@ -552,18 +610,18 @@ void MainWindow::changeEvent(QEvent *event)
 void MainWindow::moveEvent(QMoveEvent *event)
 {
     QMainWindow::moveEvent(event);
-    saveGeometrySoon();
+    saveLookSoon();
 }
 
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
-    saveGeometrySoon();
+    saveLookSoon();
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    settings().setValue("geometry"_L1, saveGeometry());
+    saveLook();
     for (Tab *tab : std::as_const(mOpen)) {
         tab->saveAll();
     }

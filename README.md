@@ -23,6 +23,9 @@ has all shortcuts.
 repositories, open files, position in them and comments. All of it is saved all the time, so that the next start goes on in the
 last tab, where you were. When there is a newer program than the one that runs, a button restarts it, which keeps everything too.
 
+**Text size.** Ctrl+scroll, Ctrl++ and Ctrl+- make all text larger or smaller at once, and Ctrl+0 makes it normal again. The size
+is remembered.
+
 **The list** at the left has the changed files of each repository, with what changed last first. Click a file to see its changes
 or a repository to see all of them after each other. With **Follow** on it goes to the file that was just changed. That turns off
 as soon as you select or scroll something. **Since main** shows everything since the branch left its base, also what is

@@ -48,12 +48,16 @@ signals:
     void chosen(const QString &file);
     void folderChosen(const QString &folder);
 
+protected:
+    void changeEvent(QEvent *event) override;
+
 private:
     void show(const QList<RepoSetFile> &sets);
     void showLogSize();
 
     QString mFolder; // The working folder
     QList<RepoSetFile> mSets;
+    QWidget *mContent;
     QLabel *mText;
     QListWidget *mList;
     QCheckBox *mLog;

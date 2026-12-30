@@ -26,6 +26,7 @@
 #include "diffview.h"
 #include "reposet.h"
 #include "searchdialog.h"
+#include "sidesplitter.h"
 #include "theme.h"
 #include "version.h"
 #include <QAction>
@@ -52,7 +53,6 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
-#include <QSplitter>
 #include <QStandardPaths>
 #include <QToolButton>
 #include <QTreeView>
@@ -172,12 +172,10 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     leftLayout->addWidget(mCommentPanel, 1);
     leftLayout->addWidget(mAgentStatus);
 
-    mSplitter = new QSplitter;
-    mSplitter->setHandleWidth(2);
+    mSplitter = new SideSplitter(380);
     mSplitter->addWidget(left);
     mSplitter->addWidget(mViewer);
     mSplitter->setStretchFactor(1, 1);
-    mSplitter->setChildrenCollapsible(false);
     mSplitter->setSizes({380, 820});
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -527,7 +525,7 @@ void Workspace::changeFile(int step)
 
 void Workspace::load()
 {
-    mSplitter->restoreState(mSettings.value("splitter"_L1).toByteArray());
+    mSplitter->restore(mSettings.value("splitter"_L1).toByteArray());
     mFollow->setChecked(mSettings.value("follow"_L1, true).toBool());
     mAllowAgents->setChecked(mSettings.value("agents"_L1, false).toBool());
     const int count = mSettings.beginReadArray("repositories"_L1);

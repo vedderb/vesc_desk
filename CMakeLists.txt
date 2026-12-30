@@ -31,6 +31,8 @@ add_library(core STATIC
     markdown/markdown.cpp markdown/markdown.h
     src/tab.h
     src/placelabel.cpp src/placelabel.h
+    src/sidesplitter.cpp src/sidesplitter.h
+    src/tabbar.cpp src/tabbar.h
     src/pagetab.cpp src/pagetab.h
     src/pageview.cpp src/pageview.h
     src/markdownedit.cpp src/markdownedit.h

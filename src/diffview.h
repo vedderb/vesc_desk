@@ -87,7 +87,7 @@ private:
     void selectLines(int y, bool extend); // With the mouse on the numbers
     void placeCommentButton();
     QPair<int, int> selectedBlocks() const;
-    void updateFont();
+    void updateTabWidth();
     QPair<int, int> numbersBetween(int first, int last) const;
     QColor lineColor(DiffLine::Kind kind) const;
     template <typename Function> void forVisibleLines(Function function);

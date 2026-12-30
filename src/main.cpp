@@ -92,7 +92,7 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    applyTheme(isLightWanted());
+    applyTheme(isLightWanted(), zoomWanted());
     auto window = std::make_unique<MainWindow>();
     new AgentServer(window.get());
     window->show();
