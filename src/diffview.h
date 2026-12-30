@@ -45,6 +45,18 @@ public:
     void setDiff(const Diff &diff); // For another one
 
     void showLine(int line); // With some lines before it
+
+    // A line that is wrapped has several rows. The scroll bar counts rows, and all else lines.
+    int topLine() const;
+    void setTopLine(int line);
+    int rowOf(int line) const; // The first one
+    double rowAt(double line) const; // Also for a part of a line
+    double lineAt(double row) const;
+    bool isLayingOut() const { return mLayingOut; } // The scroll bar moves then, but not by the user
+    bool isWrapped() const { return lineWrapMode() == WidgetWidth; }
+    // Empty rows at the end of the lines, for a side by side where the lines on the other side need more of them
+    QList<int> rowsOfText() const; // Without the empty ones
+    void setRows(const QList<int> &rows);
     int firstMarked() const; // The first line of the range that is pointed out, or -1
     QPair<int, int> visibleNumbers() const; // Line numbers of the new file, 0 when there are none
     QPair<int, int> selectedNumbers() const;
@@ -57,6 +69,7 @@ public:
         QRect rect; // In the view
     };
     Selection selection() const;
+    QString selectedText() const;
     void clearSelection(); // Without going to where it was
     void hideCommentButton();
     double topOf(int line) const; // In the view, also when the line is outside it
@@ -79,6 +92,7 @@ signals:
     void backPressed(); // On the mouse
     void forwardPressed();
     void viewMoved(); // The lines are at another place in it
+    void resized(); // Wrapped lines can have other rows
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -89,11 +103,13 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
+    QMimeData *createMimeDataFromSelection() const override;
 
 private:
     class Gutter;
     void paintGutter(QPaintEvent *event);
     void updateGutter();
+    void layOutLines();
     void selectLines(int y, bool extend); // With the mouse on the numbers
     void placeCommentButton();
     void moved();
@@ -112,6 +128,7 @@ private:
     int mNumberWidth = 0;
     bool mHasOldNumbers = false;
     Side mSide = Both;
+    bool mLayingOut = false;
     QList<int> mGaps;
     void paintGaps(QPainter &painter, int width);
 };

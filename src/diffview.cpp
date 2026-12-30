@@ -19,14 +19,35 @@
 
 #include "diffview.h"
 #include "theme.h"
+#include <QAbstractTextDocumentLayout>
 #include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QTextBlock>
 
 using namespace Qt::StringLiterals;
+
+// An empty row at the end of a line. It does not come from a file, as cleanText replaces it there.
+constexpr QChar emptyRow = QChar::LineSeparator;
+
+static int emptyRows(const QTextBlock &block)
+{
+    const QString text = block.text();
+    qsizetype count = 0;
+    while (count < text.size() && text[text.size() - 1 - count] == emptyRow) {
+        count++;
+    }
+    return int(count);
+}
+
+static QString textOf(const QTextBlock &block)
+{
+    return block.text().remove(emptyRow);
+}
 
 class DiffView::Gutter : public QWidget
 {
@@ -98,8 +119,89 @@ void DiffView::setSide(Side side)
 double DiffView::topOf(int line) const
 {
     const QTextBlock first = firstVisibleBlock();
-    const QRectF rect = blockBoundingGeometry(first).translated(contentOffset()); // All lines are as high
-    return rect.top() + (line - first.blockNumber()) * rect.height();
+    const QRectF rect = blockBoundingGeometry(first).translated(contentOffset()); // All rows are as high
+    return rect.top() + (rowOf(line) - first.firstLineNumber()) * rect.height() / std::max(1, first.lineCount());
+}
+
+int DiffView::topLine() const
+{
+    return firstVisibleBlock().blockNumber();
+}
+
+void DiffView::setTopLine(int line)
+{
+    verticalScrollBar()->setValue(rowOf(line));
+}
+
+int DiffView::rowOf(int line) const
+{
+    const QTextBlock block = document()->findBlockByNumber(line);
+    return block.isValid() ? block.firstLineNumber() : line < 0 ? 0 : document()->lineCount();
+}
+
+double DiffView::rowAt(double line) const
+{
+    const QTextBlock block = document()->findBlockByNumber(int(line));
+    return line < 0 ? line : block.isValid() ? block.firstLineNumber() + (line - int(line)) * block.lineCount()
+           : document()->lineCount() + line - blockCount();
+}
+
+double DiffView::lineAt(double row) const
+{
+    const QTextBlock block = document()->findBlockByLineNumber(int(row));
+    return row < 0 ? row : row < document()->lineCount() && block.isValid()
+           ? block.blockNumber() + (row - block.firstLineNumber()) / std::max(1, block.lineCount()) : blockCount() + row - document()->lineCount();
+}
+
+QList<int> DiffView::rowsOfText() const
+{
+    QList<int> rows;
+    rows.reserve(blockCount());
+    for (QTextBlock block = document()->firstBlock(); block.isValid(); block = block.next()) {
+        rows.append(block.lineCount() - emptyRows(block));
+    }
+    return rows;
+}
+
+void DiffView::setRows(const QList<int> &rows)
+{
+    const int top = topLine(), rowInTop = verticalScrollBar()->value() - rowOf(top);
+    bool changed = false;
+    QTextCursor cursor(document());
+    cursor.beginEditBlock();
+    int i = 0;
+    for (QTextBlock block = document()->firstBlock(); block.isValid() && i < rows.size(); block = block.next(), i++) {
+        const int now = emptyRows(block), wanted = rows[i] - block.lineCount() + now;
+        if (now != wanted) {
+            const int end = block.position() + block.length() - 1;
+            cursor.setPosition(end - now);
+            cursor.setPosition(end, QTextCursor::KeepAnchor);
+            cursor.insertText(QString(std::max(0, wanted), emptyRow));
+            changed = true;
+        }
+    }
+    cursor.endEditBlock();
+    if (changed) {
+        layOutLines();
+        verticalScrollBar()->setValue(rowOf(top) + rowInTop);
+        highlightVisible();
+    }
+}
+
+// Lines are otherwise only wrapped when they are seen, and count as one row until then
+void DiffView::layOutLines()
+{
+    if (isWrapped()) {
+        const QScopedValueRollback layingOut(mLayingOut, true);
+        QAbstractTextDocumentLayout *layout = document()->documentLayout();
+        {
+            const QSignalBlocker blocker(layout); // Or the scroll bar moves for each line
+            for (QTextBlock block = document()->firstBlock(); block.isValid(); block = block.next()) {
+                blockBoundingRect(block);
+            }
+        }
+        emit layout->documentSizeChanged(layout->documentSize());
+    }
 }
 
 void DiffView::setGaps(const QList<int> &gaps)
@@ -158,12 +260,15 @@ void DiffView::setDiff(const Diff &diff)
         return;
     }
     setPlaceholderText(QString());
+    mLines.clear(); // Nothing is painted with the old ones while the document changes
+    setLineWrapMode(diff.wrap ? WidgetWidth : NoWrap);
     mLines = diff.lines;
     setPlainText(joinLines(diff.lines, 0, diff.lines.size()));
     for (DiffLine &line : mLines) {
         line.text = QString(); // The document has it
     }
     updateGutter();
+    layOutLines();
     highlightVisible();
 }
 
@@ -252,8 +357,7 @@ QPair<int, int> DiffView::numbersBetween(int first, int last) const
 QPair<int, int> DiffView::visibleNumbers() const
 {
     const int rows = viewport()->height() / std::max(1, fontMetrics().lineSpacing());
-    const int first = firstVisibleBlock().blockNumber();
-    return numbersBetween(first, first + std::max(0, rows - 1));
+    return numbersBetween(topLine(), int(lineAt(verticalScrollBar()->value() + std::max(0, rows - 1))));
 }
 
 QPair<int, int> DiffView::selectedBlocks() const
@@ -280,7 +384,7 @@ DiffView::Selection DiffView::selection() const
     for (int i = blocks.first; i <= blocks.second && i < mLines.size(); i++, block = block.next()) {
         const DiffLine::Kind kind = mLines[i].kind;
         if (kind == DiffLine::Added || kind == DiffLine::Removed || kind == DiffLine::Context) {
-            code.append((kind == DiffLine::Added ? u"+ "_s : kind == DiffLine::Removed ? u"- "_s : u"  "_s) + block.text());
+            code.append((kind == DiffLine::Added ? u"+ "_s : kind == DiffLine::Removed ? u"- "_s : u"  "_s) + textOf(block));
         }
     }
     selection.code = code.join(u'\n');
@@ -295,6 +399,18 @@ DiffView::Selection DiffView::selection() const
     const QRectF last = blockBoundingGeometry(document()->findBlockByNumber(blocks.second)).translated(contentOffset());
     selection.rect = first.united(last).toAlignedRect().translated(viewport()->pos());
     return selection;
+}
+
+QString DiffView::selectedText() const
+{
+    return textCursor().selectedText().remove(emptyRow);
+}
+
+QMimeData *DiffView::createMimeDataFromSelection() const
+{
+    auto *data = new QMimeData;
+    data->setText(selectedText().replace(QChar::ParagraphSeparator, u'\n'));
+    return data;
 }
 
 void DiffView::clearSelection()
@@ -318,7 +434,7 @@ int DiffView::findNumber(const QString &text, int near) const
     QTextBlock block = document()->firstBlock();
     for (qsizetype i = 0; i < mLines.size(); i++, block = block.next()) {
         const int number = mLines[i].newNumber;
-        if (number > 0 && (best == 0 || std::abs(number - near) < std::abs(best - near)) && block.text() == text) {
+        if (number > 0 && (best == 0 || std::abs(number - near) < std::abs(best - near)) && textOf(block) == text) {
             best = number;
         }
     }
@@ -377,12 +493,14 @@ void DiffView::placeCommentButton()
         const QPair<int, int> blocks = selectedBlocks();
         const QTextBlock block = document()->findBlockByNumber(qBound(blocks.first, textCursor().blockNumber(), blocks.second));
         const QRectF line = blockBoundingGeometry(block).translated(contentOffset());
-        const qreal textWidth = block.layout()->lineCount() > 0 ? block.layout()->lineAt(0).naturalTextWidth() : 0;
+        const QTextLine row = block.layout()->lineForTextPosition(int(textOf(block).size())); // The last one with text
+        const qreal textWidth = row.isValid() ? row.naturalTextWidth() : 0;
+        const qreal middle = row.isValid() ? line.top() + row.y() + row.height() / 2 : line.center().y();
         const int space = fontMetrics().horizontalAdvance(u' ');
         mCommentButton->adjustSize();
         const QSize size = mCommentButton->size();
         const int x = qRound(line.left() + document()->documentMargin() + textWidth) + 2 * space;
-        const int y = qRound(line.center().y() - size.height() / 2.0);
+        const int y = qRound(middle - size.height() / 2.0);
         mCommentButton->move(qBound(space, x, qMax(space, viewport()->width() - size.width() - space)),
                              qBound(0, y, qMax(0, viewport()->height() - size.height())));
         mCommentButton->setVisible(line.bottom() > 0 && line.top() < viewport()->height());
@@ -426,13 +544,14 @@ int DiffView::updateDiff(const Diff &diff)
         setDiff(diff);
         return newSize > 0 ? 0 : -1;
     }
+    setLineWrapMode(diff.wrap ? WidgetWidth : NoWrap);
+    const int top = topLine(), rowInTop = verticalScrollBar()->value() - rowOf(top);
 
     // Find the lines at the start and at the end that are the same
     const qsizetype shortest = std::min(oldSize, newSize);
     qsizetype start = 0, end = 0;
     auto same = [](const DiffLine &oldLine, const QTextBlock &block, const DiffLine &newLine) {
-        return oldLine.kind == newLine.kind && block.length() == newLine.text.size() + 1
-               && block.text() == newLine.text;
+        return oldLine.kind == newLine.kind && block.length() > newLine.text.size() && textOf(block) == newLine.text;
     };
     QTextBlock block = document()->firstBlock();
     while (start < shortest && same(mLines[start], block, lines[start])) {
@@ -446,7 +565,6 @@ int DiffView::updateDiff(const Diff &diff)
     }
 
     // The first line that the user sees, and where it will be
-    const int top = verticalScrollBar()->value();
     qsizetype newTop = top;
     if (top >= oldSize - end) {
         newTop = top + newSize - oldSize;
@@ -491,7 +609,8 @@ int DiffView::updateDiff(const Diff &diff)
         line.text = QString();
     }
     updateGutter();
-    verticalScrollBar()->setValue(int(newTop));
+    layOutLines();
+    verticalScrollBar()->setValue(rowOf(int(newTop)) + rowInTop);
     highlightVisible();
     viewport()->update();
     return different ? int(std::min(start, newSize - 1)) : -1;
@@ -502,9 +621,9 @@ void DiffView::showLine(int line)
     if (line >= 0) {
         // Leave it when it is on the screen already
         const int rows = viewport()->height() / std::max(1, fontMetrics().lineSpacing());
-        const int top = verticalScrollBar()->value();
-        if (line < top || line > top + rows * 3 / 4) {
-            verticalScrollBar()->setValue(std::max(0, line - rows / 4));
+        const int top = verticalScrollBar()->value(), row = rowOf(line);
+        if (row < top || row > top + rows * 3 / 4) {
+            verticalScrollBar()->setValue(std::max(0, row - rows / 4));
         }
     }
 }
@@ -577,13 +696,16 @@ void DiffView::paintEvent(QPaintEvent *event)
             if (color.isValid()) {
                 painter.fillRect(QRectF(0, rect.top(), viewport()->width(), rect.height()), color);
             }
-            if (!line.marks.isEmpty() && block.layout()->lineCount() > 0) {
-                const QTextLine text = block.layout()->lineAt(0);
-                const QColor markColor = line.kind == DiffLine::Added ? colors().addedMark : colors().removedMark;
+            const QColor markColor = line.kind == DiffLine::Added ? colors().addedMark : colors().removedMark;
+            for (int i = 0; i < block.layout()->lineCount() && !line.marks.isEmpty(); i++) {
+                const QTextLine row = block.layout()->lineAt(i);
                 for (const DiffLine::Mark &mark : line.marks) {
-                    const qreal from = text.cursorToX(mark.start);
-                    const qreal to = text.cursorToX(mark.start + mark.length);
-                    painter.fillRect(QRectF(rect.left() + from, rect.top(), to - from, rect.height()), markColor);
+                    const int start = std::max(mark.start, row.textStart());
+                    const int end = std::min(mark.start + mark.length, row.textStart() + row.textLength());
+                    if (start < end) {
+                        const qreal from = row.cursorToX(start), to = row.cursorToX(end);
+                        painter.fillRect(QRectF(rect.left() + from, rect.top() + row.y(), to - from, row.height()), markColor);
+                    }
                 }
             }
         });
@@ -605,10 +727,11 @@ void DiffView::paintGutter(QPaintEvent *event)
         if (color.isValid()) {
             painter.fillRect(QRectF(0, rect.top(), mGutter->width(), rect.height()), color);
         }
+        const qreal rowHeight = rect.height() / std::max(1, block.lineCount()); // The numbers are beside the first one
         painter.setPen(numberColor);
         auto drawNumber = [&](int number, int right) {
             if (number > 0) {
-                painter.drawText(QRectF(right - mNumberWidth, rect.top(), mNumberWidth, rect.height()),
+                painter.drawText(QRectF(right - mNumberWidth, rect.top(), mNumberWidth, rowHeight),
                                  Qt::AlignRight | Qt::AlignVCenter, QString::number(number));
             }
         };
@@ -623,7 +746,7 @@ void DiffView::paintGutter(QPaintEvent *event)
         }
         if (line.kind == DiffLine::Added || line.kind == DiffLine::Removed) {
             painter.setPen(line.kind == DiffLine::Added ? colors().added : colors().removed);
-            painter.drawText(QRectF(left, rect.top(), space, rect.height()),
+            painter.drawText(QRectF(left, rect.top(), space, rowHeight),
                              Qt::AlignCenter, line.kind == DiffLine::Added ? u"+"_s : u"−"_s);
         } else if (line.changed) {
             painter.fillRect(QRectF(left + space / 2, rect.top(), 3, rect.height()), colors().changedLine);
@@ -660,10 +783,22 @@ void DiffView::updateGutter()
 
 void DiffView::resizeEvent(QResizeEvent *event)
 {
-    QPlainTextEdit::resizeEvent(event);
+    const int top = topLine();
+    const bool isStart = verticalScrollBar()->value() == rowOf(top);
+    {
+        const QScopedValueRollback layingOut(mLayingOut, true);
+        QPlainTextEdit::resizeEvent(event);
+        if (isWrapped()) {
+            layOutLines();
+            if (isStart) { // The rows of a line that was partly above are others now
+                setTopLine(top);
+            }
+        }
+    }
     mGutter->setGeometry(contentsRect().left(), contentsRect().top(), mGutter->width(), viewport()->height());
     highlightVisible();
     moved();
+    emit resized();
 }
 
 void DiffView::changeEvent(QEvent *event)
@@ -676,7 +811,11 @@ void DiffView::changeEvent(QEvent *event)
         updateTabWidth();
         updateGutter();
         // The button gets its new font after this
-        QMetaObject::invokeMethod(this, &DiffView::moved, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this]() {
+            layOutLines();
+            moved();
+            emit resized();
+        }, Qt::QueuedConnection);
     }
 }
 

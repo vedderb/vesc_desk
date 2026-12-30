@@ -705,6 +705,9 @@ Diff readDiff(const DiffRequest &request, const CancelFlag &cancel)
         if (request.sides == Sides::Aligned && !diff.before.isEmpty()) {
             alignSides(diff);
         }
+        const auto isCode = [](const DiffLine &line) { return line.kind <= DiffLine::Removed; };
+        const auto isOther = [&isCode](const DiffLine &line) { return isCode(line) && line.language != Language::Markdown; };
+        diff.wrap = std::any_of(diff.lines.cbegin(), diff.lines.cend(), isCode) && std::none_of(diff.lines.cbegin(), diff.lines.cend(), isOther);
     }
     return diff;
 }

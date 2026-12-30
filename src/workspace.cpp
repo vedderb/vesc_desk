@@ -748,7 +748,7 @@ void Workspace::updateAgents()
 void Workspace::search()
 {
     // What is selected, or what was searched before
-    const QString selected = mViewer->selectedView()->textCursor().selectedText().trimmed();
+    const QString selected = mViewer->selectedView()->selectedText().trimmed();
     if (!selected.isEmpty() && selected.size() < 100 && !selected.contains(QChar::ParagraphSeparator)) {
         mSearchText = selected;
     }

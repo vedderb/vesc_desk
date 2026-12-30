@@ -59,6 +59,7 @@ struct Diff {
     QList<DiffLine> lines;
     QList<DiffLine> before; // Side by side these are the lines before the change. Empty when there is only one side.
     QList<DiffBlock> blocks; // Only when they are joined
+    bool wrap = false; // Long lines go on below, as in Markdown a paragraph is often one line
     QString error;
 };
 

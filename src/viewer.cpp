@@ -270,7 +270,7 @@ Location Viewer::current() const
 {
     Location location = mCurrent >= 0 ? mTabs[mCurrent].location : Location();
     if (location.repo && mTargetInView == mTarget) {
-        location.top = mView->verticalScrollBar()->value();
+        location.top = mView->topLine();
     }
     return location;
 }
@@ -323,7 +323,7 @@ void Viewer::restore(const Session &session)
 void Viewer::saveTop()
 {
     if (mCurrent >= 0 && mTargetInView == mTarget) {
-        const int top = mView->verticalScrollBar()->value();
+        const int top = mView->topLine();
         mTabs[mCurrent].location.top = top;
         if (mHistoryIndex >= 0 && mHistory[mHistoryIndex].isSamePlace(mTabs[mCurrent].location)) {
             mHistory[mHistoryIndex].top = top;
@@ -626,7 +626,7 @@ void Viewer::reloadHere()
         return;
     }
     const bool isShown = mTargetInView == mTarget;
-    const QString file = isShown ? mView->fileAt(mView->verticalScrollBar()->value()) : QString();
+    const QString file = isShown ? mView->fileAt(mView->topLine()) : QString();
     const int line = isShown ? mView->visibleNumbers().first : 0;
     mTabs[mCurrent].location.top = isShown ? -1 : mTabs[mCurrent].location.top;
     load();
@@ -642,7 +642,7 @@ void Viewer::updateSymbols()
 
 void Viewer::startFind()
 {
-    const QString selected = selectedView()->textCursor().selectedText();
+    const QString selected = selectedView()->selectedText();
     if (!selected.isEmpty() && !selected.contains(QChar::ParagraphSeparator)) {
         mFindText->setText(selected);
     }
@@ -867,11 +867,11 @@ void Viewer::diffDone(int target, const Diff &diff)
                              : location.path.isEmpty() ? (mShownFolder.isEmpty() ? tr("No changes") : tr("No changes in %1").arg(mShownFolder))
                                                        : tr("No changes. Whole File shows what is in it."));
         } else if (mScrollToLine > 0) {
-            mView->verticalScrollBar()->setValue(std::max(0, mView->findNumberIn(mScrollToFile, mScrollToLine)));
+            mView->setTopLine(std::max(0, mView->findNumberIn(mScrollToFile, mScrollToLine)));
         } else if (!mScrollToFile.isEmpty()) {
             mView->showLine(location.path.isEmpty() ? mView->findFile(mScrollToFile) : -1);
         } else if (isNew && location.top >= 0) {
-            mView->verticalScrollBar()->setValue(location.top);
+            mView->setTopLine(location.top);
         } else if (isNew) {
             mView->showLine(mView->firstMarked());
         } else if (mScrollToChange && line >= 0) {

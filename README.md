@@ -91,6 +91,9 @@ there. It is there without the two sides too.
 
 ![A whole file side by side](doc/sides.png)
 
+Long lines go on below in Markdown, where a paragraph often is one line. Code is not wrapped, and neither are the changes of
+several files when some of them are something else than Markdown.
+
 ### What it is compared with
 
 The button above the text has the branch that is checked out and what it is compared with, such as **heat-rate since main**. Click

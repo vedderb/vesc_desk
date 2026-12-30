@@ -60,8 +60,17 @@ void DiffPanes::connectView(DiffView *view, DiffView *other)
     connect(view, &DiffView::forwardPressed, this, &DiffPanes::forwardPressed);
     connect(view, &DiffView::viewMoved, this, &DiffPanes::viewMoved);
 
-    connect(view->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, view]() { follow(view); });
-    connect(view->verticalScrollBar(), &QScrollBar::rangeChanged, this, [this]() { follow(mNow); });
+    connect(view->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, view]() {
+        if (!view->isLayingOut()) {
+            follow(view);
+        }
+    });
+    connect(view->verticalScrollBar(), &QScrollBar::rangeChanged, this, [this, view]() {
+        if (!view->isLayingOut()) {
+            follow(mNow);
+        }
+    });
+    connect(view, &DiffView::resized, this, &DiffPanes::alignRows);
     connect(view->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this, other](int value) {
         if (!mUpdating && !mBefore->isHidden()) {
             const QScopedValueRollback updating(mUpdating, true); // It can have shorter lines, and must not send this one back
@@ -93,6 +102,21 @@ double DiffPanes::otherLine(double line, bool isNow) const
                                   : block.*otherFirst + block.*otherCount + inBlock - block.*count;
 }
 
+void DiffPanes::alignRows()
+{
+    if (!mUpdating && !mBefore->isHidden() && mBlocks.isEmpty() && mNow->isWrapped()) {
+        const QScopedValueRollback updating(mUpdating, true);
+        QList<int> rows = mNow->rowsOfText();
+        const QList<int> before = mBefore->rowsOfText();
+        for (qsizetype i = 0; i < std::min(rows.size(), before.size()); i++) {
+            rows[i] = std::max(rows[i], before[i]);
+        }
+        mNow->setRows(rows);
+        mBefore->setRows(rows);
+    }
+    follow(mNow);
+}
+
 void DiffPanes::follow(DiffView *view)
 {
     if (mUpdating || mBefore->isHidden()) {
@@ -100,11 +124,12 @@ void DiffPanes::follow(DiffView *view)
     }
     const QScopedValueRollback updating(mUpdating, true);
     const QScrollBar *bar = view->verticalScrollBar();
-    QScrollBar *otherBar = (view == mNow ? mBefore : mNow)->verticalScrollBar();
+    DiffView *other = view == mNow ? mBefore : mNow;
+    QScrollBar *otherBar = other->verticalScrollBar();
     if (mBlocks.isEmpty()) {
         otherBar->setValue(bar->value());
     } else {
-        // The lines in the middle belong together. Towards the ends it is those at the top or at the bottom, so that both get there.
+        // The rows in the middle belong together. Towards the ends it is those at the top or at the bottom, so that both get there.
         const double top = bar->value(), left = bar->maximum() - top, half = bar->pageStep() / 2.0;
         double place = 0.5;
         if (bar->maximum() < bar->pageStep()) {
@@ -114,7 +139,8 @@ void DiffPanes::follow(DiffView *view)
         } else if (left < half) {
             place = 1 - left / half / 2;
         }
-        otherBar->setValue(qRound(otherLine(top + place * bar->pageStep(), view == mNow) - place * otherBar->pageStep()));
+        const double line = otherLine(view->lineAt(top + place * bar->pageStep()), view == mNow);
+        otherBar->setValue(qRound(other->rowAt(line) - place * otherBar->pageStep()));
     }
     mBands->update();
 }
@@ -182,6 +208,7 @@ int DiffPanes::show(const Diff &diff, bool isNew)
         if (two) {
             Diff before;
             before.lines = diff.before;
+            before.wrap = diff.wrap;
             int other = -1;
             if (isNew) {
                 mBefore->setDiff(before);
@@ -208,7 +235,7 @@ int DiffPanes::show(const Diff &diff, bool isNew)
         mNow->setGaps(nowGaps);
     }
     updateScrollBars();
-    follow(mNow);
+    alignRows();
     mBefore->horizontalScrollBar()->setValue(mNow->horizontalScrollBar()->value());
     mMap->setDiff(diff);
     return line;
@@ -368,7 +395,8 @@ void ChangeMap::paintEvent(QPaintEvent *)
     const double middle = width() / 2.0;
     for (const Part &part : std::as_const(mParts)) {
         // One line of many is still seen
-        const double top = part.first * scale, high = std::max(2.0, (part.last + 1 - part.first) * scale);
+        const int first = mView->rowOf(part.first);
+        const double top = first * scale, high = std::max(2.0, (mView->rowOf(part.last + 1) - first) * scale);
         const QRectF where = part.kind == Removed ? QRectF(2, top, middle - 2, high) : part.kind == Added ? QRectF(middle, top, middle - 2, high)
                              : QRectF(0, top, 2, high);
         painter.fillRect(where, part.kind == Removed ? c.removed : part.kind == Added ? c.changedLine : c.noteLine);

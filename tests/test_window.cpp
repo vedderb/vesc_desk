@@ -35,6 +35,7 @@
 #include "temprepo.h"
 #include "theme.h"
 #include "workspace.h"
+#include <QClipboard>
 #include <QPointer>
 #include <QTimer>
 #include <QToolButton>
@@ -1259,6 +1260,113 @@ private slots:
         QTRY_VERIFY(window.findChild<DiffPanes *>()->before()->isVisible());
         window.viewer()->toggleSides();
         QTRY_VERIFY(!window.findChild<DiffPanes *>()->before()->isVisible());
+    }
+
+    // Long lines of Markdown go on below, and the rest still counts lines
+    void wrap()
+    {
+        applyTheme(false);
+        TempHome home;
+        TempRepo repo;
+        const auto page = [](const QByteArray &word, int from, int to) {
+            QByteArray text;
+            for (int i = from; i <= to; i++) {
+                text += "Paragraph " + QByteArray::number(i) + " " + QByteArray(word + ' ').repeated(i % 3 * 60) + "end\n\n";
+            }
+            return text;
+        };
+        const QByteArray longer = "Paragraph 31 " + QByteArray("much longer ").repeated(120) + "end\n\n";
+        repo.write(u"a.md"_s, page("word", 1, 60));
+        repo.write(u"a.cpp"_s, "int a; // " + QByteArray("word ").repeated(100) + "\n");
+        repo.commit("Start");
+        repo.write(u"a.md"_s, page("word", 1, 30) + longer + "New\n\n" + page("word", 32, 60));
+        Workspace window(home.dir.path() + u"/wrap.repowatch"_s);
+        window.setFollow(false); // It would go to what changes
+        window.resize(1000, 500);
+        window.show();
+        Repo *one = window.addRepo(repo.path);
+        QTRY_VERIFY(one->hasState());
+        Viewer *viewer = window.viewer();
+        auto *panes = window.findChild<DiffPanes *>();
+        DiffView *now = panes->now(), *before = panes->before();
+        viewer->open({one, u"a.cpp"_s, true});
+        QTRY_VERIFY(shown(window).startsWith(u"int"_s));
+        QVERIFY(!now->isWrapped());
+        viewer->open({one, u"a.md"_s, true});
+        QTRY_VERIFY(shown(window).startsWith(u"Paragraph 1 "_s));
+        QVERIFY(now->isWrapped());
+        QCOMPARE(now->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(now->document()->lineCount() > now->blockCount() + 100);
+        const auto topText = [](DiffView *view, int line) { return view->document()->findBlockByNumber(line).text().left(12); };
+
+        // The place is a line, also with another width, and when it is opened again
+        now->setTopLine(50);
+        QCOMPARE(now->topLine(), 50);
+        QCOMPARE(now->visibleNumbers().first, 51);
+        QVERIFY(now->visibleNumbers().second < 51 + 20);
+        window.resize(780, 500);
+        QTRY_COMPARE(now->topLine(), 50);
+        QCOMPARE(viewer->current().top, 50);
+        repo.write(u"a.md"_s, "First\n\n" + page("word", 1, 30) + longer + "New\n\n" + page("word", 32, 60));
+        QTRY_VERIFY(shown(window).startsWith(u"First"_s));
+        QCOMPARE(now->topLine(), 52);
+        QCOMPARE(now->verticalScrollBar()->value(), now->rowOf(52));
+
+        // Lines beside each other have as many rows
+        viewer->chooseSides(Sides::Aligned);
+        QTRY_VERIFY(before->isVisible());
+        const auto isAligned = [&]() {
+            if (now->blockCount() != before->blockCount() || now->verticalScrollBar()->value() != before->verticalScrollBar()->value()) {
+                return false;
+            }
+            for (int i = 0; i < now->blockCount(); i++) {
+                if (now->rowOf(i) != before->rowOf(i) || qRound(now->topOf(i)) != qRound(before->topOf(i))) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        QTRY_VERIFY(isAligned());
+        QVERIFY(now->toPlainText() != now->document()->toRawText() || before->document()->toRawText().contains(QChar::LineSeparator));
+        window.resize(1100, 500);
+        QTRY_VERIFY(isAligned());
+        now->verticalScrollBar()->setValue(now->rowOf(60) + 2);
+        QVERIFY(isAligned());
+        window.grab();
+
+        // The empty rows are not a part of what is selected
+        before->selectAll();
+        QCOMPARE(before->selectedText().count(QChar::LineSeparator), 0);
+        QVERIFY(!before->selection().code.contains(QChar::LineSeparator));
+        before->copy();
+        QVERIFY(!QGuiApplication::clipboard()->text().contains(QChar::LineSeparator));
+        QVERIFY(QGuiApplication::clipboard()->text().contains(u"end\n\nParagraph 2 word"_s));
+        before->clearSelection();
+
+        // It changes while there are some
+        repo.write(u"a.md"_s, "Another\n\n" + page("word", 1, 30) + longer + "New\n\n" + page("word", 32, 60));
+        QTRY_VERIFY(shown(window).startsWith(u"Another"_s));
+        QTRY_VERIFY(isAligned());
+
+        // Joined, the same paragraph is at the same height
+        viewer->chooseSides(Sides::Joined);
+        QTRY_VERIFY(now->blockCount() != before->blockCount());
+        QVERIFY(!before->document()->toRawText().contains(QChar::LineSeparator));
+        const auto lineOf = [&](DiffView *view, const QString &text) {
+            for (int i = 0; i < view->blockCount(); i++) {
+                if (topText(view, i) == text) {
+                    return i;
+                }
+            }
+            return -1;
+        };
+        const int left = lineOf(before, u"Paragraph 45"_s), right = lineOf(now, u"Paragraph 45"_s);
+        QVERIFY(left > 0 && right > left);
+        now->setTopLine(right - 4);
+        QVERIFY(std::abs(now->topOf(right) - before->topOf(left)) < 2 * now->fontMetrics().lineSpacing());
+        now->verticalScrollBar()->setValue(now->verticalScrollBar()->maximum());
+        QCOMPARE(before->verticalScrollBar()->value(), before->verticalScrollBar()->maximum());
+        window.grab();
     }
 
     // All files in their folders, also those that did not change

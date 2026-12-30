@@ -59,6 +59,7 @@ private:
     int show(const Diff &diff, bool isNew);
     void connectView(DiffView *view, DiffView *other);
     void updateScrollBars();
+    void alignRows(); // Wrapped lines beside each other are as high
     void follow(DiffView *view); // The other one shows the same place
     double otherLine(double line, bool isNow) const; // The line on the other side that belongs to one on this side
 
