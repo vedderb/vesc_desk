@@ -42,12 +42,15 @@ public:
     void setFolder(const QString &folder);
     const QList<RepoSetFile> &sets() const { return mSets; } // Those that were found
     void find(); // Again, in the background
+    void showOthers(bool allowed, const QStringList &connected); // Other computers. Without this they can not be let in.
 
 signals:
     void addWanted();
     void openWanted();
     void chosen(const QString &file);
     void folderChosen(const QString &folder);
+    void computerWanted();
+    void othersAllowed(bool allowed);
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -61,6 +64,8 @@ private:
     QWidget *mContent;
     QLabel *mText;
     QListWidget *mList;
+    QCheckBox *mOthers;
+    QLabel *mOthersHint;
     QCheckBox *mLog;
     QLabel *mLogSize;
     QPushButton *mClearLogs;

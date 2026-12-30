@@ -31,6 +31,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <cmath>
 
@@ -42,6 +43,7 @@ constexpr int maxHistory = 10000;
 constexpr int margin = 3;
 constexpr int frameMs = 8; // What is written meanwhile is drawn at once
 constexpr int longestWaitMs = 150; // For the rest of a picture
+constexpr int mostCells = 1000; // In each direction
 constexpr int resizeMs = 40; // Programs draw everything again for each new size
 constexpr char32_t firstCluster = 0x110000;
 constexpr quint32 savedVersion = 1;
@@ -160,11 +162,23 @@ Terminal::Terminal(QWidget *parent) : QAbstractScrollArea(parent)
     viewport()->setCursor(Qt::IBeamCursor);
     viewport()->setMouseTracking(true);
     viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
+    makeTerm();
 
+    mFrameTimer.setSingleShot(true);
+    connect(&mFrameTimer, &QTimer::timeout, this, &Terminal::updateScreen);
+    mSizeTimer.setSingleShot(true);
+    mSizeTimer.setInterval(resizeMs);
+    connect(&mSizeTimer, &QTimer::timeout, this, &Terminal::updateCells);
+    updateFont();
+    updateScreen();
+}
+
+void Terminal::makeTerm()
+{
     mTerm = vterm_new(mRows, mColumns);
     vterm_set_utf8(mTerm, 1);
     vterm_output_set_callback(mTerm, [](const char *bytes, size_t count, void *user) {
-        emit static_cast<Terminal *>(user)->typed(QByteArray(bytes, qsizetype(count)));
+        static_cast<Terminal *>(user)->answer(QByteArray(bytes, qsizetype(count)));
     }, this);
     mTermScreen = vterm_obtain_screen(mTerm);
     vterm_screen_set_callbacks(mTermScreen, &callbacks(), this);
@@ -190,15 +204,8 @@ Terminal::Terminal(QWidget *parent) : QAbstractScrollArea(parent)
     }();
     vterm_screen_set_unrecognised_fallbacks(mTermScreen, &fallbacks, this);
     vterm_screen_reset(mTermScreen, 1);
+    mResets = 0;
     noticeReset();
-
-    mFrameTimer.setSingleShot(true);
-    connect(&mFrameTimer, &QTimer::timeout, this, &Terminal::updateScreen);
-    mSizeTimer.setSingleShot(true);
-    mSizeTimer.setInterval(resizeMs);
-    connect(&mSizeTimer, &QTimer::timeout, this, &Terminal::updateCells);
-    updateFont();
-    updateScreen();
 }
 
 Terminal::~Terminal()
@@ -206,8 +213,16 @@ Terminal::~Terminal()
     vterm_free(mTerm);
 }
 
+void Terminal::answer(const QByteArray &bytes)
+{
+    if (!mIsCopy || !mReceiving) {
+        emit typed(bytes);
+    }
+}
+
 void Terminal::receive(const QByteArray &bytes)
 {
+    const QScopedValueRollback receiving(mReceiving, true);
     vterm_input_write(mTerm, bytes.constData(), size_t(bytes.size()));
     noticeReset();
     vterm_screen_flush_damage(mTermScreen);
@@ -269,7 +284,7 @@ void Terminal::answerColor(int command, const VTermStringFragment &part)
     if (part.final && (command == 10 || command == 11) && mColorQuestion == "?") {
         const QColor color = toColor(0, command == 10);
         auto number = [](int value) { return QByteArray::number(value * 257, 16).rightJustified(4, '0'); };
-        emit typed("\x1b]" + QByteArray::number(command) + ";rgb:" + number(color.red()) + '/' + number(color.green()) + '/'
+        answer("\x1b]" + QByteArray::number(command) + ";rgb:" + number(color.red()) + '/' + number(color.green()) + '/'
                    + number(color.blue()) + "\x1b\\");
     }
 }
@@ -284,7 +299,7 @@ bool Terminal::changeKeyMode(char leader, int first, int second)
     QList<int> &modes = mKeyModes[mAlternate];
     switch (leader) {
     case '?':
-        emit typed("\x1b[?" + QByteArray::number(keyMode()) + 'u');
+        answer("\x1b[?" + QByteArray::number(keyMode()) + 'u');
         return true;
     case '>':
         if (modes.size() >= mostModes) {
@@ -329,9 +344,14 @@ QByteArray Terminal::unambiguousKey(const QKeyEvent *event) const
 
 void Terminal::reset()
 {
+    if (mIsCopy) {
+        emit resetWanted();
+        return;
+    }
     vterm_screen_reset(mTermScreen, 1);
     noticeReset();
     schedule();
+    emit wasReset();
     emit typed("\x0c"); // So that the shell writes its line again
 }
 
@@ -415,6 +435,7 @@ QByteArray Terminal::save()
 
     QByteArray saved;
     QDataStream stream(&saved, QIODevice::WriteOnly);
+    stream.setVersion(QDataStream::Qt_6_0); // It can be for another computer
     stream << savedVersion << quint32(sizeof(Cell)) << qint32(mColumns) << qint32(mRows) << screen << mKeyModes[0] << mKeyModes[1] << mClusters
            << qint32(mHistory.size());
     for (const Line &line : std::as_const(mHistory)) {
@@ -428,6 +449,7 @@ bool Terminal::restore(const QByteArray &saved)
 {
     static_assert(std::is_trivially_copyable_v<Cell>);
     QDataStream stream(saved);
+    stream.setVersion(QDataStream::Qt_6_0);
     quint32 version = 0, cellSize = 0;
     qint32 columns = 0, rows = 0, count = 0;
     QByteArray screen;
@@ -455,10 +477,18 @@ bool Terminal::restore(const QByteArray &saved)
         return false;
     }
 
+    const QScopedValueRollback receiving(mReceiving, true);
+    const bool isOtherSize = cells() != QSize(columns, rows);
     mColumns = columns;
     mRows = rows;
-    vterm_set_size(mTerm, rows, columns);
+    clearSelection();
+    vterm_free(mTerm);
+    mWaitsForAll = mAlternate = false;
+    mMouse = VTERM_PROP_MOUSE_NONE;
+    mFixedCells = mIsCopy ? cells() : mFixedCells;
+    makeTerm(); // Nothing of what was there stays
     mClusters = clusters;
+    mClusterNumbers.clear();
     for (qsizetype i = 0; i < clusters.size(); i++) {
         mClusterNumbers.insert(clusters[i], firstCluster + char32_t(i));
     }
@@ -470,6 +500,9 @@ bool Terminal::restore(const QByteArray &saved)
     mDirtyTo = mRows;
     updateScreen();
     updateScrollBar(true);
+    if (isOtherSize) {
+        updateCells();
+    }
     return true;
 }
 
@@ -676,8 +709,11 @@ void Terminal::updateScreen()
 void Terminal::updateScrollBar(bool toEnd)
 {
     QScrollBar *bar = verticalScrollBar();
-    bar->setPageStep(mRows);
-    bar->setRange(0, mAlternate ? 0 : int(mHistory.size()));
+    const int hidden = hiddenRows();
+    toEnd = toEnd || (hidden != mHidden && bar->value() == bar->maximum());
+    mHidden = hidden;
+    bar->setPageStep(mFixedCells.isEmpty() ? mRows : qMin(mRows, fittingCells().height()));
+    bar->setRange(0, (mAlternate ? 0 : int(mHistory.size())) + mHidden);
     bar->setEnabled(bar->maximum() > 0); // It is not drawn without
     if (toEnd) {
         bar->setValue(bar->maximum());
@@ -701,7 +737,7 @@ const Terminal::Line *Terminal::line(qint64 row) const
 qint64 Terminal::firstRow() const
 {
     const QScrollBar *bar = verticalScrollBar();
-    return mRemoved + mHistory.size() - (bar->maximum() - bar->value());
+    return mRemoved + mHistory.size() + mHidden - (bar->maximum() - bar->value());
 }
 
 QString Terminal::toText(char32_t text) const
@@ -752,17 +788,42 @@ void Terminal::updateFont()
     verticalScrollBar()->setSingleStep(1);
 }
 
+QSize Terminal::fittingCells() const
+{
+    const QSize room = viewport()->size() - QSize(2 * margin, 2 * margin);
+    return {qBound(2, room.width() / mCellWidth, mostCells), qBound(2, room.height() / mCellHeight, mostCells)};
+}
+
+void Terminal::setFixedCells(QSize cells)
+{
+    mFixedCells = cells.isEmpty() ? QSize() : cells.expandedTo({2, 2}).boundedTo({mostCells, mostCells});
+    updateCells();
+    viewport()->update();
+}
+
+int Terminal::hiddenRows() const
+{
+    const int room = mFixedCells.isEmpty() ? mRows : fittingCells().height();
+    return qBound(0, mCursor.row + 1 - room, qMax(0, mRows - room)); // The cursor can always be seen
+}
+
 void Terminal::updateCells()
 {
-    if (!isVisible()) {
+    if (isVisible() && fittingCells() != mFittingCells) {
+        mFittingCells = fittingCells();
+        emit fittingChanged(mFittingCells);
+    }
+    if (mFixedCells.isEmpty() && !isVisible()) {
         return;
     }
-    const QSize room = viewport()->size() - QSize(2 * margin, 2 * margin);
-    const QSize wanted(qBound(2, room.width() / mCellWidth, 1000), qBound(2, room.height() / mCellHeight, 1000));
+    if (hiddenRows() != mHidden) {
+        updateScrollBar(false);
+    }
+    const QSize wanted = mFixedCells.isEmpty() ? fittingCells() : mFixedCells;
     if (wanted != cells()) {
         clearSelection();
         const QScrollBar *bar = verticalScrollBar();
-        qsizetype top = bar->value() < bar->maximum() ? bar->value() : -1; // The user reads something there
+        qsizetype top = bar->value() < bar->maximum() && bar->value() < mHistory.size() ? bar->value() : -1; // The user reads something there
         mPushed = 0;
         mNewColumns = wanted.width();
         mPopped.clear();
@@ -813,7 +874,7 @@ QColor Terminal::toColor(quint32 color, bool front) const
 
 QRect Terminal::cellRect(int row, int column, int width) const
 {
-    return {margin + column * mCellWidth, margin + row * mCellHeight, width * mCellWidth, mCellHeight};
+    return {margin + column * mCellWidth, margin + (row - mHidden) * mCellHeight, width * mCellWidth, mCellHeight};
 }
 
 // Characters that the font does not have come from another one, where they can have any size
@@ -963,6 +1024,17 @@ void Terminal::paintEvent(QPaintEvent *event)
     for (int row = from; row <= to; row++) {
         drawLine(&painter, first + row, margin + row * mCellHeight);
     }
+    if (!mFixedCells.isEmpty()) { // What the program does not have
+        const QRect all = viewport()->rect(), used(0, 0, 2 * margin + mColumns * mCellWidth, 2 * margin + mRows * mCellHeight);
+        painter.fillRect(all.adjusted(used.width(), 0, 0, 0), colors().frame);
+        painter.fillRect(all.adjusted(0, used.height(), 0, 0), colors().frame);
+    }
+    if (!isEnabled()) { // It is not known how it looks now
+        constexpr double part = 0.55;
+        QColor over = colors().frame;
+        over.setAlphaF(part);
+        painter.fillRect(event->rect(), over);
+    }
 }
 
 void Terminal::colorsChanged()
@@ -1061,8 +1133,8 @@ void Terminal::keyPressEvent(QKeyEvent *event)
     } else if (control && !alt && (key == Qt::Key_PageUp || key == Qt::Key_PageDown)) {
         emit nextWanted(key == Qt::Key_PageUp ? -1 : 1);
         return;
-    } else if (shift && !control && !mAlternate && (key == Qt::Key_PageUp || key == Qt::Key_PageDown)) {
-        bar->setValue(bar->value() + (key == Qt::Key_PageUp ? 1 - mRows : mRows - 1));
+    } else if (shift && !control && (!mAlternate || mHidden) && (key == Qt::Key_PageUp || key == Qt::Key_PageDown)) {
+        bar->setValue(bar->value() + (key == Qt::Key_PageUp ? 1 - bar->pageStep() : bar->pageStep() - 1));
         return;
     } else if (shift && !control && !mAlternate && (key == Qt::Key_Home || key == Qt::Key_End)) {
         bar->setValue(key == Qt::Key_Home ? 0 : bar->maximum());
@@ -1152,7 +1224,7 @@ bool Terminal::isForProgram(Qt::KeyboardModifiers modifiers) const
 void Terminal::sendMouse(const QPoint &pos, int button, bool pressed, Qt::KeyboardModifiers modifiers)
 {
     const Place place = placeAt(pos, false);
-    vterm_mouse_move(mTerm, int(place.row - firstRow()), place.column, toModifier(modifiers));
+    vterm_mouse_move(mTerm, qBound(0, int(place.row - mRemoved - mHistory.size()), mRows - 1), place.column, toModifier(modifiers));
     if (button > 0) {
         vterm_mouse_button(mTerm, button, pressed, toModifier(modifiers));
     }
@@ -1240,7 +1312,7 @@ void Terminal::wheelEvent(QWheelEvent *event)
     for (int i = 0; i < qAbs(steps); i++) {
         if (isForProgram(event->modifiers())) {
             sendMouse(event->position().toPoint(), steps > 0 ? 4 : 5, true, event->modifiers());
-        } else if (mAlternate) { // Such as less, which has no use for the mouse
+        } else if (mAlternate && !mHidden) { // Such as less, which has no use for the mouse
             for (int j = 0; j < linesPerStep; j++) {
                 vterm_keyboard_key(mTerm, steps > 0 ? VTERM_KEY_UP : VTERM_KEY_DOWN, VTERM_MOD_NONE);
             }
@@ -1404,7 +1476,7 @@ void Terminal::contextMenuEvent(QContextMenuEvent *event)
 // The names of files, for programs that work with them
 void Terminal::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (event->mimeData()->hasText() || event->mimeData()->hasUrls()) {
+    if (event->mimeData()->hasUrls() ? !mIsCopy : event->mimeData()->hasText()) { // The files are not on the other computer
         event->acceptProposedAction();
     }
 }

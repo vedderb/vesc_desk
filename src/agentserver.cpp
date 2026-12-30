@@ -21,6 +21,9 @@
 #include "agentclient.h"
 #include "agents.h"
 #include "mainwindow.h"
+#ifdef HAS_TERMINAL
+#include "remotehost.h"
+#endif
 #include "workspace.h"
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -78,6 +81,12 @@ void AgentServer::handle(QLocalSocket *socket, const QJsonObject &request)
         mWindow->open(request.value("paths"_L1).toVariant().toStringList());
         return;
     }
+#ifdef HAS_TERMINAL
+    if (request.value("command"_L1).toString() == "link"_L1) { // From another computer
+        mWindow->host()->take(socket, request);
+        return;
+    }
+#endif
     const QString tab = request.value("tab"_L1).toString();
     if (Workspace *workspace = mWindow->workspaceFor(tab, request.value("folder"_L1).toString())) {
         workspace->agents()->handle(socket, request);

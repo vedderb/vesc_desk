@@ -123,6 +123,11 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
                           tr("Looks for them in this folder and three levels down"));
     auto *open = addWay(tr("Open File…"), tr("A Markdown page to read or edit, a repository set (.md) or a tab that you saved (.repowatch)."),
                         tr("Opens in its own tab"));
+#ifdef HAS_TERMINAL
+    auto *computer = addWay(tr("Another Computer…"), tr("Go on in the terminals of a RepoWatch that is open on another computer, over SSH."),
+                            tr("What runs in them runs there, and goes on when you leave"));
+    connect(computer, &QPushButton::clicked, this, &StartPage::computerWanted);
+#endif
     auto *sets = new QLabel(tr("Recent and nearby"));
     sets->setObjectName(u"startTitle"_s);
     mText = new QLabel;
@@ -137,21 +142,37 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     mList->setCursor(Qt::PointingHandCursor);
     mList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
+    mOthers = new QCheckBox(tr("Other computers"));
+    mOthersHint = new QLabel;
+    mOthersHint->setObjectName(u"hint"_s);
+    mOthersHint->setTextFormat(Qt::PlainText);
+    mOthersHint->setWordWrap(true);
+    for (QWidget *widget : {static_cast<QWidget *>(mOthers), static_cast<QWidget *>(mOthersHint)}) {
+        widget->setToolTip(tr("RepoWatch on another computer can show the terminals of this one and type in them. Only who can log in here with\n"
+                              "SSH can do that, so its server has to run on this computer. RepoWatch itself can not be reached from the network."));
+        widget->hide();
+    }
+    connect(mOthers, &QCheckBox::toggled, this, &StartPage::othersAllowed);
+
     mLog = new QCheckBox(tr("Keep a log"));
     mLog->setChecked(ActionLog::isEnabled());
-    auto *logHint = new QLabel(tr("What you search for and open, to improve RepoWatch. It stays on this computer."));
+    auto *logHint = new QLabel(tr("What you search for and open, to improve it. It stays on this computer."));
     logHint->setObjectName(u"hint"_s);
     logHint->setWordWrap(true);
     mLogSize = new QLabel;
     mLogSize->setObjectName(u"hint"_s);
     mClearLogs = new QPushButton(tr("Clear Logs"));
     mClearLogs->setToolTip(tr("Delete all logs"));
-    auto *logBar = new QHBoxLayout;
-    logBar->setSpacing(10);
-    logBar->addWidget(mLog);
-    logBar->addWidget(logHint, 1);
-    logBar->addWidget(mLogSize);
-    logBar->addWidget(mClearLogs);
+    auto *switches = new QGridLayout;
+    switches->setHorizontalSpacing(10);
+    switches->setVerticalSpacing(4);
+    switches->setColumnStretch(1, 1);
+    switches->addWidget(mOthers, 0, 0);
+    switches->addWidget(mOthersHint, 0, 1, 1, 3);
+    switches->addWidget(mLog, 1, 0);
+    switches->addWidget(logHint, 1, 1);
+    switches->addWidget(mLogSize, 1, 2);
+    switches->addWidget(mClearLogs, 1, 3);
     for (QWidget *widget : {static_cast<QWidget *>(mLog), static_cast<QWidget *>(logHint), static_cast<QWidget *>(mLogSize)}) {
         widget->setToolTip(tr("What you search for, open and use, with one file for each time that RepoWatch runs. An agent can read "
                               "them to improve the search. They are only in %1").arg(QDir::toNativeSeparators(ActionLog::folder())));
@@ -169,7 +190,7 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     layout->addWidget(mText);
     layout->addWidget(mList, 1);
     layout->addStretch();
-    layout->addLayout(logBar);
+    layout->addLayout(switches);
     auto *outer = new QHBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->addStretch();
@@ -225,6 +246,16 @@ void StartPage::setFolder(const QString &folder)
         mFolder = folder;
     }
     find();
+}
+
+void StartPage::showOthers(bool allowed, const QStringList &connected)
+{
+    const QSignalBlocker blocker(mOthers);
+    mOthers->setChecked(allowed);
+    mOthersHint->setText(connected.isEmpty() ? tr("Let RepoWatch on your other computers use the terminals here, over SSH.")
+                                             : tr("Connected now: %1").arg(connected.join(", "_L1)));
+    mOthers->show();
+    mOthersHint->show();
 }
 
 void StartPage::showLogSize()

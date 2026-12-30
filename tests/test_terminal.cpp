@@ -233,6 +233,76 @@ private slots:
     }
 
     // The same with a line that starts above the screen, and numbers that are too large
+    // Another window decides it
+    void fixedSize()
+    {
+        Screen screen;
+        const QSize fitting = screen.terminal.fittingCells();
+        QCOMPARE(screen.terminal.cells(), fitting);
+        const QSize larger = fitting + QSize(10, 10);
+        screen.terminal.setFixedCells(larger);
+        QCOMPARE(screen.terminal.cells(), larger);
+        QCOMPARE(screen.terminal.fittingCells(), fitting);
+        const QImage empty = screen.terminal.grab().toImage();
+        screen.receive("\x1b[" + QByteArray::number(larger.height()) + ";1Hlast"); // The line with the cursor can be seen
+        QVERIFY(screen.terminal.grab().toImage() != empty);
+        const QPoint last = screen.place(1, fitting.height() - 1);
+        QTest::mouseDClick(screen.terminal.viewport(), Qt::LeftButton, {}, last);
+        QCOMPARE(screen.terminal.selectedText(), u"last"_s);
+        // Every line can be scrolled to
+        screen.receive("\x1b[2J\x1b[H\x1b[1;1Hfirst\x1b[" + QByteArray::number(larger.height()) + ";1H");
+        QCOMPARE(screen.terminal.verticalScrollBar()->maximum(), larger.height() - fitting.height());
+        QCOMPARE(screen.terminal.verticalScrollBar()->value(), screen.terminal.verticalScrollBar()->maximum());
+        screen.terminal.verticalScrollBar()->setValue(0);
+        QTest::mouseDClick(screen.terminal.viewport(), Qt::LeftButton, {}, screen.place(1, 0));
+        QCOMPARE(screen.terminal.selectedText(), u"first"_s);
+        screen.receive("\x1b[?1049h\x1b[" + QByteArray::number(larger.height()) + ";1H"); // Also in a program that uses all of it
+        screen.typed.clear();
+        const QPointF middle(50, 50);
+        QWheelEvent wheel(middle, screen.terminal.viewport()->mapToGlobal(middle), {}, {0, 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(screen.terminal.viewport(), &wheel);
+        QVERIFY(screen.terminal.verticalScrollBar()->value() < screen.terminal.verticalScrollBar()->maximum() && screen.typed.isEmpty());
+        screen.receive("\x1b[?1049l");
+        screen.receive("\x1b[H"); // The cursor is at the top now
+        QCOMPARE(screen.terminal.verticalScrollBar()->maximum(), 0);
+        screen.terminal.resize(400, 200);
+        QTest::qWait(100);
+        QCOMPARE(screen.terminal.cells(), larger);
+        screen.terminal.setFixedCells({});
+        QCOMPARE(screen.terminal.cells(), screen.terminal.fittingCells());
+        QVERIFY(screen.terminal.cells().width() < fitting.width());
+    }
+
+    // The program gets the answers from the one in the other window, and a copy can start again at any time
+    void copy()
+    {
+        Screen screen, other;
+        other.terminal.setIsCopy();
+        other.terminal.resize(300, 200);
+        QByteArray all;
+        for (int i = 0; i < 100; i++) {
+            all += "line " + QByteArray::number(i) + "\r\n";
+        }
+        const QByteArray questions = "\x1b[6n\x1b[c\x1b]11;?\x07\x1b[?u";
+        screen.receive(all + questions);
+        QVERIFY(!screen.typed.isEmpty());
+        for (int i = 0; i < 2; i++) {
+            other.typed.clear();
+            QVERIFY(other.terminal.restore(screen.terminal.save()));
+            QCOMPARE(other.terminal.cells(), screen.terminal.cells());
+            QCOMPARE(other.terminal.text(), screen.terminal.text());
+            other.receive(questions);
+            QVERIFY(other.typed.isEmpty());
+            other.receive("\x1b[?1049h\x1b[?1000hsomething else");
+        }
+        QCOMPARE(other.press(Qt::Key_Up), "\x1b[A");
+        other.typed.clear();
+        QSignalSpy wanted(&other.terminal, &Terminal::resetWanted);
+        other.terminal.reset();
+        QCOMPARE(wanted.size(), 1);
+        QVERIFY(other.typed.isEmpty());
+    }
+
     void longLine()
     {
         Screen screen;

@@ -74,7 +74,7 @@ QProcessEnvironment shellEnvironment()
 void Shell::close()
 {
     if (mProcess) {
-        mProcess->disconnect(this);
+        mProcess->disconnect(); // What it still writes is for nobody
     }
     mEndTimer.stop();
     delete std::exchange(mReadable, nullptr);
@@ -158,7 +158,7 @@ void Shell::useTerminal(int file)
     connect(mWritable, &QSocketNotifier::activated, this, &Shell::writeMore);
 }
 
-bool Shell::start(const QString &folder, QSize cells, const QStringList &command)
+bool Shell::start(const QString &folder, QSize cells, const QStringList &command, bool withPipes)
 {
     const int terminal = posix_openpt(O_RDWR | O_NOCTTY);
     const char *name = terminal >= 0 && grantpt(terminal) == 0 && unlockpt(terminal) == 0 ? ptsname(terminal) : nullptr;
@@ -175,14 +175,14 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
 
     mProcess = new QProcess;
     // Only what is allowed between fork and exec
-    mProcess->setChildProcessModifier([other = QByteArray(name)]() {
+    mProcess->setChildProcessModifier([other = QByteArray(name), withPipes]() {
         setsid();
         const int file = open(other.constData(), O_RDWR);
         if (file < 0) {
             _exit(127);
         }
         ioctl(file, TIOCSCTTY, 0);
-        for (int i = 0; i < 3; i++) {
+        for (int i = withPipes ? 2 : 0; i < 3; i++) {
             dup2(file, i);
         }
         if (file > 2) {
@@ -192,8 +192,10 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
             signal(number, SIG_DFL);
         }
     });
-    mProcess->setProcessChannelMode(QProcess::ForwardedChannels);
-    mProcess->setInputChannelMode(QProcess::ForwardedInputChannel);
+    if (!withPipes) {
+        mProcess->setProcessChannelMode(QProcess::ForwardedChannels);
+        mProcess->setInputChannelMode(QProcess::ForwardedInputChannel);
+    }
     QProcessEnvironment env = shellEnvironment();
     env.insert(u"REPOWATCH_TAB"_s, mTab); // See runAgentCommand()
     mProcess->setProcessEnvironment(env);

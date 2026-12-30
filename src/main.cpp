@@ -21,6 +21,7 @@
 #include "agentserver.h"
 #ifdef HAS_TERMINAL
 #include "keptterminals.h"
+#include "remotelink.h"
 #endif
 #include "mainwindow.h"
 #include "reposet.h"
@@ -91,7 +92,7 @@ static int run(int argc, char *argv[], QString &restart)
 #ifdef Q_OS_WIN
         useConsole();
 #endif
-        if (help || first == "--version"_L1 || isAgentCommand(first)) {
+        if (help || first == "--version"_L1 || first == "link"_L1 || isAgentCommand(first)) {
             QCoreApplication app(argc, argv);
             if (help) {
                 fputs(helpText(u"repowatch"_s).toUtf8().constData(), stdout);
@@ -100,6 +101,11 @@ static int run(int argc, char *argv[], QString &restart)
                 printf("%s %s\n", APP_NAME, buildVersion());
                 return 0;
             }
+#ifdef HAS_TERMINAL
+            if (first == "link"_L1) {
+                return runLink();
+            }
+#endif
             const QStringList arguments = QCoreApplication::arguments();
             return runAgentCommand(arguments.mid(command) + arguments.mid(1, command - 1));
         }

@@ -42,11 +42,16 @@ public:
 
     void receive(const QByteArray &bytes); // From the program
     QByteArray save(); // All that is needed to go on in another terminal, for the same program
-    bool restore(const QByteArray &saved); // Before anything else was received
+    bool restore(const QByteArray &saved); // In place of what is there
     bool isComplete() const; // And not in the middle of a character or a control sequence
     void paste(const QString &text); // As the user does
     bool takesLines() const; // The program knows what is pasted, and does not take each line as if Enter was pressed
     QSize cells() const { return {mColumns, mRows}; }
+    QSize fittingCells() const; // That there is room for
+    // The program can only have one size. When another window decides it there is empty space here, or a part can not be seen.
+    // Without a size it is as many as fit again.
+    void setFixedCells(QSize cells);
+    void setIsCopy() { mIsCopy = true; } // Of one in another window, which gives the program the answers that it asks for
     QString text() const; // All of it, with what scrolled away
     QString selectedText() const;
     void copy() const;
@@ -60,6 +65,9 @@ signals:
     void typed(const QByteArray &bytes); // For the program, also what it asked the terminal for
     void used(); // The user typed, pasted or dropped something
     void cellsChanged(QSize cells);
+    void fittingChanged(QSize cells);
+    void wasReset(); // Not by the program
+    void resetWanted(); // Of a copy
     void bell();
     void linkClicked(const QString &link); // With Ctrl. An address, or a file with or without a line
     void nextWanted(int step); // Another terminal
@@ -89,6 +97,7 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
 
 private:
+    void makeTerm();
     enum Style : quint16 { Bold = 1, Italic = 2, Dim = 4, Strike = 8, Reverse = 16, Concealed = 32, Underline = 64, TwoUnderlines = 128 };
     struct Cell {
         char32_t text = 0; // A character, a number of one of mClusters above the last character that there is, or 0
@@ -125,6 +134,8 @@ private:
     int &keyMode() { return mKeyModes[mAlternate].last(); }
     QByteArray unambiguousKey(const QKeyEvent *event) const; // Empty when it is as usual
 
+    void answer(const QByteArray &bytes); // What the program asked the terminal for, or keys that libvterm knows
+    int hiddenRows() const; // At the top of the screen, when there is no room for all of it
     QByteArray toBytes(bool alternate); // What gives the same rows
     Cell fromScreen(const VTermScreenCell &cell);
     void toScreen(const Cell &cell, VTermScreenCell &to) const;
@@ -156,8 +167,13 @@ private:
     void send(const QByteArray &bytes); // What was typed
     void copySelection() const; // For the middle button of the mouse
 
-    VTerm *mTerm;
-    VTermScreen *mTermScreen;
+    VTerm *mTerm = nullptr;
+    VTermScreen *mTermScreen = nullptr;
+    bool mIsCopy = false;
+    bool mReceiving = false;
+    QSize mFixedCells;
+    int mHidden = 0; // One can scroll to them
+    QSize mFittingCells; // That was told last
     int mColumns = 80;
     int mRows = 24;
     QList<Line> mHistory;

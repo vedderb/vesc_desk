@@ -261,18 +261,7 @@ void TerminalPanel::add(const QString &repo, const QString &folder, int at)
     connect(terminal, &Terminal::nextWanted, this, [this](int step) {
         mTabs->setCurrentIndex((mTabs->currentIndex() + step + mTabs->count()) % mTabs->count());
     });
-    connect(terminal, &Terminal::used, this, [this, terminal]() {
-        const int index = find(terminal);
-        if (index < 0) {
-            return; // It is being removed
-        }
-        Page &page = mPages[index];
-        page.isUsed = true;
-        if (!page.writtenBy.isEmpty()) {
-            page.writtenBy.clear();
-            updatePages();
-        }
-    });
+    connect(terminal, &Terminal::used, this, [this, terminal]() { noticeUse(terminal); });
     // Agents use it when they are done or want something
     connect(terminal, &Terminal::bell, this, [this, terminal]() { point(terminal); });
     mStack->addWidget(terminal);
@@ -280,6 +269,55 @@ void TerminalPanel::add(const QString &repo, const QString &folder, int at)
     mTabs->insertTab(index, QString()); // Selects the first one
     updatePages();
     currentChanged();
+}
+
+void TerminalPanel::noticeUse(const Terminal *terminal)
+{
+    const int index = find(terminal);
+    if (index < 0) {
+        return; // It is being removed
+    }
+    Page &page = mPages[index];
+    page.isUsed = true;
+    if (!page.writtenBy.isEmpty()) {
+        page.writtenBy.clear();
+        updatePages();
+    }
+}
+
+void TerminalPanel::noticeShown(const Terminal *terminal)
+{
+    if (const int index = find(terminal); index >= 0) {
+        mPages[index].isUsed = true; // So no agent writes in it
+    }
+}
+
+QList<TerminalPanel::Shared> TerminalPanel::shared() const
+{
+    QList<Shared> list;
+    for (int i = 0; i < mPages.size(); i++) {
+        list.append({mPages[i].terminal, mPages[i].shell, mTabs->tabText(i).replace("&&"_L1, "&"_L1), mPages[i].program, mPages[i].writtenBy});
+    }
+    return list;
+}
+
+void TerminalPanel::startShared(Terminal *terminal)
+{
+    if (const int index = find(terminal); index >= 0 && !mPages[index].shell->isStarted()) {
+        start(index);
+    }
+}
+
+Terminal *TerminalPanel::addShared(const Terminal *terminal)
+{
+    const int index = find(terminal);
+    if (index < 0) {
+        return nullptr;
+    }
+    const Page page = mPages[index];
+    add(page.repo, folderOf(page), index + 1);
+    emit changed();
+    return mPages[index + 1].terminal;
 }
 
 void TerminalPanel::point(const Terminal *terminal)

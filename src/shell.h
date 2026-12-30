@@ -42,7 +42,10 @@ public:
     ~Shell() override;
     void close(); // The programs in it are told that their terminal is gone. They get some time when this is deleted.
 
-    bool start(const QString &folder, QSize cells, const QStringList &command = {}); // Without a command the shell of the user
+    // Without a command the shell of the user. With pipes its input and output are those of process(), and the terminal only has its
+    // errors and what it asks the user, as SSH does with passwords.
+    bool start(const QString &folder, QSize cells, const QStringList &command = {}, bool withPipes = false);
+    QProcess *process() const { return mProcess; }
     void setTab(const QString &id) { mTab = id; } // For agents that are started in it
     bool isStarted() const { return mTerminal >= 0; }
     QString error() const { return mProcess ? mProcess->errorString() : QString(); }

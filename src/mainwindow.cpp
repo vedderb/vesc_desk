@@ -26,6 +26,10 @@
 #include "dialogs.h"
 #include "menus.h"
 #include "pagetab.h"
+#ifdef HAS_TERMINAL
+#include "remotehost.h"
+#include "remotetab.h"
+#endif
 #include "reposet.h"
 #include "startpage.h"
 #include "symbols.h"
@@ -40,6 +44,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QMimeData>
@@ -182,6 +187,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     connect(mStart, &StartPage::addWanted, this, &MainWindow::chooseFolder);
     connect(mStart, &StartPage::openWanted, this, &MainWindow::chooseFile);
     connect(mStart, &StartPage::chosen, this, &MainWindow::openFile);
+#ifdef HAS_TERMINAL
+    mHost = new RemoteHost(this);
+    connect(mStart, &StartPage::computerWanted, this, &MainWindow::chooseComputer);
+    if (RemoteHost::isPossible()) {
+        connect(mStart, &StartPage::othersAllowed, mHost, &RemoteHost::setAllowed);
+        auto show = [this]() { mStart->showOthers(mHost->isAllowed(), mHost->names()); };
+        connect(mHost, &RemoteHost::changed, this, show);
+        show();
+    }
+#endif
     connect(mStart, &StartPage::folderChosen, this, [](const QString &folder) { settings().setValue("workingFolder"_L1, folder); });
     connect(&mProgramTimer, &QTimer::timeout, this, &MainWindow::checkProgram);
     mProgramTimer.setTimerType(Qt::VeryCoarseTimer);
@@ -239,6 +254,9 @@ void MainWindow::makeCommands()
     mAddCommands.startGroup(tr("New Tab"));
     mAddCommands.add(u"plus"_s, tr("Repository or Folder…"), QKeySequence(), [this]() { chooseFolder(); });
     mAddCommands.add(u"list"_s, tr("Repository Set or Markdown…"), QKeySequence(), [this]() { chooseFile(); });
+#ifdef HAS_TERMINAL
+    mAddCommands.add(u"terminal"_s, tr("Another Computer…"), QKeySequence(), [this]() { chooseComputer(); });
+#endif
 
     Commands &menu = mCommands;
     menu.startGroup(QStringLiteral(APP_NAME));
@@ -353,6 +371,11 @@ Workspace *MainWindow::workspaceFor(const QString &id, const QString &folder) co
 Tab *MainWindow::addTab(const QString &stateFile)
 {
     Tab *tab = nullptr;
+#ifdef HAS_TERMINAL
+    if (!RemoteTab::addressIn(stateFile).isEmpty()) {
+        tab = new RemoteTab(stateFile);
+    } else
+#endif
     if (PageTab::pageIn(stateFile).isEmpty()) {
         tab = new Workspace(stateFile);
     } else {
@@ -477,7 +500,7 @@ void MainWindow::closeTab(int index)
     Tab *tab = mOpen.takeAt(index - 1);
     mMarked.remove(tab);
     tab->saveAll();
-    if (qobject_cast<PageTab *>(tab)) {
+    if (!qobject_cast<Workspace *>(tab)) {
         QFile::remove(tab->file()); // Pages are opened from their file, and repositories also from Home
     }
     mPages->removeWidget(tab);
@@ -553,6 +576,48 @@ void MainWindow::openFile(const QString &path)
         }
     }
     setCurrent(addTab(file));
+}
+
+void MainWindow::chooseComputer()
+{
+#ifdef HAS_TERMINAL
+    const QStringList before = settings().value("computers"_L1).toStringList();
+    bool ok = false;
+    const QString address = QInputDialog::getItem(this, tr("Another Computer"), tr("Its address for SSH, such as name@192.168.1.20 or a "
+        "name from ~/.ssh/config.\nRepoWatch has to be open there, with Other Computers turned on at its Home tab."), before, 0, true, &ok).trimmed();
+    if (ok && RemoteTab::isAddress(address)) {
+        openComputer(address);
+    } else if (ok && !address.isEmpty()) {
+        warn(this, tr("Another Computer"), tr("%1 is not an address for SSH").arg(address));
+    }
+#endif
+}
+
+void MainWindow::openComputer(const QString &address)
+{
+#ifdef HAS_TERMINAL
+    constexpr int most = 10;
+    QStringList before = settings().value("computers"_L1).toStringList();
+    before.removeAll(address);
+    before.prepend(address);
+    settings().setValue("computers"_L1, QStringList(before.first(qMin<qsizetype>(most, before.size()))));
+    for (Tab *tab : std::as_const(mOpen)) {
+        if (auto *computer = qobject_cast<RemoteTab *>(tab); computer && computer->title() == address) {
+            setCurrent(tab);
+            return;
+        }
+    }
+    const QString file = RemoteTab::newState(address);
+    if (RemoteTab::addressIn(file).isEmpty()) {
+        warn(this, tr("Another Computer"), tr("%1 can not be written").arg(QDir::toNativeSeparators(file)));
+        return;
+    }
+    auto *tab = static_cast<RemoteTab *>(addTab(file));
+    setCurrent(tab);
+    tab->connectNow(true);
+#else
+    Q_UNUSED(address)
+#endif
 }
 
 PageTab *MainWindow::openPage(const QString &file)

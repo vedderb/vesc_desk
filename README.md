@@ -246,6 +246,27 @@ hidden. Each repository has one, **+** or Ctrl+Shift+T adds more, and **One per 
 
 All other keys go to the program, so shortcuts such as Ctrl+P only work outside of the terminal.
 
+### Another computer
+
+Go on in the terminals of your work computer from another one, such as a laptop on the sofa. RepoWatch has to be open on both, and
+the work computer needs Linux and an SSH server that you can log in to (`sudo apt install openssh-server`).
+
+1. On the work computer, turn on **Other computers** at the bottom of its Home tab. It is off until you do that.
+2. On the other one, click **Another Computer** on the Home tab or in the **+** menu, and write its address for SSH, such as
+   `name@192.168.1.20` or a name from `~/.ssh/config`.
+
+![The terminals of another computer](doc/computer.png)
+
+- **With a key it just connects.** Otherwise SSH asks for your password in the tab. RepoWatch does not keep it.
+- **It is the same terminal in both windows**, and everything runs on the work computer. A terminal can only have one size, which is
+  that of the window you typed in last. In the other one there is empty space beside it, or a part of it can not be seen.
+- **When the connection is lost** the programs go on. The terminals are gray until it is back, and then show what was written meanwhile.
+- **Agents are kept out.** Only a RepoWatch that the SSH server of the computer started is let in, so that nothing but you presses
+  Enter. That is for agents that use the commands of RepoWatch. It does not stop a program that runs as you and wants to get around
+  it, for example one that can log in with SSH itself, as that one can change your files and run what it wants anyway.
+
+Only terminals are shared so far, and files in them can not be opened from the other computer. Both need the same version of RepoWatch.
+
 ### The log
 
 RepoWatch writes down what you search for, open and use, so that an agent can find out what to improve, such as a search that had
@@ -350,6 +371,10 @@ that VESC Tool can use what is made better here.
 
 The terminal is drawn by RepoWatch from what [libvterm](https://www.leonerd.org.uk/code/libvterm/) 0.3.3 makes of the control
 sequences. It is in `terminal/libvterm`, with some additions that are marked with RepoWatch there.
+
+For another computer, SSH runs `repowatch link` there, which only connects its input and output to the local socket that also the
+commands of agents use. No port is opened. The bytes that a program writes go to both windows. One that can not follow gets how the
+terminal looks instead, so the program never waits for it.
 
 Very long diffs are cut: 50 000 lines for one file, 2000 for each file when all are shown, and the 2000 files that changed last.
 

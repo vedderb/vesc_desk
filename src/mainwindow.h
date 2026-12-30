@@ -30,6 +30,7 @@
 class QStackedWidget;
 class QToolButton;
 class PageTab;
+class RemoteHost;
 class StartPage;
 class Tab;
 class TabBar;
@@ -49,6 +50,8 @@ public:
     void open(const QStringList &paths);
     void openFolders(const QStringList &folders, bool offerMore = true); // Such as their other worktrees
     void openFile(const QString &file);
+    void openComputer(const QString &address); // Its terminals, see RemoteTab
+    RemoteHost *host() const { return mHost; } // Nothing on Windows
     PageTab *openPage(const QString &file); // Also when it has a list of repositories
 
     QList<Workspace *> workspaces() const; // The tabs with repositories
@@ -83,6 +86,7 @@ private:
     void updateTab(Tab *tab);
     void chooseFolder();
     void chooseFile();
+    void chooseComputer();
     void addToMenu(); // Of the desktop
     void removeFromMenu();
     void updateMenuEntry(); // Which of the two can be done
@@ -98,6 +102,7 @@ private:
     TabBar *mTabs; // The first one is Home, and the others are as in the list
     QStackedWidget *mPages;
     StartPage *mStart;
+    RemoteHost *mHost = nullptr;
     Commands mAddCommands{this}; // What a new tab can be
     Commands mCommands{this}; // After those of the tab in the menu
     QAction *mNormalSize;

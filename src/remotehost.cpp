@@ -1,0 +1,416 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#include "remotehost.h"
+#include "agentclient.h"
+#include "config.h"
+#include "mainwindow.h"
+#include "shell.h"
+#include "terminal.h"
+#include "terminalpanel.h"
+#include "workspace.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QUuid>
+#ifdef Q_OS_LINUX
+#include <sys/socket.h>
+#endif
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+constexpr int updateMs = 300;
+constexpr int screenMs = 500; // It takes some time with much history, which the programs here should not wait for
+constexpr int goneMs = 25000; // Without a sign of life
+constexpr int comeBackMs = 15000;
+constexpr qint64 mostOnTheWay = 256 * 1024; // Then it gets how the terminal looks and not all that was written
+constexpr qsizetype largestMessage = 16 << 20;
+constexpr int longestName = 60;
+
+#ifdef Q_OS_LINUX
+// The programs that started the one at the other end, up to the SSH server, which belongs to the system and not to the user. The first
+// one that the server started has to be the link itself, and not a shell that the user logged in to, where an agent can run.
+bool isStartedBySsh(qintptr socket)
+{
+    ucred other = {};
+    socklen_t size = sizeof(other);
+    if (getsockopt(int(socket), SOL_SOCKET, SO_PEERCRED, &other, &size) != 0) {
+        return false;
+    }
+    constexpr int most = 64;
+    qint64 process = other.pid;
+    qint64 first = 0;
+    for (int i = 0; i < most && process > 1; i++) {
+        if (process == QCoreApplication::applicationPid()) {
+            return false; // From a terminal here, also when this was started with SSH
+        }
+        QFile file(u"/proc/%1/status"_s.arg(process));
+        if (!file.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        QByteArray name, user;
+        qint64 parent = 0;
+        const QList<QByteArray> lines = file.readAll().split('\n');
+        for (const QByteArray &line : lines) {
+            const QByteArray value = line.mid(line.indexOf(':') + 1).trimmed();
+            if (line.startsWith("Name:")) {
+                name = value;
+            } else if (line.startsWith("PPid:")) {
+                parent = value.toLongLong();
+            } else if (line.startsWith("Uid:")) {
+                user = value.split('\t').value(0);
+            }
+        }
+        const bool isSsh = name == "sshd" || name == "sshd-session"; // It also has a part that runs as the user
+        if (user == "0") {
+            QFile command(u"/proc/%1/cmdline"_s.arg(first));
+            return isSsh && first > 0 && command.open(QIODevice::ReadOnly) && command.readAll().endsWith("\0link\0"_ba);
+        }
+        first = isSsh ? first : process;
+        process = parent;
+    }
+    return false;
+}
+#endif
+
+} // namespace
+
+RemoteHost::RemoteHost(MainWindow *window) : QObject(window), mWindow(window), mRun(QUuid::createUuid().toString(QUuid::Id128))
+{
+#ifdef Q_OS_LINUX
+    comesFromSsh = isStartedBySsh;
+#endif
+    mTimer.setInterval(updateMs);
+    connect(&mTimer, &QTimer::timeout, this, &RemoteHost::update);
+    if (isPossible() && settings().value("otherComputers"_L1, false).toBool()) {
+        setAllowed(true); // The program can be at another place now
+    }
+}
+
+RemoteHost::~RemoteHost()
+{
+    for (const auto &client : std::as_const(mClients)) {
+        if (client->socket) {
+            client->socket->disconnect(this);
+        }
+    }
+}
+
+bool RemoteHost::isPossible()
+{
+#ifdef Q_OS_LINUX
+    return true;
+#else
+    return false; // It is not known there who is at the other end
+#endif
+}
+
+void RemoteHost::setAllowed(bool allowed)
+{
+    mAllowed = allowed;
+    settings().setValue("otherComputers"_L1, allowed);
+    const QString link = linkProgram();
+    if (QFileInfo(link).isSymLink()) {
+        QFile::remove(link);
+    }
+    if (allowed) {
+        QDir().mkpath(QFileInfo(link).path());
+        if (!QFile::link(programPath(), link)) {
+            qWarning("Other computers can not start this program, as there is no link at %s", qPrintable(link));
+        }
+    } else {
+        disconnectAll();
+    }
+}
+
+QStringList RemoteHost::names() const
+{
+    QStringList names;
+    for (const auto &client : mClients) {
+        names.append(client->name);
+    }
+    return names;
+}
+
+void RemoteHost::disconnectAll()
+{
+    while (!mClients.isEmpty()) {
+        remove(mClients.last().get(), false);
+    }
+}
+
+void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
+{
+    auto answer = [socket](const QJsonObject &object) { socket->write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n'); };
+    auto refuse = [&](const QString &text) {
+        answer({{u"ok"_s, false}, {u"text"_s, text}});
+        socket->disconnectFromServer();
+    };
+    if (!mAllowed) {
+        refuse(tr("Other computers are not let in there. That is turned on with a box on its Home tab."));
+        return;
+    } else if (!comesFromSsh || !comesFromSsh(socket->socketDescriptor())) {
+        refuse(tr("Only connections from the SSH server of the computer are let in."));
+        return;
+    } else if (request["version"_L1].toInt() != linkVersion) {
+        refuse(tr("The two computers have different versions of RepoWatch. Use the latest one on both."));
+        return;
+    }
+    socket->disconnect(); // It was for the commands of agents before
+    const QString name = request["name"_L1].toString().simplified().left(longestName);
+    auto client = std::make_shared<Client>(Client{socket, new MessageLink(socket, largestMessage, socket), name.isEmpty() ? tr("Another computer") : name,
+                                                    request["id"_L1].toString()});
+    const auto before = std::find_if(mClients.cbegin(), mClients.cend(), [&](const auto &one) { return one->id == client->id; });
+    if (before != mClients.cend()) {
+        remove(before->get()); // It is not known here yet that its connection was lost
+    }
+    mGone.remove(client->id);
+    client->sinceAlive.start();
+    socket->setParent(this);
+    mClients.append(client);
+    connect(client->link, &MessageLink::received, this, [this, client = client.get()](MessageLink::Type type, const QByteArray &bytes) {
+        handle(client, type, bytes);
+    });
+    auto end = [this, weak = std::weak_ptr(client)]() { // Later, as it can be noticed while something is sent
+        if (const auto client = weak.lock()) {
+            remove(client.get());
+        }
+    };
+    connect(client->link, &MessageLink::broken, this, end, Qt::QueuedConnection);
+    connect(socket, &QLocalSocket::disconnected, this, end, Qt::QueuedConnection);
+    answer({{u"ok"_s, true}, {u"run"_s, mRun}});
+    mTimer.start();
+    update();
+    tell(client.get());
+    emit changed();
+    QMetaObject::invokeMethod(client->link, &MessageLink::read, Qt::QueuedConnection); // What came with the request
+}
+
+void RemoteHost::remove(Client *client, bool canComeBack)
+{
+    const auto found = std::find_if(mClients.cbegin(), mClients.cend(), [&](const auto &one) { return one.get() == client; });
+    if (found == mClients.cend()) {
+        return; // Already
+    }
+    const std::shared_ptr<Client> last = *found;
+    mClients.erase(found);
+    if (canComeBack) {
+        mGone[client->id].start();
+    } else {
+        release(client->id);
+    }
+    if (client->socket) { // The link is a part of it
+        client->link->disconnect(this);
+        client->socket->disconnect(this);
+        client->socket->abort();
+        client->socket->deleteLater();
+    }
+    emit changed();
+}
+
+void RemoteHost::release(const QString &owner)
+{
+    mGone.remove(owner);
+    const QList<int> ids = mKnown.keys();
+    for (const int id : ids) {
+        if (mKnown[id].owner == owner) {
+            setOwner(id, QString(), QSize());
+        }
+    }
+}
+
+// ---- The terminals ----
+
+int RemoteHost::idOf(Terminal *terminal, TerminalPanel *panel)
+{
+    for (auto it = mKnown.cbegin(); it != mKnown.cend(); ++it) {
+        if (it->terminal == terminal) {
+            return it.key();
+        }
+    }
+    const int id = ++mLastId;
+    mKnown.insert(id, {terminal, panel, QString()});
+    connect(terminal, &Terminal::used, this, [this, id]() { setOwner(id, QString(), QSize()); });
+    connect(terminal, &Terminal::cellsChanged, this, [this, id](QSize cells) {
+        for (const auto &client : std::as_const(mClients)) {
+            if (client->watched.contains(id) && !client->watched[id].needsScreen) {
+                client->link->send(MessageLink::Size, qint32(id), cells);
+            }
+        }
+    });
+    connect(terminal, &Terminal::wasReset, this, [this, id]() {
+        for (const auto &client : std::as_const(mClients)) {
+            if (client->watched.contains(id)) {
+                client->watched[id].needsScreen = true;
+                sendScreen(client.get(), id);
+            }
+        }
+    });
+    return id;
+}
+
+void RemoteHost::update()
+{
+    const auto clients = mClients;
+    for (const auto &client : clients) {
+        if (client->sinceAlive.elapsed() > goneMs) {
+            remove(client.get());
+        }
+    }
+    const QStringList gone = mGone.keys();
+    for (const QString &owner : gone) {
+        if (mGone[owner].elapsed() > comeBackMs) {
+            release(owner);
+        }
+    }
+    if (mClients.isEmpty() && mGone.isEmpty()) {
+        mTimer.stop();
+    }
+    mList.clear();
+    const QList<Workspace *> tabs = mWindow->workspaces();
+    for (const Workspace *tab : tabs) {
+        const QList<TerminalPanel::Shared> terminals = tab->terminals()->shared();
+        for (const TerminalPanel::Shared &one : terminals) {
+            mList.append({idOf(one.terminal, tab->terminals()), tab->title(), one.name, one.program, one.writtenBy});
+        }
+    }
+    mKnown.removeIf([](const auto &one) { return !one->terminal; });
+    for (const auto &client : std::as_const(mClients)) {
+        client->watched.removeIf([this](const auto &one) { return !mKnown.contains(one.key()); });
+        if (client->told != mList) {
+            tell(client.get());
+        }
+        const QList<int> ids = client->watched.keys();
+        for (const int id : ids) {
+            sendScreen(client.get(), id);
+        }
+    }
+}
+
+void RemoteHost::tell(Client *client)
+{
+    client->told = mList;
+    client->link->send(MessageLink::Terminals, mList);
+}
+
+void RemoteHost::setOwner(int id, const QString &owner, QSize cells)
+{
+    Known &known = mKnown[id];
+    if (known.terminal && !(owner.isEmpty() && known.owner.isEmpty())) {
+        known.owner = owner;
+        known.terminal->setFixedCells(cells);
+    }
+}
+
+void RemoteHost::sendOutput(int id, const QByteArray &bytes)
+{
+    for (const auto &client : std::as_const(mClients)) {
+        if (!client->watched.contains(id)) {
+            continue;
+        }
+        Watched &watched = client->watched[id];
+        watched.needsScreen = watched.needsScreen || watched.notTaken + bytes.size() > mostOnTheWay;
+        if (watched.needsScreen) {
+            sendScreen(client.get(), id);
+        } else {
+            watched.notTaken += bytes.size();
+            client->link->send(MessageLink::Output, qint32(id), bytes);
+        }
+    }
+}
+
+void RemoteHost::sendScreen(Client *client, int id)
+{
+    Watched &watched = client->watched[id];
+    Terminal *terminal = mKnown[id].terminal;
+    const bool isTime = !watched.sinceScreen.isValid() || watched.sinceScreen.elapsed() >= screenMs;
+    if (terminal && watched.needsScreen && watched.notTaken <= 0 && isTime && terminal->isComplete()) {
+        const QByteArray screen = qCompress(terminal->save(), 1);
+        watched.needsScreen = false;
+        watched.sinceScreen.start();
+        watched.notTaken = screen.size();
+        client->link->send(MessageLink::Screen, qint32(id), screen);
+    }
+}
+
+void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray &bytes)
+{
+    client->sinceAlive.start();
+    qint32 id = 0;
+    if (type == MessageLink::Alive || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
+        return; // It can have been closed meanwhile
+    }
+    Terminal *terminal = mKnown[id].terminal;
+    TerminalPanel *panel = mKnown[id].panel;
+    const QList<TerminalPanel::Shared> all = panel->shared();
+    const auto found = std::find_if(all.cbegin(), all.cend(), [&](const TerminalPanel::Shared &one) { return one.terminal == terminal; });
+    if (found == all.cend()) {
+        return;
+    }
+    Shell *shell = found->shell;
+    QSize cells;
+    if (type == MessageLink::Watch && readMessage(bytes, id, cells)) {
+        const bool isFirst = std::none_of(mClients.cbegin(), mClients.cend(), [&](const auto &one) { return one->watched.contains(id); });
+        client->watched.insert(id, {});
+        panel->noticeShown(terminal);
+        if (isFirst) {
+            shell->disconnect(this);
+            connect(shell, &Shell::received, this, [this, id](const QByteArray &output) { sendOutput(id, output); });
+        }
+        if (!shell->isStarted() || mKnown[id].owner == client->id) {
+            setOwner(id, client->id, cells);
+        }
+        if (!shell->isStarted()) {
+            panel->startShared(terminal);
+        }
+        sendScreen(client, id);
+    } else if (type == MessageLink::Typed) {
+        QByteArray typed;
+        bool isUse = false; // And not what the terminal sends by itself, such as that it has the focus
+        if (readMessage(bytes, id, cells, isUse, typed)) {
+            if (isUse) {
+                setOwner(id, client->id, cells);
+                panel->noticeUse(terminal);
+            }
+            shell->write(typed);
+        }
+    } else if (type == MessageLink::Room && readMessage(bytes, id, cells)) {
+        if (mKnown[id].owner == client->id) {
+            setOwner(id, client->id, cells);
+        }
+    } else if (type == MessageLink::Taken && client->watched.contains(id)) {
+        qint64 count = 0;
+        if (readMessage(bytes, id, count)) {
+            client->watched[id].notTaken -= count;
+            sendScreen(client, id);
+        }
+    } else if (type == MessageLink::Add) {
+        if (Terminal *added = panel->addShared(terminal)) {
+            const int newId = idOf(added, panel);
+            update();
+            client->link->send(MessageLink::Added, qint32(newId));
+        }
+    } else if (type == MessageLink::Reset) {
+        terminal->reset();
+    }
+}

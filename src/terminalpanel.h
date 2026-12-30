@@ -86,6 +86,18 @@ public:
     // it, so nothing here sends Enter, and the keyboard never goes there by itself. Done gets what went wrong, or nothing.
     void writeCommand(const QString &command, const QString &folder, const QString &from, const std::function<void(const QString &error)> &done);
     void cancelCommand(); // One that is not written yet
+    // For a window on another computer, see RemoteHost
+    struct Shared {
+        Terminal *terminal;
+        Shell *shell;
+        QString name, program;
+        QString writtenBy; // The agent that wrote what is at the prompt
+    };
+    QList<Shared> shared() const;
+    void startShared(Terminal *terminal); // When it was not seen yet
+    void noticeShown(const Terminal *terminal); // On another computer, where the user can be about to type in it
+    void noticeUse(const Terminal *terminal); // The user typed in it, here or there
+    Terminal *addShared(const Terminal *terminal);
     bool mayEnd(const QString &question, const QStringList &chats); // Asks the user when programs run or chats work
 
 signals:
