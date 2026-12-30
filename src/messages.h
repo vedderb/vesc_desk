@@ -1,0 +1,34 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#ifndef MESSAGES_H
+#define MESSAGES_H
+
+#include <QMessageBox>
+
+// What comes from repositories and programs is shown as it is, also when it looks like HTML. Qt would guess what it is.
+
+QMessageBox::StandardButton showMessage(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text,
+                                        QMessageBox::StandardButtons buttons = QMessageBox::Ok,
+                                        QMessageBox::StandardButton normal = QMessageBox::NoButton);
+void warn(QWidget *parent, const QString &title, const QString &text);
+bool confirm(QWidget *parent, const QString &title, const QString &question); // With Yes and No
+QString plainTip(const QString &text); // For a tooltip
+
+#endif // MESSAGES_H

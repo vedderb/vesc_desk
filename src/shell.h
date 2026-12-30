@@ -37,6 +37,7 @@ class Shell : public QObject
 public:
     using QObject::QObject;
     ~Shell() override;
+    void close(); // The programs in it are told that their terminal is gone. They get some time when this is deleted.
 
     bool start(const QString &folder, QSize cells, const QStringList &command = {}); // Without a command the shell of the user
     void setTab(const QString &id) { mTab = id; } // For agents that are started in it

@@ -22,6 +22,7 @@
 
 #include "agents.h"
 #include <QDialog>
+#include <optional>
 
 class QComboBox;
 class QLabel;
@@ -63,13 +64,14 @@ private:
 
     QPointer<Agents> mAgents; // Can be nullptr as the viewer, and then it can only be copied
     QPointer<TerminalPanel> mTerminals; // nullptr where there are none
-    QList<QPointer<QWidget>> mPrograms; // Those in the terminals, after the agents that wait
+    QList<Agents::Waiting> mWaiting; // As they are in mTo
+    QList<QPointer<QWidget>> mPrograms; // Those in the terminals, after them
     QPointer<Viewer> mViewer;
     QPlainTextEdit *mWish;
     QListWidget *mList;
     struct Entry {
         Location location;
-        int comment = -1; // Its number in the viewer when it is one
+        std::optional<Comment> comment; // When it is one, as it was then
         QString more = {}; // What the agent is told besides where it is, or all of it without a repository
     };
     QList<Entry> mEntries; // As in the list

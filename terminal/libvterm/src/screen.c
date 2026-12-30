@@ -985,8 +985,7 @@ size_t vterm_screen_get_text(const VTermScreen *screen, char *str, size_t len, c
   return _get_chars(screen, 1, str, len, rect);
 }
 
-/* Copy internal to external representation of a screen cell */
-/* RepoWatch */
+/* RepoWatch: also from the screen that is not shown */
 int vterm_screen_get_cell_of(VTermScreen *screen, int altscreen, VTermPos pos, VTermScreenCell *cell)
 {
   ScreenCell *shown = screen->buffer;

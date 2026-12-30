@@ -78,6 +78,7 @@ public:
     // For agents: writes it at the prompt of a shell in this folder that nobody used yet, or in a new one. Only the user can run
     // it, so nothing here sends Enter, and the keyboard never goes there by itself. Done gets what went wrong, or nothing.
     void writeCommand(const QString &command, const QString &folder, const QString &from, const std::function<void(const QString &error)> &done);
+    void cancelCommand(); // One that is not written yet
     bool mayEnd(const QString &question); // Asks the user when programs run
 
 signals:
@@ -112,6 +113,8 @@ private:
     int find(const Terminal *terminal) const;
     void showAgents();
     bool isUntouched(const Page &page) const; // The user did not type in it and nothing runs in it
+    int findUntouched(const QString &folder, const QWidget *except = nullptr) const; // That was opened there. -1 when there is none.
+    QString programIn(const Page &page) const; // That runs now. Empty when the shell waits for a command.
     int barHeight() const;
     void updateInBackground(); // Without those that ended
 
@@ -130,6 +133,7 @@ private:
     QVariantAnimation mSlide;
     QTimer mTimer; // For the names of the programs
     QPointer<QTimer> mWriting; // While a command is written
+    std::function<void(const QString &error)> mWritingDone;
     bool mOpen = false;
     int mHeight = 0; // When it is open
 };

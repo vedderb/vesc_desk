@@ -20,6 +20,7 @@
 #include "askdialog.h"
 #include "actionlog.h"
 #include "diffview.h"
+#include "messages.h"
 #ifdef HAS_TERMINAL
 #include "terminal.h"
 #include "terminalpanel.h"
@@ -30,7 +31,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QShortcut>
@@ -53,11 +53,13 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
     mList->setIconSize(QSize(10, 10));
     mTo = new QComboBox;
     mTo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    mTo->setPlaceholderText(tr("Choose an agent")); // When the one that was chosen is gone
     mSend = new QPushButton(tr("Send"));
     mSend->setToolTip(tr("Send it to the agent that is chosen at the left"));
     mCopy = new QPushButton;
     mHint = new QLabel;
     mHint->setObjectName(u"askHint"_s);
+    mHint->setTextFormat(Qt::PlainText);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
@@ -74,27 +76,27 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
     layout->addLayout(bottom);
     resize(620, 380);
 
-    auto add = [this](const Location &location, const QString &note, bool checked, int comment = -1, const QString &more = {}) {
+    auto add = [this](const Location &location, const QString &note, bool checked, const std::optional<Comment> &comment = {}, const QString &more = {}) {
         const QString name = (location.path.isEmpty() ? tr("All changes") : location.path) + rangeText(location);
         auto *item = new QListWidgetItem(colorIcon(location.repo->color()), name + u"  –  "_s + location.repo->name()
                                          + (note.isEmpty() ? QString() : u"  –  "_s + note), mList);
-        item->setToolTip(location.repo->place());
+        item->setToolTip(plainTip(location.repo->place()));
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
         item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
         mEntries.append({location, comment, more});
     };
     for (const AskText &text : texts) {
         auto *item = new QListWidgetItem(text.name, mList);
-        item->setToolTip(text.tip);
+        item->setToolTip(plainTip(text.tip));
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
         item->setCheckState(Qt::Checked);
-        mEntries.append({{}, -1, text.text});
+        mEntries.append({{}, {}, text.text});
     }
     bool hasComments = false;
-    for (int i = 0; viewer && i < viewer->comments().size(); i++) {
-        const Comment &comment = viewer->comments()[i];
+    const QList<Comment> comments = viewer ? viewer->comments() : QList<Comment>();
+    for (const Comment &comment : comments) {
         if (!comment.sent) {
-            add(comment.location, tr("your comment: %1").arg(comment.text.section(u'\n', 0, 0)), texts.isEmpty(), i);
+            add(comment.location, tr("your comment: %1").arg(comment.text.section(u'\n', 0, 0)), texts.isEmpty(), comment);
             hasComments = texts.isEmpty();
         }
     }
@@ -111,11 +113,11 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
             lines.lastLine = selected.lastLine;
             constexpr qsizetype most = 8000;
             const QString code = selected.code.size() > most ? selected.code.left(most) + u"\n…"_s : selected.code;
-            add(lines, tr("selected lines"), texts.isEmpty(), -1, u"  the lines:\n```\n%1\n```\n"_s.arg(code));
+            add(lines, tr("selected lines"), texts.isEmpty(), {}, u"  the lines:\n"_s + codeBlock(code));
         }
         current.firstLine = current.lastLine = 0;
         const auto visible = viewer->view()->visibleNumbers();
-        add(current, texts.isEmpty() ? tr("shown now") : tr("open in the viewer"), texts.isEmpty(), -1, current.path.isEmpty() || visible.first <= 0 ? QString()
+        add(current, texts.isEmpty() ? tr("shown now") : tr("open in the viewer"), texts.isEmpty(), {}, current.path.isEmpty() || visible.first <= 0 ? QString()
             : u"  I see the lines %1 to %2\n"_s.arg(visible.first).arg(visible.second));
         const QList<Location> tabs = viewer->openTabs();
         for (Location tab : tabs) {
@@ -142,6 +144,7 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
     });
     connect(mList, &QListWidget::itemChanged, this, [this]() { setCopied(false); });
     connect(this, &QDialog::accepted, this, [this]() { emit wishChanged(QString()); });
+    connect(mTo, &QComboBox::currentIndexChanged, this, [this](int index) { mSend->setEnabled(index >= 0); });
     connect(mSend, &QPushButton::clicked, this, &AskDialog::send);
     connect(mCopy, &QPushButton::clicked, this, &AskDialog::copy);
     if (agents) {
@@ -160,23 +163,25 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
 
 void AskDialog::updateWaiting()
 {
-    const QString before = mTo->currentText();
+    const bool wasEmpty = mTo->count() == 0;
+    const QVariant before = mTo->currentData();
     mTo->clear();
-    for (const Agents::Waiting &waiting : mAgents ? mAgents->waiting() : QList<Agents::Waiting>()) {
-        mTo->addItem(waiting.name);
-        mTo->setItemData(mTo->count() - 1, waiting.folder, Qt::ToolTipRole);
+    mWaiting = mAgents ? mAgents->waiting() : QList<Agents::Waiting>();
+    for (const Agents::Waiting &waiting : std::as_const(mWaiting)) {
+        mTo->addItem(waiting.name, quintptr(waiting.socket));
+        mTo->setItemData(mTo->count() - 1, plainTip(waiting.folder), Qt::ToolTipRole);
     }
     mPrograms.clear();
 #ifdef HAS_TERMINAL
     for (const TerminalPanel::Program &program : mTerminals ? mTerminals->programs() : QList<TerminalPanel::Program>()) {
         if (program.isAgent) {
-            mTo->addItem(tr("%1 in the terminal %2").arg(program.name, program.place));
+            mTo->addItem(tr("%1 in the terminal %2").arg(program.name, program.place), quintptr(program.terminal));
             mTo->setItemData(mTo->count() - 1, tr("It is written there, and you press Enter"), Qt::ToolTipRole);
             mPrograms.append(program.terminal);
         }
     }
 #endif
-    mTo->setCurrentIndex(std::max(0, mTo->findText(before)));
+    mTo->setCurrentIndex(wasEmpty ? 0 : mTo->findData(before)); // None when it is gone, as another one can be about something else
     if (mCopied && mTo->count() > mKnown) {
         mHint->setText(tr("An agent is connected now."));
         mHint->setToolTip(QString());
@@ -189,6 +194,7 @@ void AskDialog::updateWaiting()
     mHint->setVisible(!any);
     mTo->setVisible(any);
     mSend->setVisible(any);
+    mSend->setEnabled(mTo->currentIndex() >= 0);
     (any ? mSend : mCopy)->setDefault(true);
 }
 
@@ -203,13 +209,12 @@ QString AskDialog::text() const
         if (mList->item(int(i))->checkState() != Qt::Checked) {
             continue;
         } else if (!entry.location.repo) { // Or it was removed meanwhile
-            others += entry.comment < 0 ? entry.more : QString();
-        } else if (entry.comment < 0) {
+            others += entry.comment ? QString() : entry.more;
+        } else if (!entry.comment) {
             about += Agents::describe(entry.location) + entry.more;
-        } else if (mViewer && entry.comment < mViewer->comments().size()) {
-            const Comment &comment = mViewer->comments()[entry.comment];
-            comments += u"\nComment %1\n%2  the lines:\n```\n%3\n```\n%4\n"_s.arg(QString::number(++number),
-                        Agents::describe(entry.location), comment.code, comment.text);
+        } else {
+            comments += u"\nComment %1\n%2  the lines:\n%3%4\n"_s.arg(QString::number(++number), Agents::describe(entry.location),
+                                                                    codeBlock(entry.comment->code), entry.comment->text);
         }
     }
     text += others;
@@ -255,9 +260,15 @@ void AskDialog::markSent(const QString &to)
     }
     QList<Comment> comments = mViewer->comments();
     for (qsizetype i = 0; i < mEntries.size(); i++) {
-        const int index = mEntries[i].comment;
-        if (index >= 0 && index < comments.size() && mList->item(int(i))->checkState() == Qt::Checked) {
-            comments[index].sent = true;
+        if (const std::optional<Comment> &sent = mEntries[i].comment; sent && mList->item(int(i))->checkState() == Qt::Checked) {
+            // They can have been changed or removed meanwhile
+            const auto same = std::find_if(comments.begin(), comments.end(), [&](const Comment &comment) {
+                return !comment.sent && comment.text == sent->text && comment.code == sent->code && comment.location.repo == sent->location.repo
+                       && comment.location.path == sent->location.path;
+            });
+            if (same != comments.end()) {
+                same->sent = true;
+            }
         }
     }
     mViewer->setComments(comments);
@@ -265,12 +276,11 @@ void AskDialog::markSent(const QString &to)
 
 bool AskDialog::sendTo(int index)
 {
-    const int waiting = mAgents ? int(mAgents->waiting().size()) : 0;
-    if (index >= 0 && index < waiting) {
-        return mAgents->send(mAgents->waiting()[index], text());
+    if (index >= 0 && index < mWaiting.size()) {
+        return mAgents && mAgents->send(mWaiting[index], text());
     }
 #ifdef HAS_TERMINAL
-    if (const QPointer<QWidget> program = mPrograms.value(index - waiting); program && mTerminals) {
+    if (const QPointer<QWidget> program = mPrograms.value(index - mWaiting.size()); program && mTerminals) {
         const bool isThere = mTerminals->paste(static_cast<Terminal *>(program.data()), text().trimmed());
         if (isThere) {
             emit sentToTerminal();
@@ -287,6 +297,11 @@ void AskDialog::send()
     if (sendTo(mTo->currentIndex())) {
         markSent(name);
         accept();
+    } else {
+        updateWaiting();
+        mHint->setText(tr("%1 did not take it").arg(name));
+        mHint->setToolTip(tr("It ended, or it can not take several lines now. Choose another one, or try again."));
+        mHint->show();
     }
 }
 

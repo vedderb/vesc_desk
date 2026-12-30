@@ -62,6 +62,7 @@ add_library(core STATIC
     src/reposet.cpp src/reposet.h
     src/actionlog.cpp src/actionlog.h
     src/config.cpp src/config.h
+    src/messages.cpp src/messages.h
     src/workspace.cpp src/workspace.h
     src/agentserver.cpp src/agentserver.h
     src/startpage.cpp src/startpage.h

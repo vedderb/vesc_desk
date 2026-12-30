@@ -18,6 +18,7 @@
     */
 
 #include "comments.h"
+#include "messages.h"
 #include "theme.h"
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -175,7 +176,7 @@ void CommentPanel::setComments(const QList<Comment> &comments)
         auto *item = new QListWidgetItem(location.repo ? colorIcon(location.repo->color()) : QIcon(),
                                          (comment.sent ? u"✓ "_s : QString()) + location.path.section(u'/', -1)
                                          + rangeText(location) + u'\n' + comment.text, mList);
-        item->setToolTip(location.path + (comment.sent ? u'\n' + tr("This was sent") : QString()));
+        item->setToolTip(plainTip(location.path + (comment.sent ? u'\n' + tr("This was sent") : QString())));
         if (comment.sent) {
             item->setForeground(colors().muted);
         }

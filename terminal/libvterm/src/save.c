@@ -16,6 +16,16 @@ int vterm_state_is_continuation(const VTermState *state, int altscreen, int row)
   return info && row >= 0 && row < state->rows && info[row].continuation;
 }
 
+int vterm_state_count_resets(const VTermState *state)
+{
+  return state->resets;
+}
+
+int vterm_state_has_bracketed_paste(const VTermState *state)
+{
+  return state->mode.bracketpaste;
+}
+
 VTermPos vterm_state_get_savedpos(const VTermState *state)
 {
   return state->saved.pos;

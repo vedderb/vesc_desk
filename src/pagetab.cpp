@@ -22,6 +22,7 @@
 #include "askdialog.h"
 #include "config.h"
 #include "markdownedit.h"
+#include "messages.h"
 #include "pageview.h"
 #include "placelabel.h"
 #include "reposet.h"
@@ -40,7 +41,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QMimeDatabase>
 #include <QPushButton>
 #include <QSaveFile>
@@ -550,7 +550,7 @@ bool PageTab::save()
         if (mMore) {
             showBar(text); // It is saved all the time
         } else {
-            QMessageBox::warning(this, tr("Save"), text);
+            warn(this, tr("Save"), text);
         }
         return false;
     }
@@ -569,8 +569,8 @@ bool PageTab::mayClose()
     if (!isChanged()) {
         return true;
     }
-    const auto answer = QMessageBox::question(this, tr("Close"), tr("Save the changes in %1?").arg(QFileInfo(mPath).fileName()),
-                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    const auto answer = showMessage(this, QMessageBox::Question, tr("Close"), tr("Save the changes in %1?").arg(QFileInfo(mPath).fileName()),
+                                    QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     return answer == QMessageBox::Discard || (answer == QMessageBox::Save && save());
 }
 
@@ -671,8 +671,8 @@ AskDialog *PageTab::ask(Workspace *workspace)
     const QString name = QFileInfo(mPath).fileName();
     QString text = u"This is about the page %1, which I have open in RepoWatch.\n"_s.arg(mPath) + (mMore ? mMore() : QString());
     if (!selected.isEmpty()) {
-        text += u"  I selected this, %1 line %2:\n```\n%3\n```\n"_s.arg(inPage ? u"from the paragraph at"_s : u"from"_s,
-                QString::number(lines.first) + (lines.second > lines.first ? u" to %1"_s.arg(lines.second) : QString()), selected);
+        text += u"  I selected this, %1 line %2:\n%3"_s.arg(inPage ? u"from the paragraph at"_s : u"from"_s,
+                QString::number(lines.first) + (lines.second > lines.first ? u" to %1"_s.arg(lines.second) : QString()), codeBlock(selected));
     }
     text += u"  When I want something changed, write it to that file. The page is loaded again then, and what is different is pointed out.\n"_s;
     const QString title = mMore ? tr("The description") : name;
@@ -763,7 +763,7 @@ void PageTab::showOutline()
         }
         QListWidgetItem *item = mOutline->item(i);
         item->setText(QString((headings[i].level - top->level) * 3, u' ') + headings[i].text);
-        item->setToolTip(headings[i].text);
+        item->setToolTip(plainTip(headings[i].text));
         item->setData(Qt::UserRole, headings[i].line);
     }
     showPlace();

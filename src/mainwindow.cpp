@@ -23,6 +23,7 @@
 #include "askdialog.h"
 #include "config.h"
 #include "mainmenu.h"
+#include "messages.h"
 #include "pagetab.h"
 #include "reposet.h"
 #include "startpage.h"
@@ -39,7 +40,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
-#include <QMessageBox>
 #include <QMimeData>
 #include <QProcess>
 #include <QPushButton>
@@ -61,11 +61,6 @@ constexpr int programMs = 20000;
 constexpr int saveMs = 1000;
 constexpr int refreshWhenActiveMs = 10000;
 
-QSettings settings()
-{
-    return QSettings(settingsFile(), QSettings::IniFormat);
-}
-
 // ---- The entry in the application menu of the desktop ----
 
 QString menuFile()
@@ -78,13 +73,14 @@ QString menuIcon()
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/icons/hicolor/256x256/apps/repowatch.png"_s;
 }
 
-// With the rules for quoting in these files
+// With the rules for quoting in these files: first those for commands, and then every backslash is written twice
 QString menuCommand()
 {
     QString program = programPath();
     for (const QChar c : u"\\\"`$"_s) {
-        program.replace(c, u"\\\\"_s + c);
+        program.replace(c, u'\\' + QString(c));
     }
+    program.replace(u'\\', "\\\\"_L1);
     program.replace(u'%', "%%"_L1);
     return u"Exec=\"%1\" %F"_s.arg(program);
 }
@@ -197,7 +193,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     });
     qApp->installEventFilter(this);
 
-    const QSettings saved(settingsFile(), QSettings::IniFormat);
+    const QSettings saved = settings();
     resize(1200, 750);
     restoreGeometry(saved.value("geometry"_L1).toByteArray());
     const QStringList files = saved.value("tabs"_L1).toStringList();
@@ -287,7 +283,7 @@ void MainWindow::showAddMenu()
     auto *found = new QObject(this);
     for (const RepoSetFile &set : mStart->sets().first(qMin(most, mStart->sets().size()))) {
         auto *action = new QAction(set.title, found);
-        action->setToolTip(QDir::toNativeSeparators(set.where));
+        action->setToolTip(plainTip(QDir::toNativeSeparators(set.where)));
         connect(action, &QAction::triggered, this, [this, path = set.path]() { openFile(path); });
         entries.append({tr("Opened Before or Nearby"), u"tabs"_s, set.title, QString(), action});
     }
@@ -337,7 +333,7 @@ Workspace *MainWindow::workspaceFor(const QString &id, const QString &folder) co
             continue;
         }
         for (const Repo *repo : workspace->model()->repos()) {
-            if (folder == repo->path() || folder.startsWith(repo->path() + u'/')) {
+            if (repo->contains(folder)) {
                 return workspace;
             }
         }
@@ -399,7 +395,7 @@ Workspace *MainWindow::agentsFor(const QString &path) const
     const QList<Workspace *> list = workspaces();
     for (Workspace *workspace : list) {
         const QList<Repo *> &repos = workspace->model()->repos();
-        const bool hasFile = std::any_of(repos.cbegin(), repos.cend(), [&](const Repo *repo) { return path.startsWith(repo->path() + u'/'); });
+        const bool hasFile = std::any_of(repos.cbegin(), repos.cend(), [&](const Repo *repo) { return repo->contains(path); });
         const int value = (workspace->hasAgents() ? 2 : 0) + (hasFile ? 1 : 0);
         if (value > most) {
             most = value;
@@ -418,8 +414,8 @@ void MainWindow::updateTab(Tab *tab)
     const bool marked = mMarked.contains(tab);
     mTabs->setTabText(index, (marked ? u"● "_s : QString()) + tab->title().replace(u'&', "&&"_L1));
     mTabs->setTabTextColor(index, marked ? colors().noteLine : QColor());
-    mTabs->setTabToolTip(index, marked ? tr("An agent has something for you here") : QDir::toNativeSeparators(tab->place())
-                         + (qobject_cast<Workspace *>(tab) ? u'\n' + tr("Right-click to rename the tab") : QString()));
+    mTabs->setTabToolTip(index, plainTip(marked ? tr("An agent has something for you here") : QDir::toNativeSeparators(tab->place())
+                         + (qobject_cast<Workspace *>(tab) ? u'\n' + tr("Right-click to rename the tab") : QString())));
     if (tab == currentTab()) {
         setWindowTitle(tab->title() + u" – "_s + QStringLiteral(APP_NAME));
     }
@@ -542,6 +538,12 @@ void MainWindow::openFile(const QString &path)
         QSettings state(file, QSettings::IniFormat);
         state.setValue("set"_L1, QFileInfo(path).absoluteFilePath());
         state.setValue("openAll"_L1, true);
+    } else if (!QFileInfo(file).absoluteFilePath().startsWith(configFolder() + u"/tabs/"_s)) {
+        // It can come from anybody, so agents are only allowed again, and terminals only opened, by the user
+        QSettings state(file, QSettings::IniFormat);
+        for (const QString &key : {u"agents"_s, u"pictures"_s, u"terminalOpen"_s, u"terminals"_s, u"terminalsInBackground"_s}) {
+            state.remove(key);
+        }
     }
     setCurrent(addTab(file));
 }
@@ -561,7 +563,7 @@ PageTab *MainWindow::openPage(const QString &file)
     return qobject_cast<PageTab *>(tab);
 }
 
-// In the same tab as in a browser, and never the same page in two of them
+// In the same tab as in a browser, unless another one has it
 void MainWindow::openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab)
 {
     const bool isOpen = std::any_of(mOpen.cbegin(), mOpen.cend(), [&](Tab *tab) {
@@ -599,7 +601,7 @@ void MainWindow::saveTabs()
     for (const Tab *tab : std::as_const(mOpen)) {
         files.append(tab->file());
     }
-    QSettings saved(settingsFile(), QSettings::IniFormat);
+    QSettings saved = settings();
     saved.setValue("tabs"_L1, files);
     saved.setValue("currentTab"_L1, currentTab() ? currentTab()->file() : QString());
 }
@@ -619,7 +621,7 @@ void MainWindow::addToMenu()
     QDir().mkpath(QFileInfo(icon).path());
     QDir().mkpath(QFileInfo(path).path());
     QFile file(path);
-    bool ok = QGuiApplication::windowIcon().pixmap(256).save(icon) && file.open(QIODevice::WriteOnly);
+    bool ok = !programPath().contains(u'\n') && QGuiApplication::windowIcon().pixmap(256).save(icon) && file.open(QIODevice::WriteOnly);
     if (ok) {
         file.write(u"[Desktop Entry]\nType=Application\nName=%1\nComment=Shows the changes in git repositories while they "
                    "are made\n%2\nIcon=%3\nTerminal=false\nCategories=Development;RevisionControl;\n"
@@ -627,15 +629,15 @@ void MainWindow::addToMenu()
         ok = file.flush();
     }
     if (!ok) {
-        QMessageBox::warning(this, tr("Application Menu"), tr("%1 could not be written.").arg(path));
+        warn(this, tr("Application Menu"), tr("%1 could not be written.").arg(path));
         return;
     }
     QProcess::execute(u"update-desktop-database"_s, {QFileInfo(path).path()}); // Not every desktop has or needs it
-    const auto answer = QMessageBox::question(this, tr("Application Menu"), tr("%1 is in the application menu now. Do this again if "
+    const bool isWanted = confirm(this, tr("Application Menu"), tr("%1 is in the application menu now. Do this again if "
         "you move the program.\n\nShould Markdown files open with it from now on, such as from the file manager?")
         .arg(QStringLiteral(APP_NAME)));
-    if (answer == QMessageBox::Yes && QProcess::execute(u"xdg-mime"_s, {u"default"_s, u"repowatch.desktop"_s, u"text/markdown"_s}) != 0) {
-        QMessageBox::warning(this, tr("Markdown"), tr("That did not work here. You can choose it in the file manager, where you "
+    if (isWanted && QProcess::execute(u"xdg-mime"_s, {u"default"_s, u"repowatch.desktop"_s, u"text/markdown"_s}) != 0) {
+        warn(this, tr("Markdown"), tr("That did not work here. You can choose it in the file manager, where you "
                              "select with which program a file opens."));
     }
     updateMenuEntry();
@@ -644,7 +646,7 @@ void MainWindow::addToMenu()
 void MainWindow::removeFromMenu()
 {
     if (!QFile::remove(menuFile())) {
-        QMessageBox::warning(this, tr("Application Menu"), tr("%1 could not be removed.").arg(menuFile()));
+        warn(this, tr("Application Menu"), tr("%1 could not be removed.").arg(menuFile()));
         return;
     }
     QFile::remove(menuIcon());
@@ -663,12 +665,12 @@ void MainWindow::removeFromMenu()
         const QByteArray after = lines.join('\n');
         QSaveFile file(defaults.fileName());
         if (after != before && (!file.open(QIODevice::WriteOnly) || file.write(after) != after.size() || !file.commit())) {
-            QMessageBox::warning(this, tr("Application Menu"), tr("%1 could not be written.").arg(file.fileName()));
+            warn(this, tr("Application Menu"), tr("%1 could not be written.").arg(file.fileName()));
         }
     }
     QProcess::execute(u"update-desktop-database"_s, {QFileInfo(menuFile()).path()});
     updateMenuEntry();
-    QMessageBox::information(this, tr("Application Menu"), tr("%1 is not in the application menu any more, and Markdown files open with "
+    showMessage(this, QMessageBox::Information, tr("Application Menu"), tr("%1 is not in the application menu any more, and Markdown files open with "
         "another program. The program itself and your tabs are still there.").arg(QStringLiteral(APP_NAME)));
 }
 
@@ -704,7 +706,7 @@ void MainWindow::restart()
     QProcess test;
     test.start(programPath(), {u"--version"_s});
     if (!test.waitForFinished(5000) || test.exitStatus() != QProcess::NormalExit || test.exitCode() != 0) {
-        QMessageBox::warning(this, tr("Restart"), tr("%1 does not start now. Maybe it is still being built.").arg(programPath()));
+        warn(this, tr("Restart"), tr("%1 does not start now. Maybe it is still being built.").arg(programPath()));
         return;
     }
     mWantsRestart = true;
@@ -778,7 +780,8 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 // Programs that run in terminals end with the window
 bool MainWindow::mayEnd()
 {
-    return std::all_of(mOpen.cbegin(), mOpen.cend(), [](Tab *tab) { return tab->mayEnd(); });
+    const QList<Tab *> tabs = mOpen; // Agents can open others while a question is shown, and the user can close one
+    return std::all_of(tabs.cbegin(), tabs.cend(), [this](Tab *tab) { return !mOpen.contains(tab) || tab->mayEnd(); });
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

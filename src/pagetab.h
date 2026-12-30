@@ -112,7 +112,7 @@ private:
     void showOutline();
     void showPlace(); // The heading of what is in view
     void follow(const QUrl &url, bool newTab);
-    void visit(int step);
+    void visit(int step); // Back or forward
     void showBar(const QString &text, const QString &load = QString(), const QString &keep = QString());
     void showMissing();
     void startFind();

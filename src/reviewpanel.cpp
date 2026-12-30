@@ -19,6 +19,7 @@
 
 #include "reviewpanel.h"
 #include "agentclient.h"
+#include "messages.h"
 #include "repo.h"
 #include "repomodel.h"
 #include "theme.h"
@@ -44,7 +45,7 @@ QStandardItem *makeItem(Row row, const QString &text, const QString &tip)
 {
     auto *item = new QStandardItem(text);
     item->setData(int(row), RowRole);
-    item->setToolTip(tip);
+    item->setToolTip(plainTip(tip));
     item->setEditable(false);
     return item;
 }

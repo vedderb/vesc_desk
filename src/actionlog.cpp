@@ -105,14 +105,14 @@ void ActionLog::start()
 bool ActionLog::isEnabled()
 {
     if (!enabledNow()) {
-        enabledNow() = QSettings(settingsFile(), QSettings::IniFormat).value("log"_L1, true).toBool();
+        enabledNow() = settings().value("log"_L1, true).toBool();
     }
     return *enabledNow();
 }
 
 void ActionLog::setEnabled(bool enabled)
 {
-    QSettings(settingsFile(), QSettings::IniFormat).setValue("log"_L1, enabled);
+    settings().setValue("log"_L1, enabled);
     enabledNow() = enabled;
 }
 

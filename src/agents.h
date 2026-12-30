@@ -27,6 +27,10 @@
 class Workspace;
 class QLocalSocket;
 
+struct AgentPlace;
+
+QString codeBlock(const QString &text); // For Markdown, with a fence that is longer than those in the text
+
 // Does what agents ask for in one tab, and has those that wait for something from the user
 class Agents : public QObject
 {
@@ -66,8 +70,9 @@ signals:
 
 private:
     void show(QLocalSocket *socket, const QString &name, const QJsonArray &places, bool onlyAdd);
+    void showFound(QLocalSocket *socket, const QString &name, const QList<AgentPlace> &places, bool onlyAdd);
     QString status() const;
-    void writeCommand(QLocalSocket *socket, const QString &name, const QJsonObject &request);
+    void writeCommand(QLocalSocket *socket, const QString &name, const QString &agent, const QJsonObject &request);
     void sendPicture(QLocalSocket *socket, const QString &name);
     QString command(const QString &name) const; // The whole command line
 
@@ -77,6 +82,8 @@ private:
     bool mAllowed = false;
     bool mPicturesAllowed = false;
     QList<Waiting> mWaiting;
+    QList<QPointer<QLocalSocket>> mUnanswered; // Those of commands that take some time
+    CancelFlag mClosed = std::make_shared<std::atomic_bool>(false);
     QString mLastAction;
 };
 

@@ -32,6 +32,7 @@ QString helpText(const QString &program);
 
 // Asks the window that is open already to come forward. Returns false when there is none.
 bool activateOther(const QStringList &paths); // Opens these in it
+QString lockPath(); // Of the file that the window locks, so that there is only one of them
 
 // Shared with the window
 QString socketPath();

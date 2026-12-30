@@ -21,7 +21,7 @@
 
 #define INTERMED_MAX 16
 
-#define CSI_ARGS_MAX 16
+#define CSI_ARGS_MAX 32 /* RepoWatch: was 16 */
 #define CSI_LEADER_MAX 16
 
 #define BUFIDX_PRIMARY   0
@@ -99,6 +99,7 @@ struct VTermState
 #define MOUSE_WANT_MOVE  0x04
 
   enum { MOUSE_X10, MOUSE_UTF8, MOUSE_SGR, MOUSE_RXVT } mouse_protocol;
+  int resets; /* RepoWatch: how often everything was reset */
 
   /* Last glyph output, for Unicode recombining purposes */
   uint32_t *combine_chars;

@@ -25,21 +25,19 @@
 #include "workspace.h"
 #include <QApplication>
 #include <QBuffer>
-#include <QPainter>
-#include <algorithm>
 #include <QDir>
-#include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
-#include <QPointer>
+#include <QPainter>
+#include <QRegularExpression>
+#include <algorithm>
 #include <utility>
 
 using namespace Qt::StringLiterals;
 
-namespace {
-
-struct Place {
+struct AgentPlace {
     QString path;
     int first = 0, last = 0;
     QString note, commit;
@@ -53,14 +51,18 @@ struct Place {
     QString error;
 };
 
+namespace {
+
+constexpr int mostPlaces = 100;
+
 // Finds the repository and checks that what was asked for is there. Waits for git.
-void resolve(Place &place)
+void resolve(AgentPlace &place)
 {
     QFileInfo info(place.path);
     const bool exists = info.exists();
     const bool isFolder = info.isDir();
     QString folder = isFolder ? place.path : info.path();
-    while (!QFileInfo(folder).isDir() && folder.size() > 1) {
+    while (!QFileInfo(folder).isDir() && folder != QFileInfo(folder).path()) {
         folder = QFileInfo(folder).path();
     }
     place.repo = findRepository(folder);
@@ -118,7 +120,27 @@ QString lineRange(int first, int last)
     return first <= 0 ? QString() : last > first ? u" lines %1-%2"_s.arg(first).arg(last) : u" line %1"_s.arg(first);
 }
 
+// The names of files can have line breaks, which could look like something that the user wrote
+QString oneLine(QString name)
+{
+    for (QChar &c : name) {
+        c = c.category() == QChar::Other_Control || c == QChar::LineSeparator || c == QChar::ParagraphSeparator ? QChar(QChar::ReplacementCharacter) : c;
+    }
+    return name;
+}
+
 } // namespace
+
+QString codeBlock(const QString &text)
+{
+    static const QRegularExpression fences(u"`{3,}"_s);
+    qsizetype longest = 2;
+    for (const QRegularExpressionMatch &match : fences.globalMatch(text)) {
+        longest = std::max(longest, match.capturedLength());
+    }
+    const QString fence(longest + 1, u'`');
+    return fence + u'\n' + text + (text.endsWith(u'\n') ? QString() : u"\n"_s) + fence + u'\n';
+}
 
 Agents::Agents(const QString &tabId, Workspace *workspace) : QObject(workspace), mTabId(tabId), mWorkspace(workspace)
 {
@@ -132,6 +154,13 @@ Agents::~Agents()
     for (const Waiting &one : waiting) {
         one.socket->disconnect(this);
         answer(one.socket, false, u"The tab was closed"_s);
+    }
+    *mClosed = true;
+    mPool.waitForDone();
+    for (const QPointer<QLocalSocket> &socket : std::as_const(mUnanswered)) {
+        if (socket && socket->state() == QLocalSocket::ConnectedState) {
+            answer(socket, false, u"The tab was closed"_s);
+        }
     }
 }
 
@@ -157,6 +186,9 @@ void Agents::setAllowed(bool allowed)
         return;
     }
     mAllowed = allowed; // Those that wait get nothing while it is off, and are there again when it is on
+    if (!allowed) {
+        mWorkspace->cancelCommand();
+    }
     emit changed();
 }
 
@@ -196,8 +228,9 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
 {
     const QString command = request.value("command"_L1).toString();
     const QString folder = request.value("folder"_L1).toString();
-    QString name = request.value("name"_L1).toString().simplified().left(40);
-    name = tr("%1 in %2").arg(name.isEmpty() ? tr("An agent") : name, folder.section(u'/', -1));
+    const QString given = request.value("name"_L1).toString().simplified().left(40);
+    const QString agent = given.isEmpty() ? tr("An agent") : given;
+    const QString name = tr("%1 in %2").arg(agent, folder.section(u'/', -1).simplified().left(60));
     if (!mAllowed) {
         emit asked(name);
         answer(socket, false, u"The user has not allowed agents to use this window yet. It asks them now, or they can turn on "
@@ -207,6 +240,8 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
 
     const QJsonArray places = request.value("places"_L1).toArray();
     ActionLog::add(u"agent"_s, {{u"name"_s, name}, {u"command"_s, command}});
+    mUnanswered.removeIf([](const QPointer<QLocalSocket> &one) { return !one || one->state() != QLocalSocket::ConnectedState; });
+    mUnanswered.append(socket);
     if (command == "show"_L1 || command == "add"_L1) {
         show(socket, name, places, command == "add"_L1);
     } else if (command == "status"_L1) {
@@ -216,7 +251,7 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
     } else if (command == "screenshot"_L1) {
         sendPicture(socket, name);
     } else if (command == "type"_L1) {
-        writeCommand(socket, name, request);
+        writeCommand(socket, name, agent, request);
     } else if (command == "clear"_L1) {
         mWorkspace->clearPlaces();
         answer(socket, true, u"The places were removed"_s);
@@ -226,6 +261,7 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
                .arg(status(), shellQuoted(programPath()), mTabId, helpText(u"repowatch"_s)));
         emit changed();
     } else if (command == "wait"_L1) {
+        mUnanswered.removeOne(socket); // It is with the others that wait
         mWaiting.append({socket, name, folder});
         connect(socket, &QLocalSocket::disconnected, this, [this, socket]() {
             if (mWaiting.removeIf([&](const Waiting &waiting) { return waiting.socket == socket; })) {
@@ -239,11 +275,10 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
 }
 
 // Only written at the prompt. The user is the one who runs it.
-void Agents::writeCommand(QLocalSocket *socket, const QString &name, const QJsonObject &request)
+void Agents::writeCommand(QLocalSocket *socket, const QString &name, const QString &agent, const QJsonObject &request)
 {
     const QString folder = request.value("folder"_L1).toString();
-    const QString agent = request.value("name"_L1).toString().simplified().left(40);
-    mWorkspace->writeCommand(request.value("text"_L1).toString(), folder, agent.isEmpty() ? tr("An agent") : agent,
+    mWorkspace->writeCommand(request.value("text"_L1).toString(), folder, agent,
                              [guarded = QPointer<Agents>(this), socket = QPointer<QLocalSocket>(socket), name, folder](const QString &error) {
         if (!guarded) {
             return;
@@ -317,10 +352,14 @@ void Agents::sendPicture(QLocalSocket *socket, const QString &name)
 
 void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &array, bool onlyAdd)
 {
-    QList<Place> places;
+    if (array.size() > mostPlaces) {
+        answer(socket, false, u"Show at most %1 places at a time, the most important ones first"_s.arg(mostPlaces));
+        return;
+    }
+    QList<AgentPlace> places;
     for (const QJsonValue &value : array) {
         const QJsonObject object = value.toObject();
-        Place place;
+        AgentPlace place;
         place.path = object.value("path"_L1).toString();
         place.first = object.value("first"_L1).toInt();
         place.last = std::max(place.first, object.value("last"_L1).toInt());
@@ -329,74 +368,86 @@ void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &a
         place.changes = object.value("changes"_L1).toBool();
         places.append(place);
     }
-    mPool.start([this, socket = QPointer<QLocalSocket>(socket), name, places, onlyAdd]() mutable {
-        for (Place &place : places) {
+    mPool.start([this, socket = QPointer<QLocalSocket>(socket), name, places, onlyAdd, closed = mClosed]() mutable {
+        for (AgentPlace &place : places) {
+            if (*closed) {
+                return;
+            }
             resolve(place);
         }
-        // The pool is a part of this, which waits for it before it is gone
-        QMetaObject::invokeMethod(this, [this, socket, name, places, onlyAdd]() {
-            QStringList lines;
-            QList<Location> locations;
-            QHash<Repo *, QString> folders;
-            bool ok = true;
-            for (const Place &place : places) {
-                if (!place.error.isEmpty()) {
-                    lines.append(place.error);
-                    ok = false;
-                    continue;
-                }
-                Location location{mWorkspace->addRepo(place.repo), onlyAdd ? QString() : place.file};
-                location.wholeFile = !place.file.isEmpty() && !place.changes;
-                location.commit = place.commit;
-                location.firstLine = place.first;
-                location.lastLine = place.last;
-                location.note = place.note;
-                QString more = lineRange(place.first, place.last) + (place.text.isEmpty() ? QString() : u": "_s + place.text);
-                if (place.file.isEmpty() && !onlyAdd) {
-                    // The list and everything else is for one folder of a repository
-                    if (folders.value(location.repo, place.folder) != place.folder) {
-                        lines.append(u"%1 is not shown, as it can only be one folder of a repository at a time"_s.arg(place.path));
-                        ok = false;
-                        continue;
-                    }
-                    folders.insert(location.repo, place.folder);
-                    const RepoState &state = location.repo->state();
-                    const auto isInside = [&](const FileChange &file) { return file.path.startsWith(place.folder + u'/'); };
-                    const QList<FileChange> files = state.files + state.others;
-                    if (!place.folder.isEmpty() && place.commit.isEmpty() && !files.isEmpty() && std::none_of(files.cbegin(), files.cend(), isInside)) {
-                        more = u", where nothing changed %1"_s.arg(location.repo->comparedWith());
-                    }
-                }
-                locations.append(location);
-                lines.append(u"%1. %2%3"_s.arg(locations.size()).arg(place.file.isEmpty() && onlyAdd ? place.repo : place.path, more));
-            }
-            if (!locations.isEmpty()) {
-                if (!onlyAdd) {
-                    for (auto it = folders.cbegin(); it != folders.cend(); ++it) {
-                        if (it.key()->compare().folder != it.value()) {
-                            mWorkspace->viewer()->setFolder(it.key(), it.value());
-                        }
-                    }
-                    mWorkspace->showPlaces(locations.size() == 1 ? tr("%1 shows you a place").arg(name)
-                                        : tr("%1 shows you %2 places").arg(name).arg(locations.size()), locations);
-                    if (mWorkspace->window()->isMinimized()) {
-                        lines.append(u"The window is minimized, so tell the user to look at it."_s);
-                    } else if (!mWorkspace->isVisible()) {
-                        lines.append(u"The user is in another tab, so tell them that this is in %1."_s.arg(mWorkspace->title()));
-                    }
-                }
-                const QString shown = locations.first().path.isEmpty() ? folders.value(locations.first().repo) : locations.first().path;
-                const QString file = shown.section(u'/', -1);
-                mLastAction = onlyAdd ? tr("%1 added %2").arg(name, locations.first().repo->name())
-                              : tr("%1 showed %2").arg(name, file.isEmpty() ? locations.first().repo->name() : file);
-                emit changed();
-            }
-            if (socket) {
-                answer(socket, ok, (locations.isEmpty() ? QString() : onlyAdd ? u"In the list:\n"_s : u"Shown:\n"_s)
-                       + lines.join(u'\n'));
-            }
-        }, Qt::QueuedConnection);
+        // This waits for the pool before it is gone
+        QMetaObject::invokeMethod(this, [this, socket, name, places, onlyAdd]() { showFound(socket, name, places, onlyAdd); }, Qt::QueuedConnection);
     });
+}
+
+void Agents::showFound(QLocalSocket *socket, const QString &name, const QList<AgentPlace> &places, bool onlyAdd)
+{
+    if (!mAllowed) {
+        if (socket) {
+            answer(socket, false, u"The user turned off the access for agents"_s);
+        }
+        return;
+    }
+    QStringList lines;
+    QList<Location> locations;
+    QHash<Repo *, QString> folders;
+    bool ok = true;
+    for (const AgentPlace &place : places) {
+        if (!place.error.isEmpty()) {
+            lines.append(place.error);
+            ok = false;
+            continue;
+        }
+        Location location{mWorkspace->addRepo(place.repo), onlyAdd ? QString() : place.file};
+        location.wholeFile = !place.file.isEmpty() && !place.changes;
+        location.commit = place.commit;
+        location.firstLine = place.first;
+        location.lastLine = place.last;
+        location.note = place.note;
+        QString more = lineRange(place.first, place.last) + (place.text.isEmpty() ? QString() : u": "_s + place.text);
+        if (place.file.isEmpty() && !onlyAdd) {
+            // The list and everything else is for one folder of a repository
+            if (folders.value(location.repo, place.folder) != place.folder) {
+                lines.append(u"%1 is not shown, as it can only be one folder of a repository at a time"_s.arg(place.path));
+                ok = false;
+                continue;
+            }
+            folders.insert(location.repo, place.folder);
+            const RepoState &state = location.repo->state();
+            const auto isInside = [&](const FileChange &file) { return file.path.startsWith(place.folder + u'/'); };
+            const QList<FileChange> files = state.files + state.others;
+            if (!place.folder.isEmpty() && place.commit.isEmpty() && !files.isEmpty() && std::none_of(files.cbegin(), files.cend(), isInside)) {
+                more = u", where nothing changed %1"_s.arg(location.repo->comparedWith());
+            }
+        }
+        locations.append(location);
+        lines.append(u"%1. %2%3"_s.arg(locations.size()).arg(place.file.isEmpty() && onlyAdd ? place.repo : place.path, more));
+    }
+    if (!locations.isEmpty()) {
+        if (!onlyAdd) {
+            for (auto it = folders.cbegin(); it != folders.cend(); ++it) {
+                if (it.key()->compare().folder != it.value()) {
+                    mWorkspace->viewer()->setFolder(it.key(), it.value());
+                }
+            }
+            mWorkspace->showPlaces(locations.size() == 1 ? tr("%1 shows you a place").arg(name)
+                                : tr("%1 shows you %2 places").arg(name).arg(locations.size()), locations);
+            if (mWorkspace->window()->isMinimized()) {
+                lines.append(u"The window is minimized, so tell the user to look at it."_s);
+            } else if (!mWorkspace->isVisible()) {
+                lines.append(u"The user is in another tab, so tell them that this is in %1."_s.arg(mWorkspace->title()));
+            }
+        }
+        const QString shown = locations.first().path.isEmpty() ? folders.value(locations.first().repo) : locations.first().path;
+        const QString file = shown.section(u'/', -1);
+        mLastAction = onlyAdd ? tr("%1 added %2").arg(name, locations.first().repo->name())
+                      : tr("%1 showed %2").arg(name, file.isEmpty() ? locations.first().repo->name() : file);
+        emit changed();
+    }
+    if (socket) {
+        answer(socket, ok, (locations.isEmpty() ? QString() : onlyAdd ? u"In the list:\n"_s : u"Shown:\n"_s)
+               + lines.join(u'\n'));
+    }
 }
 
 // Enough to find it and to see the same without this window
@@ -404,12 +455,13 @@ QString Agents::describe(const Location &location)
 {
     const Repo *repo = location.repo;
     const RepoState &state = repo->state();
-    const QString git = u"git -C %1 "_s.arg(shellQuoted(repo->path()));
-    const QString folder = location.path.isEmpty() ? repo->compare().folder : QString();
+    const QString place = oneLine(repo->path()), path = oneLine(location.path);
+    const QString git = u"git -C %1 "_s.arg(shellQuoted(place));
+    const QString folder = path.isEmpty() ? oneLine(repo->compare().folder) : QString();
     const QString inFolder = folder.isEmpty() ? QString() : u" in the folder %1"_s.arg(folder);
-    const QString file = location.path.isEmpty() && folder.isEmpty() ? QString()
-                         : u" -- "_s + shellQuoted(folder.isEmpty() ? location.path : folder);
-    QString text = u"- "_s + repo->path() + (location.path.isEmpty() ? QString() : u'/' + location.path)
+    const QString file = path.isEmpty() && folder.isEmpty() ? QString()
+                         : u" -- "_s + shellQuoted(folder.isEmpty() ? path : folder);
+    QString text = u"- "_s + place + (path.isEmpty() ? QString() : u'/' + path)
                    + lineRange(location.firstLine, location.lastLine) + u"\n  "_s;
     QString command;
     if (!location.commit.isEmpty()) {
@@ -418,7 +470,7 @@ QString Agents::describe(const Location &location)
     } else if (location.wholeFile) {
         text += u"the whole file as it is now"_s;
     } else {
-        text += location.path.isEmpty() ? u"all changes"_s + inFolder : u"its changes"_s;
+        text += path.isEmpty() ? u"all changes"_s + inFolder : u"its changes"_s;
         if (state.base.isEmpty()) {
             text += u" compared with the last commit"_s;
         } else if (repo->compare().direct) {
@@ -428,7 +480,7 @@ QString Agents::describe(const Location &location)
         }
         command = u"diff "_s + (state.base.isEmpty() ? u"HEAD"_s : state.against.left(12)) + file;
     }
-    text += u"\n  repository %1"_s.arg(repo->path());
+    text += u"\n  repository %1"_s.arg(place);
     if (!state.project.isEmpty() && state.project != repo->name()) {
         text += u", a worktree of "_s + state.project;
     }

@@ -127,12 +127,12 @@ const Colors &colors()
 
 bool isLightWanted()
 {
-    return QSettings(settingsFile(), QSettings::IniFormat).value("light"_L1, false).toBool();
+    return settings().value("light"_L1, false).toBool();
 }
 
 void setLightWanted(bool light)
 {
-    QSettings(settingsFile(), QSettings::IniFormat).setValue("light"_L1, light);
+    settings().setValue("light"_L1, light);
 }
 
 double textZoom()
@@ -142,12 +142,12 @@ double textZoom()
 
 double zoomWanted()
 {
-    return qBound(smallestZoom, QSettings(settingsFile(), QSettings::IniFormat).value("zoom"_L1, 1.0).toDouble(), largestZoom);
+    return qBound(smallestZoom, settings().value("zoom"_L1, 1.0).toDouble(), largestZoom);
 }
 
 void setZoomWanted(double zoom)
 {
-    QSettings(settingsFile(), QSettings::IniFormat).setValue("zoom"_L1, zoom);
+    settings().setValue("zoom"_L1, zoom);
 }
 
 // Outside of a namespace, as the macro needs that. The files are in a library, where they are not found by themselves.

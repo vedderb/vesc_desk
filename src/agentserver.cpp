@@ -36,7 +36,9 @@ AgentServer::AgentServer(MainWindow *window) : QObject(window), mWindow(window)
     mServer.setSocketOptions(QLocalServer::UserAccessOption);
     if (!mServer.listen(socketPath())) {
         QLocalServer::removeServer(socketPath()); // From one that crashed. When one still runs this one was not started, see main.
-        mServer.listen(socketPath());
+        if (!mServer.listen(socketPath())) {
+            qWarning("Agents can not reach this window, as %s can not be used: %s", qPrintable(socketPath()), qPrintable(mServer.errorString()));
+        }
     }
     connect(&mServer, &QLocalServer::newConnection, this, &AgentServer::newConnection);
 }

@@ -18,6 +18,7 @@
     */
 
 #include "repomodel.h"
+#include "messages.h"
 #include "theme.h"
 #include <QApplication>
 #include <QDateTime>
@@ -336,7 +337,7 @@ QVariant RepoModel::data(const QModelIndex &index, int role) const
             if (file->changed > 0) {
                 text += u'\n' + QLocale().toString(QDateTime::fromMSecsSinceEpoch(file->changed), QLocale::ShortFormat);
             }
-            return text;
+            return plainTip(text);
         }
         QString text = QDir::toNativeSeparators(repo->path()) + u'\n' + repo->place()
                        + u" · "_s + repo->comparedWith();
@@ -352,7 +353,7 @@ QVariant RepoModel::data(const QModelIndex &index, int role) const
         if (repo->state().fileCount > repo->state().files.size()) {
             text += u"\nOnly the %1 files that changed last are in the list"_s.arg(repo->state().files.size());
         }
-        return text;
+        return plainTip(text);
     }
     return QVariant();
 }

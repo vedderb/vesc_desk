@@ -92,7 +92,7 @@ QString connectError(QLocalSocket::LocalSocketError error)
 
 QString shellQuoted(const QString &text)
 {
-    static const QRegularExpression plain(u"^[\\w@%+=:,./-]+$"_s);
+    static const QRegularExpression plain(u"\\A[\\w@%+=:,./-]+\\z"_s);
     return plain.match(text).hasMatch() ? text : u'\'' + QString(text).replace(u'\'', "'\\''"_L1) + u'\'';
 }
 
@@ -124,6 +124,15 @@ QString socketPath()
 #endif
 }
 
+QString lockPath()
+{
+#ifdef Q_OS_UNIX
+    return socketPath() + u".lock"_s;
+#else
+    return QDir::temp().filePath(socketPath() + u".lock"_s);
+#endif
+}
+
 bool isAgentCommand(const QString &name)
 {
     return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"screenshot"_s, u"type"_s, u"check"_s, u"log"_s, u"guide"_s}.contains(name);
@@ -152,7 +161,7 @@ relative to the file. The text after it says what the repository is, for the use
                                once. For who improves this program. The user can turn it off on the Home tab.
 
 Commands for agents. They change what the window shows, never a file or a repository, and they can not run anything. They go to the tab that has the
-repository that you are in, and the user has to allow them there with Agents.
+repository that you are in, or else to the one that is shown, and the user has to allow them there with Agents.
 
   %1 show <place>...    Show one or more places, with notes that the user can step through.
       A place is a file, file:line, file:first-last or a folder. The folder of a repository shows all of its changes, and one

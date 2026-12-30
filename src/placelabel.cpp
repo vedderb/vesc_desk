@@ -19,6 +19,7 @@
 
 #include "placelabel.h"
 #include "actionlog.h"
+#include "messages.h"
 #include "theme.h"
 #include <QApplication>
 #include <QClipboard>
@@ -52,8 +53,8 @@ void PlaceLabel::setPlace(const Place &place)
     mPlace = place;
     setCursor(place.path.isEmpty() ? Qt::ArrowCursor : Qt::PointingHandCursor);
     setToolTip(place.path.isEmpty() ? QString()
-               : QDir::toNativeSeparators(place.path) + (place.rest.isEmpty() ? QString() : u'\n' + place.rest)
-                 + u'\n' + tr("Click to open the folder. Right-click to copy the path."));
+               : plainTip(QDir::toNativeSeparators(place.path) + (place.rest.isEmpty() ? QString() : u'\n' + place.rest)
+                 + u'\n' + tr("Click to open the folder. Right-click to copy the path.")));
     update();
 }
 

@@ -71,19 +71,25 @@ winsize toWinsize(QSize cells)
 
 } // namespace
 
-Shell::~Shell()
+void Shell::close()
 {
-    constexpr int endMs = 500;
     if (mProcess) {
         mProcess->disconnect(this);
     }
+    mEndTimer.stop();
+    delete std::exchange(mReadable, nullptr);
+    delete std::exchange(mWritable, nullptr);
     if (mTerminal >= 0) {
-        delete mReadable;
-        delete mWritable;
-        ::close(mTerminal); // The programs in it are told that the terminal is gone
-        if (mProcess) {
-            mProcess->waitForFinished(endMs);
-        }
+        ::close(std::exchange(mTerminal, -1));
+    }
+}
+
+Shell::~Shell()
+{
+    constexpr int endMs = 500;
+    close();
+    if (mProcess) {
+        mProcess->waitForFinished(endMs);
     }
     delete mProcess; // Also ends the shell when it did not do that
     if (!mProcess && mShell > 0) {

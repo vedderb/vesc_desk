@@ -69,6 +69,7 @@ public:
     void showPlaces(const QString &title, const QList<Location> &places);
     void clearPlaces(); // They also go when they are not used any more
     // For agents, see TerminalPanel. Only the user can run it.
+    void cancelCommand();
     void writeCommand(const QString &command, const QString &folder, const QString &from, const std::function<void(const QString &error)> &done);
 
     QString file() const override { return mSettings.fileName(); }

@@ -45,6 +45,7 @@ public:
     bool restore(const QByteArray &saved); // Before anything else was received
     bool isComplete() const; // And not in the middle of a character or a control sequence
     void paste(const QString &text); // As the user does
+    bool takesLines() const; // The program knows what is pasted, and does not take each line as if Enter was pressed
     QSize cells() const { return {mColumns, mRows}; }
     QString text() const; // All of it, with what scrolled away
     QString selectedText() const;
@@ -147,8 +148,9 @@ private:
     void select(const Place &from, const Place &to);
     void clearSelection();
     void selectAround(const Place &place, int clicks); // The word or the line
-    QString linkAt(const QPoint &pos) const;
-    bool isForProgram(const QMouseEvent *event) const; // And not to select something
+    void noticeReset();
+    QString linkAt(const QPoint &pos) const; // Also when it goes on in the next line
+    bool isForProgram(Qt::KeyboardModifiers modifiers) const; // And not to select something
     void sendMouse(const QPoint &pos, int button, bool pressed, Qt::KeyboardModifiers modifiers);
     bool isForWindow(const QKeyEvent *event) const; // Shortcuts that also work here
     void send(const QByteArray &bytes); // What was typed
@@ -159,7 +161,8 @@ private:
     int mColumns = 80;
     int mRows = 24;
     QList<Line> mHistory;
-    QList<Line> mScreen;
+    QList<Line> mScreen; // As it was drawn the last time
+    qint64 mScreenRow = 0; // The row of its first line then
     qint64 mRemoved = 0; // Lines before those in the history
     QList<QString> mClusters; // Characters that are made of several
     QHash<QString, char32_t> mClusterNumbers;
@@ -184,13 +187,14 @@ private:
     bool mAlternate = false; // A program that uses the whole screen, without history
     QByteArray mColorQuestion;
     std::array<QList<int>, 2> mKeyModes{QList<int>{0}, QList<int>{0}}; // What programs asked for, without and with the whole screen
+    int mResets = 0; // That are known, as programs can do that too
     QString mComposed; // With dead keys and input methods
 
     Place mSelectionStart, mSelectionEnd; // The same when nothing is selected
     Place mPressed;
     int mClicks = 0;
     QElapsedTimer mSinceClick;
-    int mPressedButton = 0; // That the program was told about
+    Qt::MouseButtons mPressedButtons; // That the program was told about
     int mWheel = 0;
     std::function<bool()> mIsInShell;
 };

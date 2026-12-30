@@ -94,6 +94,87 @@ private slots:
         QCOMPARE(screen.lines(), QStringList(u"new"_s));
     }
 
+    // Programs can print anything, such as when a binary file is shown
+    void strangeBytes_data()
+    {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QString>("shown");
+        QByteArray numbers = "1";
+        for (int i = 2; i < 200; i++) {
+            numbers += (i % 3 ? ';' : ':') + QByteArray::number(i);
+        }
+        QTest::newRow("many numbers") << "\x1b[" + numbers + "mok" << u"ok"_s;
+        QTest::newRow("control character in UTF-8") << "ab\r\xc2\x85\x1b[K"_ba << u"\ufffd"_s;
+        QTest::newRow("no such character") << "\xf4\x90\x80\x80\r\xf7\xbf\xbf\xbf\x1b[K"_ba << u"\ufffd"_s;
+        QTest::newRow("only a mark repeated") << "\x1b[H\xcc\x81\x1b[bok"_ba << QString();
+        QTest::newRow("wide one repeated") << "\r\xe6\x97\xa5\x1b[2b|"_ba << u"日日|"_s;
+        QTest::newRow("wide one often") << "\r\xe6\x97\xa5\x1b[999b\x1b[2J\x1b[Hok"_ba << u"ok"_s;
+        QTest::newRow("many that are cut") << QByteArray(20000, '\xe6') + "x\x1b[2J\x1b[3J\x1b[Hok" << u"ok"_s;
+    }
+    void strangeBytes()
+    {
+        QFETCH(QByteArray, bytes);
+        QFETCH(QString, shown);
+        for (int width : {600, 607, 614}) { // Also an odd number of columns
+            Screen screen;
+            screen.terminal.resize(width, 300);
+            screen.receive(bytes);
+            if (!shown.isEmpty()) {
+                QCOMPARE(screen.lines(), QStringList(shown));
+            }
+            Terminal other;
+            other.resize(width, 300);
+            QVERIFY(other.restore(screen.terminal.save()));
+        }
+    }
+
+    // Output comes in pieces of any size
+    void cutCharacters()
+    {
+        Screen screen;
+        const QByteArray text = "abc\xe6\x97\xa5 x\xc3\xa5y\xf0\x9f\x98\x80.";
+        for (const char byte : text) {
+            screen.terminal.receive(QByteArray(1, byte));
+        }
+        screen.receive("\r\nd\xe6");
+        screen.receive("\x97\xa5");
+        QCOMPARE(screen.lines(), QStringList({QString::fromUtf8(text), u"d日"_s}));
+    }
+
+    // The command reset is what is typed when a program left everything in a strange state
+    void reset()
+    {
+        Screen screen;
+        screen.receive("before\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[?5h\x1b[>1uinside");
+        QVERIFY(screen.press(Qt::Key_C, Qt::ControlModifier) != "\x03");
+        screen.receive("\x1b" "cafter");
+        QCOMPARE(screen.lines(), QStringList(u"after"_s));
+        QCOMPARE(screen.press(Qt::Key_C, Qt::ControlModifier), "\x03");
+        screen.typed.clear();
+        QTest::mouseClick(screen.terminal.viewport(), Qt::LeftButton, {}, screen.place(1, 0));
+        QCOMPARE(screen.typed, QByteArray());
+        screen.receive("\x1b" "c\x1b[>1u"); // Set after it
+        QVERIFY(screen.press(Qt::Key_C, Qt::ControlModifier) != "\x03");
+    }
+
+    void links()
+    {
+        Screen screen;
+        QSignalSpy clicked(&screen.terminal, &Terminal::linkClicked);
+        const int columns = screen.terminal.cells().width();
+        const QByteArray link = "https://example.com/" + QByteArray(columns, 'a') + "/日本/end";
+        screen.receive("see " + link + " or src/日本.txt:12:\r\n");
+        QTest::mouseClick(screen.terminal.viewport(), Qt::LeftButton, Qt::ControlModifier, screen.place(columns - 2, 0));
+        QTest::mouseClick(screen.terminal.viewport(), Qt::LeftButton, Qt::ControlModifier, screen.place(2, 1));
+        QCOMPARE(clicked.size(), 2);
+        QCOMPARE(clicked[0][0].toString(), QString::fromUtf8(link));
+        QCOMPARE(clicked[1][0].toString(), QString::fromUtf8(link));
+        screen.receive("\x1b[2J\x1b[Hsrc/日本.txt:12:");
+        QTest::mouseClick(screen.terminal.viewport(), Qt::LeftButton, Qt::ControlModifier, screen.place(5, 0));
+        QCOMPARE(clicked.size(), 3);
+        QCOMPARE(clicked[2][0].toString(), u"src/日本.txt:12"_s);
+    }
+
     void history()
     {
         Screen screen;
@@ -308,6 +389,40 @@ private slots:
     }
 
     // Another terminal goes on where the first one was
+    // Text that is selected can be copied while a program goes on
+    void selectionWhileItScrolls()
+    {
+        Screen screen;
+        const int rows = screen.terminal.cells().height();
+        for (int i = 0; i < rows - 1; i++) {
+            screen.terminal.receive("line " + QByteArray::number(i) + "\r\n");
+        }
+        QTest::qWait(100);
+        QTest::mouseDClick(screen.terminal.viewport(), Qt::LeftButton, {}, screen.place(0, 3));
+        QTest::mouseRelease(screen.terminal.viewport(), Qt::LeftButton, {}, screen.place(0, 3));
+        const QString selected = screen.terminal.selectedText();
+        QCOMPARE(selected, u"line"_s);
+        screen.receive("more\r\nand more\r\n");
+        QTest::qWait(100);
+        QCOMPARE(screen.terminal.selectedText(), selected);
+        screen.receive("\x1b[2HINE"); // Now it is something else
+        QTest::qWait(100);
+        QCOMPARE(screen.terminal.selectedText(), QString());
+        QCOMPARE(screen.terminal.selectedText(), QString());
+    }
+
+    void twoButtons()
+    {
+        Screen screen;
+        screen.receive("\x1b[?1000h\x1b[?1006h");
+        const QPoint pos = screen.place(0, 0);
+        QTest::mousePress(screen.terminal.viewport(), Qt::LeftButton, {}, pos);
+        QTest::mousePress(screen.terminal.viewport(), Qt::RightButton, {}, pos);
+        QTest::mouseRelease(screen.terminal.viewport(), Qt::LeftButton, {}, pos);
+        QTest::mouseRelease(screen.terminal.viewport(), Qt::RightButton, {}, pos);
+        QCOMPARE(screen.typed, "\x1b[<0;1;1M\x1b[<2;1;1M\x1b[<0;1;1m\x1b[<2;1;1m");
+    }
+
     void saved()
     {
         auto same = [](Screen &one) {
@@ -541,7 +656,7 @@ private slots:
 
         // Nothing that could run by itself, or that is not what is seen
         for (const QString &wrong : {QString(), u"  "_s, u"touch made\n"_s, u"touch made\r"_s, u"a\tb"_s, u"\x1b[201~\r"_s, u"a\x03"_s, u"a\u0085"_s,
-                                     u"a \u202e b"_s, u"a\u200bb"_s, u"a\u2028b"_s, QString(1001, u'a')}) {
+                                     u"a \u202e b"_s, u"a\u200bb"_s, u"a\u2028b"_s, u"a\u3164b"_s, u"a\u2800b"_s, u"a\u00a0b"_s, u"a\ufe0fb"_s, QString(1001, u'a')}) {
             QVERIFY2(!write(wrong, one.path).isEmpty(), qPrintable(wrong));
         }
         QVERIFY(!write(u"ls"_s, one.path + u"/nothing"_s).isEmpty());

@@ -283,12 +283,13 @@ static int on_text(const char bytes[], size_t len, void *user)
 
   VTermEncodingInstance *encoding =
     state->gsingle_set     ? &state->encoding[state->gsingle_set] :
-    !(bytes[eaten] & 0x80) ? &state->encoding[state->gl_set] :
+    /* RepoWatch: always the same one for UTF-8, as it remembers the start of a character that is cut */
+    !(bytes[eaten] & 0x80) && state->encoding[state->gl_set].enc != state->encoding_utf8.enc ? &state->encoding[state->gl_set] :
     state->vt->mode.utf8   ? &state->encoding_utf8 :
                              &state->encoding[state->gr_set];
 
   (*encoding->enc->decode)(encoding->enc, encoding->data,
-      codepoints, &npoints, state->gsingle_set ? 1 : maxpoints,
+      codepoints, &npoints, state->gsingle_set ? 1 : maxpoints - 1, /* RepoWatch: UTF-8 can write one more */
       bytes, &eaten, len);
 
   /* There's a chance an encoding (e.g. UTF-8) hasn't found enough bytes yet
@@ -1250,11 +1251,15 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
     count = CSI_ARG_COUNT(args[0]);
     col = state->pos.col + count;
     UBOUND(col, row_width);
-    while (state->pos.col < col) {
+    /* RepoWatch: there can be nothing with a width before it, and half of a wide one can be left */
+    if (state->combine_width < 1)
+      break;
+    while (state->pos.col < col && state->pos.col + state->combine_width <= row_width) {
       putglyph(state, state->combine_chars, state->combine_width, state->pos);
       state->pos.col += state->combine_width;
     }
-    if (state->pos.col + state->combine_width >= row_width) {
+    if (state->pos.col >= row_width) {
+      state->pos.col = row_width - state->combine_width;
       if (state->mode.autowrap) {
         state->at_phantom = 1;
         cancel_phantom = 0;
@@ -2096,6 +2101,16 @@ VTermState *vterm_obtain_state(VTerm *vt)
 
 void vterm_state_reset(VTermState *state, int hard)
 {
+  if(hard) { /* RepoWatch: these stayed on in the screen */
+    state->resets++;
+    if(state->mode.alt_screen)
+      settermprop_bool(state, VTERM_PROP_ALTSCREEN, 0);
+    settermprop_bool(state, VTERM_PROP_REVERSE, 0);
+    settermprop_int(state, VTERM_PROP_MOUSE, VTERM_PROP_MOUSE_NONE);
+    settermprop_bool(state, VTERM_PROP_SYNCOUTPUT, 0);
+    state->mouse_protocol = MOUSE_X10;
+  }
+
   state->scrollregion_top = 0;
   state->scrollregion_bottom = -1;
   state->scrollregion_left = 0;

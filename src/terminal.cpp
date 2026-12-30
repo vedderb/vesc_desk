@@ -189,6 +189,7 @@ Terminal::Terminal(QWidget *parent) : QAbstractScrollArea(parent)
     }();
     vterm_screen_set_unrecognised_fallbacks(mTermScreen, &fallbacks, this);
     vterm_screen_reset(mTermScreen, 1);
+    noticeReset();
 
     mFrameTimer.setSingleShot(true);
     connect(&mFrameTimer, &QTimer::timeout, this, &Terminal::updateScreen);
@@ -207,8 +208,17 @@ Terminal::~Terminal()
 void Terminal::receive(const QByteArray &bytes)
 {
     vterm_input_write(mTerm, bytes.constData(), size_t(bytes.size()));
+    noticeReset();
     vterm_screen_flush_damage(mTermScreen);
     schedule();
+}
+
+void Terminal::noticeReset()
+{
+    if (const int resets = vterm_state_count_resets(vterm_obtain_state(mTerm)); resets != mResets) {
+        mResets = resets;
+        mKeyModes.fill({0});
+    }
 }
 
 void Terminal::schedule()
@@ -269,6 +279,7 @@ bool Terminal::changeKeyMode(char leader, int first, int second)
 {
     constexpr int known = 1;
     constexpr int mostModes = 16;
+    noticeReset(); // It can come right before this
     QList<int> &modes = mKeyModes[mAlternate];
     switch (leader) {
     case '?':
@@ -318,8 +329,7 @@ QByteArray Terminal::unambiguousKey(const QKeyEvent *event) const
 void Terminal::reset()
 {
     vterm_screen_reset(mTermScreen, 1);
-    mKeyModes.fill({0});
-    mWaitsForAll = false;
+    noticeReset();
     schedule();
     emit typed("\x0c"); // So that the shell writes its line again
 }
@@ -365,22 +375,22 @@ QByteArray Terminal::toBytes(bool alternate)
             }
             if (cell.front != look.front || cell.back != look.back || cell.style != look.style) {
                 look = cell;
-                bytes += "\x1b[0";
+                bytes += "\x1b[0"; // The colors have their own ones, as terminals only take so many numbers in one
                 for (const auto &[style, number] : {std::pair(Bold, 1), {Dim, 2}, {Italic, 3}, {Underline, 4}, {Reverse, 7}, {Concealed, 8},
                                                     {Strike, 9}, {TwoUnderlines, 21}}) {
                     if (cell.style & style) {
                         bytes += ';' + QByteArray::number(number);
                     }
                 }
+                bytes += 'm';
                 for (const auto &[color, number] : {std::pair(cell.front, 38), {cell.back, 48}}) {
                     if (color & direct) {
-                        bytes += ';' + QByteArray::number(number) + ";2;" + QByteArray::number(color >> 16 & 0xff) + ';'
-                                 + QByteArray::number(color >> 8 & 0xff) + ';' + QByteArray::number(color & 0xff);
+                        bytes += "\x1b[" + QByteArray::number(number) + ";2;" + QByteArray::number(color >> 16 & 0xff) + ';'
+                                 + QByteArray::number(color >> 8 & 0xff) + ';' + QByteArray::number(color & 0xff) + 'm';
                     } else if (color & indexed) {
-                        bytes += ';' + QByteArray::number(number) + ";5;" + QByteArray::number(color & 0xff);
+                        bytes += "\x1b[" + QByteArray::number(number) + ";5;" + QByteArray::number(color & 0xff) + 'm';
                     }
                 }
-                bytes += 'm';
             }
             bytes += cell.text ? toText(cell.text).toUtf8() : " "_ba;
             if (cell.text >= 0x80 && cell.width == 1 && i + 1 < cells.size()) { // It can be a wide one with something over its other half
@@ -634,6 +644,9 @@ void Terminal::updateScreen()
     }
     const VTermState *state = vterm_obtain_state(mTerm);
     const qint64 first = mRemoved + mHistory.size();
+    const bool isSelected = mSelectionStart < mSelectionEnd && QApplication::mouseButtons() == Qt::NoButton;
+    const QList<Line> before = isSelected ? mScreen : QList<Line>();
+    const qint64 firstBefore = std::exchange(mScreenRow, first); // It scrolled when that is another one
     for (int row = qMax(0, mDirtyFrom); row < qMin(mDirtyTo, mRows); row++) {
         Line line;
         line.cells.reserve(mColumns);
@@ -645,11 +658,11 @@ void Terminal::updateScreen()
         removeEmptyEnd(line.cells);
         const VTermLineInfo *next = row + 1 < mRows ? vterm_state_get_lineinfo(state, row + 1) : nullptr;
         line.goesOn = next && next->continuation;
+        if (isSelected && first + row >= mSelectionStart.row && first + row <= mSelectionEnd.row
+            && line != before.value(first + row - firstBefore)) {
+            clearSelection(); // Something else is there now
+        }
         if (line != mScreen[row]) {
-            if (mSelectionStart < mSelectionEnd && first + row >= mSelectionStart.row && first + row <= mSelectionEnd.row
-                && QApplication::mouseButtons() == Qt::NoButton) {
-                clearSelection(); // Something else is there now
-            }
             mScreen[row] = line;
         }
     }
@@ -1115,6 +1128,11 @@ void Terminal::paste(const QString &text)
     }
 }
 
+bool Terminal::takesLines() const
+{
+    return vterm_state_has_bracketed_paste(vterm_obtain_state(mTerm));
+}
+
 // ---- Mouse ----
 
 Terminal::Place Terminal::placeAt(const QPoint &pos, bool between) const
@@ -1124,9 +1142,9 @@ Terminal::Place Terminal::placeAt(const QPoint &pos, bool between) const
             qBound(0, int(std::floor(column + (between ? 0.5 : 0))), between ? mColumns : mColumns - 1)};
 }
 
-bool Terminal::isForProgram(const QMouseEvent *event) const
+bool Terminal::isForProgram(Qt::KeyboardModifiers modifiers) const
 {
-    return mMouse != VTERM_PROP_MOUSE_NONE && !(event->modifiers() & Qt::ShiftModifier)
+    return mMouse != VTERM_PROP_MOUSE_NONE && !(modifiers & Qt::ShiftModifier)
            && verticalScrollBar()->value() == verticalScrollBar()->maximum();
 }
 
@@ -1150,9 +1168,9 @@ void Terminal::mousePressEvent(QMouseEvent *event)
     if (event->button() == Qt::LeftButton && event->modifiers() == Qt::ControlModifier && !linkAt(pos).isEmpty()) {
         emit linkClicked(linkAt(pos));
         return;
-    } else if (isForProgram(event)) {
-        mPressedButton = buttonNumber(event->button());
-        sendMouse(pos, mPressedButton, true, event->modifiers());
+    } else if (isForProgram(event->modifiers())) {
+        mPressedButtons |= event->button();
+        sendMouse(pos, buttonNumber(event->button()), true, event->modifiers());
         return;
     } else if (event->button() == Qt::MiddleButton && QGuiApplication::clipboard()->supportsSelection()) {
         paste(QGuiApplication::clipboard()->text(QClipboard::Selection));
@@ -1187,7 +1205,7 @@ void Terminal::mouseDoubleClickEvent(QMouseEvent *event)
 void Terminal::mouseMoveEvent(QMouseEvent *event)
 {
     const QPoint pos = event->position().toPoint();
-    if (mPressedButton > 0 || (event->buttons() == Qt::NoButton && isForProgram(event))) {
+    if (mPressedButtons || (event->buttons() == Qt::NoButton && isForProgram(event->modifiers()))) {
         sendMouse(pos, 0, false, event->modifiers());
     } else if (event->buttons() & Qt::LeftButton && mClicks == 1) {
         if (pos.y() < 0 || pos.y() > viewport()->height()) {
@@ -1203,9 +1221,9 @@ void Terminal::mouseMoveEvent(QMouseEvent *event)
 
 void Terminal::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (mPressedButton > 0) {
-        sendMouse(event->position().toPoint(), mPressedButton, false, event->modifiers());
-        mPressedButton = 0;
+    if (mPressedButtons & event->button()) {
+        mPressedButtons &= ~event->button();
+        sendMouse(event->position().toPoint(), buttonNumber(event->button()), false, event->modifiers());
     } else if (event->button() == Qt::LeftButton) {
         copySelection();
     }
@@ -1218,10 +1236,8 @@ void Terminal::wheelEvent(QWheelEvent *event)
     mWheel += event->angleDelta().y();
     const int steps = mWheel / step;
     mWheel -= steps * step;
-    const bool isForProgram = mMouse != VTERM_PROP_MOUSE_NONE && !(event->modifiers() & Qt::ShiftModifier)
-                              && verticalScrollBar()->value() == verticalScrollBar()->maximum();
     for (int i = 0; i < qAbs(steps); i++) {
-        if (isForProgram) {
+        if (isForProgram(event->modifiers())) {
             sendMouse(event->position().toPoint(), steps > 0 ? 4 : 5, true, event->modifiers());
         } else if (mAlternate) { // Such as less, which has no use for the mouse
             for (int j = 0; j < linesPerStep; j++) {
@@ -1318,20 +1334,40 @@ void Terminal::copySelection() const
 
 QString Terminal::linkAt(const QPoint &pos) const
 {
-    const Place place = placeAt(pos, false);
-    const Line *one = line(place.row);
-    if (!one || !isInWord(lineText(*one, place.column, place.column + 1))) {
+    constexpr int longest = 4000;
+    auto isWord = [this](const Place &place) {
+        const Line *one = line(place.row);
+        return one && place.column < one->cells.size()
+               && (one->cells[place.column].width == 0 || isInWord(lineText(*one, place.column, place.column + 1)));
+    };
+    Place from = placeAt(pos, false);
+    if (!isWord(from)) {
         return QString();
     }
-    int from = place.column, to = place.column + 1;
-    while (from > 0 && isInWord(lineText(*one, from - 1, from))) {
-        from--;
+    Place to = from;
+    for (int i = 0; i < longest; i++) {
+        Place before{from.row, from.column - 1};
+        if (from.column == 0 && line(from.row - 1) && line(from.row - 1)->goesOn) {
+            before = {from.row - 1, mColumns - 1};
+        }
+        if (before.column < 0 || !isWord(before)) {
+            break;
+        }
+        from = before;
     }
-    while (to < one->cells.size() && isInWord(lineText(*one, to, to + 1))) {
-        to++;
+    for (int i = 0; i < longest; i++) {
+        const bool isLast = to.column + 1 >= mColumns && line(to.row)->goesOn;
+        const Place after = isLast ? Place{to.row + 1, 0} : Place{to.row, to.column + 1};
+        if (!isWord(after)) {
+            break;
+        }
+        to = after;
+    }
+    QString text;
+    for (qint64 row = from.row; row <= to.row; row++) {
+        text += lineText(*line(row), row == from.row ? from.column : 0, row == to.row ? to.column + 1 : mColumns);
     }
     static const QRegularExpression link(u"^(https?://\\S+|[^:]*[/.][^:]*(:\\d+){0,2})$"_s);
-    QString text = lineText(*one, from, to);
     while (text.endsWith(u'.') || text.endsWith(u':')) {
         text.chop(1);
     }

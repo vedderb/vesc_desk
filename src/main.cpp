@@ -28,8 +28,10 @@
 #include "version.h"
 #include <QApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QIcon>
+#include <QLockFile>
 #include <QProcess>
 #include <cstdio>
 #include <memory>
@@ -69,6 +71,8 @@ static void keepFilesFromPrograms()
     }
 }
 #endif
+
+constexpr int otherMs = 10000;
 
 // restart is set to the program that comes after this one, if any
 static int run(int argc, char *argv[], QString &restart)
@@ -115,8 +119,19 @@ static int run(int argc, char *argv[], QString &restart)
         }
         paths.append(QDir::cleanPath(info.absoluteFilePath()));
     }
-    if (activateOther(paths)) {
-        return 0;
+    QDir().mkpath(QFileInfo(lockPath()).path());
+    QLockFile lock(lockPath()); // Until this function ends
+    lock.setStaleLockTime(0);
+    QElapsedTimer timer;
+    timer.start();
+    do { // The other one can be starting now
+        if (activateOther(paths)) {
+            return 0;
+        }
+    } while (!lock.tryLock(100) && lock.error() == QLockFile::LockFailedError && timer.elapsed() < otherMs);
+    if (!lock.isLocked() && lock.error() == QLockFile::LockFailedError) {
+        fprintf(stderr, "%s runs already, but does not answer\n", APP_NAME);
+        return 1;
     }
 
     applyTheme(isLightWanted(), zoomWanted());

@@ -43,6 +43,7 @@ public:
     const RepoState &state() const { return mState; }
     bool hasState() const { return mHasState; }
     const FileChange *file(const QString &path) const;
+    bool contains(const QString &path) const { return path == mPath || path.startsWith(mPath + u'/'); } // A file or a folder
     QString place(bool withBranch = true) const; // Which repository, worktree and branch this is, in words
     QString comparedWith() const; // Such as "since main"
 

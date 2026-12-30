@@ -20,11 +20,13 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
+#include <QSettings>
 #include <QString>
 
 // Where the program keeps what it remembers
 QString configFolder();
 QString settingsFile(); // Of the window: which tabs are open and how it looks
+QSettings settings(); // What is in it
 
 // The file with the state of the tab for a set of repositories or for a folder. A saved tab is its own.
 QString stateFileFor(const QString &opened);

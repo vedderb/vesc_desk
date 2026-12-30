@@ -41,6 +41,11 @@ QString settingsFile()
     return configFolder() + u'/' + QStringLiteral(APP_NAME) + u".ini"_s;
 }
 
+QSettings settings()
+{
+    return QSettings(settingsFile(), QSettings::IniFormat);
+}
+
 QString stateFileFor(const QString &opened)
 {
     const QString path = QFileInfo(opened).absoluteFilePath();

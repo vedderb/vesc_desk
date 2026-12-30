@@ -604,6 +604,8 @@ int vterm_screen_get_cell(const VTermScreen *screen, VTermPos pos, VTermScreenCe
 int vterm_is_between_sequences(const VTerm *vt); // And characters
 int vterm_screen_get_cell_of(VTermScreen *screen, int altscreen, VTermPos pos, VTermScreenCell *cell);
 int vterm_state_is_continuation(const VTermState *state, int altscreen, int row);
+int vterm_state_count_resets(const VTermState *state); // Those by the terminal and by programs
+int vterm_state_has_bracketed_paste(const VTermState *state);
 VTermPos vterm_state_get_savedpos(const VTermState *state); // Where the cursor was before the altscreen
 // The modes that programs have set, as the sequences for that. They come after the text. Returns the length without the 0 at the end.
 size_t vterm_state_write_modes(const VTermState *state, char *buffer, size_t len);

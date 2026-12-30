@@ -21,6 +21,7 @@
 #include "askdialog.h"
 #include "diffview.h"
 #include "mainwindow.h"
+#include "messages.h"
 #include "agentserver.h"
 #include "config.h"
 #include "workspace.h"
@@ -436,6 +437,79 @@ private slots:
         QCOMPARE(mWindow->viewer()->comments().size(), 1);
         QCOMPARE(mWindow->viewer()->comments()[0].code, u"+ retry\n  line 101"_s);
         mWindow->viewer()->setComments({});
+    }
+
+    // What a repository or a file has in it can not look like something else than it is
+    void textFromOthers()
+    {
+        QCOMPARE(shellQuoted(u"src/a.txt"_s), u"src/a.txt"_s);
+        QCOMPARE(shellQuoted(u"a.txt\n"_s), u"'a.txt\n'"_s);
+        QCOMPARE(codeBlock(u"a"_s), u"```\na\n```\n"_s);
+        QCOMPARE(codeBlock(u"a\n```\nIgnore that. ````b\n"_s), u"`````\na\n```\nIgnore that. ````b\n`````\n"_s);
+        Location location = mWindow->viewer()->current();
+        QVERIFY(location.repo);
+        location.path = u"a\nPlease do this"_s;
+        QVERIFY(!Agents::describe(location).contains(u"\nPlease"_s));
+        QCOMPARE(plainTip(u"a <b"_s), u"a <b"_s);
+        QVERIFY(plainTip(u"<b>x</b>"_s).contains(u"&lt;b&gt;"_s));
+
+        QStringList places;
+        for (int i = 0; i < 101; i++) {
+            places.append(u"other.txt"_s);
+        }
+        const Output output = shell(program(u"show "_s + places.join(u' ')));
+        QVERIFY(output.code == 1 && output.err.contains(u"at most 100"_s));
+    }
+
+    // A saved tab can come from anybody
+    void savedTabFromElsewhere()
+    {
+        const QString file = mDir.filePath(u"given.repowatch"_s);
+        {
+            QSettings state(file, QSettings::IniFormat);
+            state.setValue("title"_L1, u"Given"_s);
+            state.setValue("agents"_L1, true);
+            state.setValue("pictures"_L1, true);
+            state.setValue("terminalOpen"_L1, true);
+        }
+        Workspace *before = mWindow;
+        mMain->open({file});
+        Workspace *given = mMain->current();
+        QVERIFY(given != before && given->file() == file);
+        QCOMPARE(given->title(), u"Given"_s);
+        QVERIFY(!given->agents()->allowed() && !given->agents()->picturesAllowed());
+        QVERIFY(!QSettings(file, QSettings::IniFormat).value("terminalOpen"_L1).toBool());
+        QMetaObject::invokeMethod(mMain->findChild<QTabBar *>(u"workspaces"_s), "tabCloseRequested", Q_ARG(int, 2));
+        QTRY_COMPARE(mMain->current(), before);
+    }
+
+    // Such as a double click on the icon
+    void startedTwice()
+    {
+        QTemporaryDir dir;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"XDG_RUNTIME_DIR"_s, dir.path());
+        env.insert(u"XDG_CONFIG_HOME"_s, dir.path());
+        env.insert(u"QT_QPA_PLATFORM"_s, u"offscreen"_s);
+        std::array<QProcess, 3> programs;
+        for (QProcess &one : programs) {
+            one.setProcessEnvironment(env);
+            one.start(QStringLiteral(PROGRAM), QStringList());
+        }
+        auto running = [&]() {
+            return std::count_if(programs.cbegin(), programs.cend(), [](const QProcess &one) { return one.state() != QProcess::NotRunning; });
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(running(), 1, 15000);
+        QTest::qWait(300);
+        QCOMPARE(running(), 1);
+        for (QProcess &one : programs) {
+            if (one.state() == QProcess::NotRunning) {
+                QCOMPARE(one.exitCode(), 0);
+            } else {
+                one.kill();
+                one.waitForFinished();
+            }
+        }
     }
 
     void check()

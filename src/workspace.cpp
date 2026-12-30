@@ -55,7 +55,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
-#include <QMessageBox>
+#include "messages.h"
 #include <QMimeData>
 #include <QPointer>
 #include <QProcess>
@@ -688,6 +688,13 @@ void Workspace::writeCommand([[maybe_unused]] const QString &command, [[maybe_un
 #endif
 }
 
+void Workspace::cancelCommand()
+{
+#ifdef HAS_TERMINAL
+    mTerminals->cancelCommand();
+#endif
+}
+
 bool Workspace::hasAgents() const
 {
 #ifdef HAS_TERMINAL
@@ -763,12 +770,12 @@ void Workspace::showDescription()
             delete mDescription;
         }
         const QString state = file.chopped(2) + u"repowatch"_s;
-        QSettings settings(state, QSettings::IniFormat);
-        if (!settings.contains("page"_L1)) {
-            settings.setValue("page"_L1, file);
-            settings.setValue("mode"_L1, int(PageTab::Both));
+        QSettings saved(state, QSettings::IniFormat);
+        if (!saved.contains("page"_L1)) {
+            saved.setValue("page"_L1, file);
+            saved.setValue("mode"_L1, int(PageTab::Both));
         }
-        settings.sync();
+        saved.sync();
         mDescription = new PageTab(state);
         mDescription->setDescription([this]() { return mReview->about(); });
         connect(mDescription, &PageTab::askWanted, this, &Workspace::ask);
@@ -830,7 +837,7 @@ bool Workspace::mayEnd()
 void Workspace::showFile(const QString &path, int line)
 {
     for (Repo *repo : mModel.repos()) {
-        if (path.startsWith(repo->path() + u'/')) {
+        if (repo->contains(path)) {
             Location location{repo, path.mid(repo->path().size() + 1), true};
             location.firstLine = location.lastLine = line;
             userMoved();
@@ -912,7 +919,7 @@ void Workspace::load()
     mAllowPictures->setChecked(mSettings.value("pictures"_L1, false).toBool());
     mAllowAgents->setChecked(mSettings.value("agents"_L1, false).toBool());
     // New tabs start with what was chosen last
-    const QSettings last(settingsFile(), QSettings::IniFormat);
+    const QSettings last = settings();
     auto choice = [&](QLatin1StringView name, const QVariant &normal) { return mSettings.value(name, last.value(name, normal)); };
     mModel.setOrder({choice("sortByName"_L1, false).toBool(), qMax(0, choice("olderHours"_L1, ListOrder().olderHours).toInt())});
     mUntracked = choice("untracked"_L1, true).toBool();
@@ -1169,7 +1176,7 @@ QString Workspace::place() const
 
 void Workspace::saveCopy()
 {
-    QString file = QFileDialog::getSaveFileName(this, tr("Save a Copy of This Tab"), QSettings(settingsFile(), QSettings::IniFormat).value("lastFolder"_L1).toString(),
+    QString file = QFileDialog::getSaveFileName(this, tr("Save a Copy of This Tab"), settings().value("lastFolder"_L1).toString(),
                                                 tr("%1 tabs (*.repowatch)").arg(QStringLiteral(APP_NAME)));
     if (file.isEmpty()) {
         return;
@@ -1179,22 +1186,22 @@ void Workspace::saveCopy()
     QFile::remove(file); // The dialog asked about it
     QFile copy(mSettings.fileName());
     if (!copy.copy(file)) {
-        QMessageBox::warning(this, tr("Save a Copy of This Tab"), copy.errorString());
+        warn(this, tr("Save a Copy of This Tab"), copy.errorString());
     }
 }
 
 void Workspace::saveSet()
 {
     QString file = QFileDialog::getSaveFileName(this, tr("Save as Repository Set"), !mSetFile.isEmpty() ? mSetFile
-                                                : QSettings(settingsFile(), QSettings::IniFormat).value("lastFolder"_L1).toString(), tr("Markdown (*.md)"), nullptr,
+                                                : settings().value("lastFolder"_L1).toString(), tr("Markdown (*.md)"), nullptr,
                                                 QFileDialog::DontConfirmOverwrite);
     if (file.isEmpty()) {
         return;
     }
     file += file.endsWith(".md"_L1, Qt::CaseInsensitive) ? QString() : u".md"_s;
-    if (QFileInfo::exists(file) && QMessageBox::question(this, tr("Save as Repository Set"),
+    if (QFileInfo::exists(file) && !confirm(this, tr("Save as Repository Set"),
             tr("%1 is there already. Add the repositories that are not in it? The rest of the file stays as it is.")
-            .arg(QFileInfo(file).fileName())) != QMessageBox::Yes) {
+            .arg(QFileInfo(file).fileName()))) {
         return;
     }
     QList<RepoSet::Entry> repos;
@@ -1203,15 +1210,15 @@ void Workspace::saveSet()
     }
     QString error;
     if (!addToRepoSet(file, repos, &error)) {
-        QMessageBox::warning(this, tr("Save as Repository Set"), error);
+        warn(this, tr("Save as Repository Set"), error);
     }
 }
 
 void Workspace::chooseFolder()
 {
-    const QString folder = QFileDialog::getExistingDirectory(this, tr("Add Folder"), QSettings(settingsFile(), QSettings::IniFormat).value("lastFolder"_L1).toString());
+    const QString folder = QFileDialog::getExistingDirectory(this, tr("Add Folder"), settings().value("lastFolder"_L1).toString());
     if (!folder.isEmpty()) {
-        QSettings(settingsFile(), QSettings::IniFormat).setValue("lastFolder"_L1, QFileInfo(folder).path());
+        settings().setValue("lastFolder"_L1, QFileInfo(folder).path());
         addFolders({folder});
     }
 }
@@ -1343,8 +1350,8 @@ void Workspace::addFolders(const QStringList &folders, bool offerMore)
                 offerRepos(found.inside.isEmpty() ? tr("This repository has other worktrees. Which ones do you want to add?")
                                                   : tr("Which repositories do you want to add?"), offers);
             } else if (!found.without.isEmpty() && found.inside.isEmpty()) {
-                QMessageBox::information(this, tr("Add Folder"), tr("There is no git repository in %1.")
-                                         .arg(QDir::toNativeSeparators(found.without.join(", "_L1))));
+                showMessage(this, QMessageBox::Information, tr("Add Folder"), tr("There is no git repository in %1.")
+                            .arg(QDir::toNativeSeparators(found.without.join(", "_L1))));
             }
         }, Qt::QueuedConnection);
     });
@@ -1368,7 +1375,7 @@ void Workspace::offerRepos(const QString &text, const QList<Offer> &offers)
             name += u"  (%1)"_s.arg(offer.note);
         }
         auto *item = new QListWidgetItem(name, list);
-        item->setToolTip(QDir::toNativeSeparators(offer.path));
+        item->setToolTip(plainTip(QDir::toNativeSeparators(offer.path)));
         item->setData(Qt::UserRole, offer.path);
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
         item->setCheckState(Qt::Unchecked);
@@ -1543,7 +1550,7 @@ void Workspace::setOrder(const ListOrder &order)
     mModel.setOrder(order);
     mUpdatingTree = false;
     selectCurrent();
-    QSettings last(settingsFile(), QSettings::IniFormat);
+    QSettings last = settings();
     last.setValue("sortByName"_L1, order.byName);
     last.setValue("olderHours"_L1, order.olderHours);
     save();
@@ -1557,7 +1564,7 @@ void Workspace::setUntracked(bool untracked)
         compare.untracked = untracked;
         repo->setCompare(compare);
     }
-    QSettings(settingsFile(), QSettings::IniFormat).setValue("untracked"_L1, untracked);
+    settings().setValue("untracked"_L1, untracked);
     save();
 }
 
