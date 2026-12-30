@@ -169,7 +169,8 @@ int RepoModel::olderCount(const QModelIndex &index) const
 
 Qt::ItemFlags RepoModel::flags(const QModelIndex &index) const
 {
-    return olderCount(index) > 0 ? Qt::ItemIsEnabled : QAbstractItemModel::flags(index);
+    // Dragging and the arrow keys go over the line, but it can be clicked
+    return olderCount(index) > 0 ? Qt::NoItemFlags : QAbstractItemModel::flags(index);
 }
 
 // Removes, moves and inserts single rows, so that the view keeps what is selected and where it is

@@ -227,9 +227,10 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     });
     connect(mTree->verticalScrollBar(), &QScrollBar::actionTriggered, this, &Workspace::userMoved);
     connect(mTree->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this](const QItemSelection &selected) {
-        if (!mUpdatingTree && !selected.isEmpty()) {
+        const QModelIndexList indexes = selected.indexes(); // Without those that can not be selected
+        if (!mUpdatingTree && !indexes.isEmpty()) {
             userMoved();
-            const QModelIndex index = selected.indexes().first();
+            const QModelIndex index = indexes.first();
             const FileChange *file = mModel.file(index);
             ActionLog::add(u"list"_s, {{u"repository"_s, mModel.repo(index)->path()}, {u"file"_s, file ? file->path : QString()}});
             showChanges(mModel.repo(index), file ? file->path : QString());

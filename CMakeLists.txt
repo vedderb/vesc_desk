@@ -102,6 +102,7 @@ if(BUILD_TESTING)
         target_link_libraries(test_${test} PRIVATE core Qt6::Test)
         set(names ${test})
         if(test MATCHES "live|window") # They wait a lot, so their functions run at the same time
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/test_${test}.cpp) # New ones run too
             file(STRINGS tests/test_${test}.cpp lines REGEX "^    void [a-zA-Z]+\\(\\)$")
             list(TRANSFORM lines REPLACE "^    void ([a-zA-Z]+)\\(\\)$" "${test}.\\1" OUTPUT_VARIABLE names)
         endif()

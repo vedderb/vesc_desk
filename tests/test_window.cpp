@@ -439,14 +439,15 @@ private slots:
     void olderFiles()
     {
         TempRepo temp;
-        const QDateTime now = QDateTime::currentDateTime();
-        const QList<std::pair<QString, int>> files{{u"src/b.txt"_s, 1}, {u"a.txt"_s, 5}, {u"z.txt"_s, 3000}, {u"lib/C.txt"_s, 4000}};
-        for (const auto &[name, minutes] : files) {
+        for (const QString &name : {u"a.txt"_s, u"z.txt"_s, u"lib/C.txt"_s}) {
             temp.write(name, "1\n");
-            QFile file(temp.path + u'/' + name);
-            QVERIFY(file.open(QIODevice::ReadWrite));
-            QVERIFY(file.setFileTime(now.addSecs(-60 * minutes), QFileDevice::FileModificationTime));
         }
+        temp.commit();
+        // Nobody knows when they were removed, so it was long ago. The times of files that exist can not be made older.
+        QVERIFY(QFile::remove(temp.path + u"/z.txt"_s) && QFile::remove(temp.path + u"/lib/C.txt"_s));
+        temp.write(u"a.txt"_s, "2\n");
+        QTest::qWait(20);
+        temp.write(u"src/b.txt"_s, "1\n");
         TempHome home;
         MainWindow main;
         main.show();
@@ -484,23 +485,39 @@ private slots:
         };
         window.setFollow(true);
         click(2);
-        QCOMPARE(shown(), u"src/b.txt a.txt 2 older files z.txt lib/C.txt"_s);
+        QCOMPARE(shown(), u"src/b.txt a.txt 2 older files lib/C.txt z.txt"_s);
         QVERIFY(window.follow()); // Nothing else is shown for it
+
+        // Dragging and the arrow keys go over the line, which is no file
+        auto current = [&]() { return window.viewer()->current().path; };
+        auto place = [&](int row) { return tree->visualRect(model->index(row, 0, model->index(0, 0))).center(); };
+        QTest::mousePress(tree->viewport(), Qt::LeftButton, Qt::NoModifier, place(0));
+        for (const int row : {1, 2, 3, 4, 3, 2, 1, 2}) {
+            QTest::mouseMove(tree->viewport(), place(row));
+            QVERIFY(row == 2 || current() == model->index(row, 0, model->index(0, 0)).data().toString());
+            QCOMPARE(tree->selectionModel()->selectedIndexes().size(), 1); // What is shown stays marked
+        }
+        QTest::mouseRelease(tree->viewport(), Qt::LeftButton, Qt::NoModifier, place(2));
+        click(1);
+        QTest::keyClick(tree, Qt::Key_Down);
+        QCOMPARE(current(), u"lib/C.txt"_s);
+        QTest::keyClick(tree, Qt::Key_Up);
+        QCOMPARE(current(), u"a.txt"_s);
+
         choose(u"File Name"_s);
         QCOMPARE(shown(), u"a.txt src/b.txt 2 older files lib/C.txt z.txt"_s);
         QVERIFY(model->index(2, 0, model->index(0, 0)).data(Qt::ToolTipRole).toString().contains(u"more than 1 day ago"_s));
         click(2);
         QCOMPARE(shown(), u"a.txt src/b.txt 2 older files"_s);
-        choose(u"After 1 week"_s);
+        choose(u"Never"_s);
         QCOMPARE(shown(), u"a.txt src/b.txt lib/C.txt z.txt"_s);
         choose(u"After 1 day"_s);
 
         // It moves up when it is written
         temp.write(u"z.txt"_s, "2\n");
         QTRY_COMPARE(shown(), u"a.txt src/b.txt z.txt 1 older file"_s);
-        temp.git({"add", "a.txt"});
         choose(u"Also Those That Git Does Not Track"_s);
-        QTRY_COMPARE(shown(), u"a.txt"_s);
+        QTRY_COMPARE(shown(), u"a.txt z.txt 1 older file"_s);
 
         // A new tab starts like this one
         TempRepo other;
