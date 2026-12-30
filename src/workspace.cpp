@@ -1107,6 +1107,22 @@ void Workspace::colorsChanged()
 
 QString Workspace::title() const
 {
+    const QString name = mSettings.value("name"_L1).toString();
+    return name.isEmpty() ? usualTitle() : name;
+}
+
+void Workspace::rename(const QString &name)
+{
+    if (name.isEmpty() || name == usualTitle()) {
+        mSettings.remove("name"_L1);
+    } else {
+        mSettings.setValue("name"_L1, name);
+    }
+    emit titleChanged();
+}
+
+QString Workspace::usualTitle() const
+{
     const QString title = mSetFile.isEmpty() ? mSettings.value("title"_L1).toString() : mSetTitle;
     return !title.isEmpty() ? title : mModel.repos().isEmpty() ? tr("Empty") : mModel.repos()[0]->name();
 }

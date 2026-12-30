@@ -20,9 +20,12 @@
 #ifndef TABBAR_H
 #define TABBAR_H
 
+#include <QPointer>
 #include <QTabBar>
 
-// The buttons that close the tabs get larger with the text, which those of Qt do not
+class QLineEdit;
+
+// The buttons that close the tabs get larger with the text, which those of Qt do not. Names can be edited where they are.
 class TabBar : public QTabBar
 {
     Q_OBJECT
@@ -30,13 +33,26 @@ class TabBar : public QTabBar
 public:
     using QTabBar::QTabBar;
 
+    void rename(int index, const QString &name, const QString &hint); // The hint is shown when it is empty
+
+signals:
+    void renamed(int index, const QString &name);
+
 protected:
     void changeEvent(QEvent *event) override;
+    bool eventFilter(QObject *object, QEvent *event) override; // Escape while a name is edited
     void tabInserted(int index) override;
-    void tabLayoutChange() override { updateGeometry(); } // Or what is next to it stays where it was
+    void tabLayoutChange() override;
+    void tabRemoved(int index) override;
 
 private:
     void sizeButton(int index);
+    void placeEditor();
+    void endRename(bool keep);
+
+    QPointer<QLineEdit> mEditor; // Only while a name is edited
+    QPointer<QWidget> mFocusBefore;
+    int mEdited = 0;
 };
 
 #endif // TABBAR_H

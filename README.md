@@ -23,7 +23,7 @@ has all shortcuts.
 
 **Tabs.** Home (Ctrl+H) is where you start, and **+** (Ctrl+T) opens another tab from anywhere. Each set of repositories or folder has its own tab at the top, with its own
 repositories, open files, position in them and comments. All of it is saved all the time, so that the next start goes on in the
-last tab, where you were. When there is a newer program than the one that runs, a button restarts it, which keeps everything too.
+last tab, where you were. Right-click a tab to rename it, which changes no file. When there is a newer program than the one that runs, a button restarts it, which keeps everything too.
 
 **Text size.** Ctrl+scroll, Ctrl++ and Ctrl+- make all text larger or smaller at once, and Ctrl+0 makes it normal again. The size
 is remembered.

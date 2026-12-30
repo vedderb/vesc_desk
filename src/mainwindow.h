@@ -28,11 +28,11 @@
 #include <QTimer>
 
 class QStackedWidget;
-class QTabBar;
 class QToolButton;
 class PageTab;
 class StartPage;
 class Tab;
+class TabBar;
 class Workspace;
 
 // Home, and a tab for each set of repositories, folder or page that is open. Which ones are open is remembered, and a new window
@@ -76,6 +76,7 @@ private:
     void makeMenu();
     void showMenu(const QPoint &corner);
     void showAddMenu();
+    void showTabMenu(const QPoint &pos);
     Tab *addTab(const QString &stateFile);
     void openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab);
     void tabChanged();
@@ -92,7 +93,7 @@ private:
     void saveLook(); // Where the window is, and the size of the text
     void saveLookSoon();
 
-    QTabBar *mTabs; // The first one is Home, and the others are as in the list
+    TabBar *mTabs; // The first one is Home, and the others are as in the list
     QStackedWidget *mPages;
     StartPage *mStart;
     Commands mAddCommands{this}; // What a new tab can be

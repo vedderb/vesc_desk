@@ -183,7 +183,7 @@ QList<RepoSetFile> findRepoSets(const QString &folder, const CancelFlag &cancel)
         if (!set.isEmpty()) {
             check(QFileInfo(set));
         } else if (count > 0 && QFileInfo(first).isDir()) { // Only a folder was opened
-            sets.append({file.filePath(), first, state.value("title"_L1).toString(), count,
+            sets.append({file.filePath(), first, state.value("name"_L1, state.value("title"_L1)).toString(), count,
                          file.lastModified().toMSecsSinceEpoch()});
         }
     }

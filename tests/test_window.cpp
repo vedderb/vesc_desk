@@ -20,7 +20,9 @@
 #include "askdialog.h"
 #include "markdownedit.h"
 #include "pagetab.h"
+#include "reposet.h"
 #include "reviewpanel.h"
+#include "tabbar.h"
 #include "mainmenu.h"
 #include "diffview.h"
 #include "config.h"
@@ -808,6 +810,70 @@ private slots:
         const QString above = QFileInfo(repo.path).path();
         main.open({above});
         QCOMPARE(main.current()->title(), QFileInfo(above).fileName());
+    }
+
+    void renameTab()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"a.md"_s, "a\n");
+        repo.commit();
+        const QString usual = QFileInfo(repo.path).fileName();
+        {
+            MainWindow main;
+            main.show();
+            QVERIFY(QTest::qWaitForWindowActive(&main));
+            main.open({repo.path});
+            auto *tabs = main.findChild<TabBar *>(u"workspaces"_s);
+            auto rename = [&](const QString &name, Qt::Key key) {
+                emit tabs->customContextMenuRequested(tabs->tabRect(1).center());
+                auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                QVERIFY(menu);
+                QCOMPARE(menu->actions().size(), 2);
+                QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(menu->actions()[0]).center());
+                auto *editor = main.findChild<QLineEdit *>(u"tabName"_s);
+                QVERIFY(editor);
+                QTest::qWait(50);
+                main.activateWindow(); // No window is active after a menu without a window manager
+                QTRY_VERIFY(editor->hasFocus());
+                QCOMPARE(editor->selectedText(), main.current()->title());
+                editor->clear();
+                QTest::keyClicks(editor, name);
+                QTest::keyClick(editor, key);
+                QVERIFY(!editor->isVisible());
+                QVERIFY(QApplication::focusWidget() && QApplication::focusWidget() != editor);
+                QTRY_VERIFY(!main.findChild<QLineEdit *>(u"tabName"_s));
+            };
+            rename(u"My & tab"_s, Qt::Key_Return);
+            QCOMPARE(main.current()->title(), u"My & tab"_s);
+            QCOMPARE(tabs->tabText(1), u"My && tab"_s);
+            rename(u"other"_s, Qt::Key_Escape);
+            QCOMPARE(main.current()->title(), u"My & tab"_s);
+            rename(QString(), Qt::Key_Return);
+            QCOMPARE(main.current()->title(), usual);
+            rename(u"Mine"_s, Qt::Key_Return);
+
+            // A page has the name of its file, and Home its own
+            main.open({repo.path + u"/a.md"_s});
+            emit tabs->customContextMenuRequested(tabs->tabRect(2).center());
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            QCOMPARE(menu->actions().size(), 1);
+            menu->close();
+            emit tabs->customContextMenuRequested(tabs->tabRect(0).center());
+            QVERIFY(!QApplication::activePopupWidget());
+
+            // Closing the tab or the window while a name is edited
+            tabs->rename(2, u"x"_s, QString());
+            main.closeTab(2);
+            QCOMPARE(main.current()->title(), u"Mine"_s);
+            tabs->rename(1, u"Mine"_s, usual);
+        }
+        MainWindow main;
+        main.show();
+        QCOMPARE(main.current()->title(), u"Mine"_s);
+        const QList<RepoSetFile> sets = findRepoSets(repo.path, {});
+        QVERIFY(std::any_of(sets.cbegin(), sets.cend(), [](const RepoSetFile &set) { return set.title == "Mine"_L1; }));
     }
 
     // Next to the last tab, also right after a start

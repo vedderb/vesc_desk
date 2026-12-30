@@ -69,6 +69,8 @@ public:
 
     QString file() const override { return mSettings.fileName(); }
     QString title() const override;
+    QString usualTitle() const; // Without a name from the user
+    void rename(const QString &name); // Empty for the usual title
     QString place() const override; // The file or the folder that this is for
     void readSet(bool all); // The file with the repositories, and also those that the user removed when it is opened by name
     void saveAll() override;

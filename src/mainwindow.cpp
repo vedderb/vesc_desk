@@ -137,6 +137,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     connect(restartButton, &QPushButton::clicked, this, &MainWindow::restart);
     connect(mTabs, &QTabBar::currentChanged, this, &MainWindow::tabChanged);
     connect(mTabs, &QTabBar::tabCloseRequested, this, &MainWindow::closeTab);
+    mTabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mTabs, &QTabBar::customContextMenuRequested, this, &MainWindow::showTabMenu);
+    connect(mTabs, &TabBar::renamed, this, [this](int index, const QString &name) {
+        if (auto *workspace = qobject_cast<Workspace *>(mOpen.value(index - 1))) {
+            workspace->rename(name);
+        }
+    });
     connect(mStart, &StartPage::addWanted, this, &MainWindow::chooseFolder);
     connect(mStart, &StartPage::openWanted, this, &MainWindow::chooseFile);
     connect(mStart, &StartPage::chosen, this, &MainWindow::openFile);
@@ -188,6 +195,7 @@ void MainWindow::keepTerminals()
 MainWindow::~MainWindow()
 {
     mLoading = true; // The tabs stay in the settings
+    mTabs->disconnect(this);
     qDeleteAll(mOpen);
 }
 
@@ -377,7 +385,8 @@ void MainWindow::updateTab(Tab *tab)
     const bool marked = mMarked.contains(tab);
     mTabs->setTabText(index, (marked ? u"● "_s : QString()) + tab->title().replace(u'&', "&&"_L1));
     mTabs->setTabTextColor(index, marked ? colors().noteLine : QColor());
-    mTabs->setTabToolTip(index, marked ? tr("An agent has something for you here") : QDir::toNativeSeparators(tab->place()));
+    mTabs->setTabToolTip(index, marked ? tr("An agent has something for you here") : QDir::toNativeSeparators(tab->place())
+                         + (qobject_cast<Workspace *>(tab) ? u'\n' + tr("Right-click to rename the tab") : QString()));
     if (tab == currentTab()) {
         setWindowTitle(tab->title() + u" – "_s + QStringLiteral(APP_NAME));
     }
@@ -402,6 +411,26 @@ void MainWindow::tabChanged()
         ActionLog::add(u"tab"_s, {{u"title"_s, tab ? tab->title() : u"Home"_s}});
     }
     saveTabs();
+}
+
+void MainWindow::showTabMenu(const QPoint &pos)
+{
+    const int index = mTabs->tabAt(pos);
+    Tab *tab = mOpen.value(index - 1);
+    if (!tab) {
+        return; // Home
+    }
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setToolTipsVisible(true);
+    if (const auto *workspace = qobject_cast<Workspace *>(tab)) { // The name of a page is that of its file
+        QAction *rename = menu->addAction(tr("Rename"), this, [this, index, workspace]() {
+            mTabs->rename(index, workspace->title(), workspace->usualTitle());
+        });
+        rename->setToolTip(tr("Only the name of the tab here. Folders and files keep theirs."));
+    }
+    menu->addAction(tr("Close"), this, [this, tab]() { closeTab(int(mOpen.indexOf(tab)) + 1); });
+    menu->popup(mTabs->mapToGlobal(pos));
 }
 
 void MainWindow::closeTab(int index)

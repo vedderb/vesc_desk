@@ -19,7 +19,11 @@
 
 #include "tabbar.h"
 #include "theme.h"
-#include <QEvent>
+#include <QApplication>
+#include <QKeyEvent>
+#include <QLineEdit>
+
+using namespace Qt::StringLiterals;
 
 void TabBar::sizeButton(int index)
 {
@@ -43,4 +47,74 @@ void TabBar::tabInserted(int index)
 {
     QTabBar::tabInserted(index);
     sizeButton(index);
+}
+
+void TabBar::tabRemoved(int index)
+{
+    endRename(false);
+    QTabBar::tabRemoved(index);
+}
+
+void TabBar::tabLayoutChange()
+{
+    updateGeometry(); // Or what is next to it stays where it was
+    placeEditor();
+}
+
+void TabBar::rename(int index, const QString &name, const QString &hint)
+{
+    constexpr int longest = 60;
+    endRename(true);
+    mEdited = index;
+    mFocusBefore = QApplication::focusWidget();
+    mEditor = new QLineEdit(name, window()); // It can be wider than the tab
+    mEditor->setObjectName(u"tabName"_s);
+    mEditor->setMaxLength(longest);
+    mEditor->setPlaceholderText(hint);
+    mEditor->setToolTip(tr("Enter keeps the name and Escape the one before. Leave it empty for the usual name."));
+    mEditor->installEventFilter(this);
+    connect(mEditor, &QLineEdit::editingFinished, this, [this]() { endRename(true); });
+    placeEditor();
+    mEditor->show();
+    mEditor->selectAll();
+    mEditor->setFocus();
+}
+
+void TabBar::placeEditor()
+{
+    if (mEditor) {
+        constexpr int least = 160;
+        const QRect tab = tabRect(mEdited);
+        mEditor->setGeometry(QRect(mapTo(window(), tab.topLeft()), QSize(qMax(tab.width(), qRound(least * textZoom())), tab.height())));
+    }
+}
+
+void TabBar::endRename(bool keep)
+{
+    if (!mEditor) {
+        return;
+    }
+    QLineEdit *editor = mEditor;
+    mEditor = nullptr; // Hiding it ends it too
+    if (editor->hasFocus() && mFocusBefore) {
+        mFocusBefore->setFocus();
+    }
+    editor->hide();
+    editor->deleteLater();
+    if (keep) {
+        emit renamed(mEdited, editor->text().trimmed());
+    }
+}
+
+bool TabBar::eventFilter(QObject *object, QEvent *event)
+{
+    const bool isKey = event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress;
+    if (object == mEditor && isKey && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+        event->accept(); // Not for a shortcut
+        if (event->type() == QEvent::KeyPress) {
+            endRename(false);
+        }
+        return true;
+    }
+    return QTabBar::eventFilter(object, event);
 }
