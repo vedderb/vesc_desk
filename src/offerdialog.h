@@ -22,7 +22,9 @@
 
 #include <QDialog>
 
+class QLineEdit;
 class QListWidget;
+class QPushButton;
 
 // Repositories that can be added, where the user chooses some
 class OfferDialog : public QDialog
@@ -33,14 +35,24 @@ public:
     struct Offer {
         QString path;
         QString note; // Such as the branch
+        qint64 changed = 0; // When its last commit was made, as in FileChange
     };
     OfferDialog(const QString &text, const QList<Offer> &offers, QWidget *parent);
 
 signals:
     void chosen(const QStringList &paths);
 
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
+
 private:
+    void filter();
+    void setLatestFirst(bool latestFirst);
+    QStringList checked() const; // Also those that the filter hides
+
+    QLineEdit *mFilter;
     QListWidget *mList;
+    QPushButton *mAdd;
 };
 
 #endif // OFFERDIALOG_H

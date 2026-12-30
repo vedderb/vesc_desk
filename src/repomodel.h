@@ -24,6 +24,7 @@
 #include <QAbstractItemModel>
 #include <QStyledItemDelegate>
 #include <QTreeView>
+#include <functional>
 
 // How the files are listed. Older ones are below a line that opens and closes them, so that what was changed long ago is not in
 // the way.
@@ -78,16 +79,39 @@ private:
     qint64 mNewest = 0; // When the last change of all repositories was
 };
 
-// The row of what is selected has its color over the whole width
+// The row of what is selected has its color over the whole width. Files that another program is for have its icon, see programFor(),
+// and a click on that opens them.
 class RepoTree : public QTreeView
 {
     Q_OBJECT
 
 public:
-    using QTreeView::QTreeView;
+    explicit RepoTree(QWidget *parent = nullptr);
+
+    // Gives the file of a row, or nothing when it has none that can be opened. The letter for what happened to it can be before the icon.
+    void setFiles(const std::function<QString(const QModelIndex &)> &fileOf, bool hasLetter, bool isLocal);
+    QRect iconRect(const QModelIndex &index) const; // Empty when it has none
+    bool isIconUnderMouse(const QModelIndex &index) const { return index == mUnderMouse; }
+
+signals:
+    void programWanted(const QModelIndex &index);
 
 protected:
     void drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    bool viewportEvent(QEvent *event) override;
+
+private:
+    QModelIndex iconAt(const QPoint &pos) const;
+    void setUnderMouse(const QModelIndex &index);
+
+    std::function<QString(const QModelIndex &)> mFileOf;
+    bool mHasLetter = false;
+    bool mIsLocal = true;
+    QPersistentModelIndex mUnderMouse, mPressed;
 };
 
 // Draws the parts of a row, from the right and from the left. Restores the painter at the end.
@@ -99,7 +123,9 @@ struct RowPainter {
     void drawRight(const QString &text, const QColor &color, int width); // The width is the least one, for columns
     void drawLeft(const QString &text, const QColor &color, const QFont &with, Qt::TextElideMode mode);
     void drawCounts(int added, int removed);
-    void drawFile(const FileChange &file, bool strong, bool dotted, bool selected); // Without its age
+    void drawFile(const FileChange &file, bool strong, bool dotted, bool selected, const RepoTree *tree = nullptr, const QModelIndex &index = {}); // Without its age
+    void drawProgram(const QString &file, const RepoTree *tree, const QModelIndex &index); // Its icon, when it has one
+    static int letterWidth(const QFontMetrics &metrics); // With the dot before it
     void drawRepo(const Repo *repo);
     int ageWidth() const { return metrics.horizontalAdvance(QStringLiteral("000 min")); }
 

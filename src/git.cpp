@@ -559,6 +559,11 @@ QString findRepository(const QString &folder)
     return line(runGit(folder, {u"rev-parse"_s, u"--show-toplevel"_s}));
 }
 
+qint64 lastCommitTime(const QString &path)
+{
+    return line(runGit(path, {u"log"_s, u"-1"_s, u"--no-show-signature"_s, u"--format=%ct"_s})).toLongLong() * 1000;
+}
+
 QList<Worktree> listWorktrees(const QString &path)
 {
     QList<Worktree> list;

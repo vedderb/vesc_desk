@@ -187,12 +187,12 @@ static QDataStream &operator>>(QDataStream &stream, SearchHit &hit)
 
 static QDataStream &operator<<(QDataStream &stream, const FoundRepos::Repo &repo)
 {
-    return stream << repo.path << repo.branch;
+    return stream << repo.path << repo.branch << repo.changed;
 }
 
 static QDataStream &operator>>(QDataStream &stream, FoundRepos::Repo &repo)
 {
-    return stream >> repo.path >> repo.branch;
+    return stream >> repo.path >> repo.branch >> repo.changed;
 }
 
 static QDataStream &operator<<(QDataStream &stream, const FoundRepos &found)

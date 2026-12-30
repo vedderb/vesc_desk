@@ -28,7 +28,9 @@
 #include "diffpanes.h"
 #include "comments.h"
 #include "config.h"
+#include "fileprogram.h"
 #include "filespanel.h"
+#include "offerdialog.h"
 #include "repomodel.h"
 #include "mainwindow.h"
 #include "pageview.h"
@@ -44,6 +46,7 @@
 #include <QToolButton>
 #include <QAbstractButton>
 #include <QAbstractItemModelTester>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QListWidget>
 #include <QMenu>
@@ -84,6 +87,8 @@ private:
         const QModelIndexList list = window.findChild<QTreeView *>()->selectionModel()->selectedIndexes();
         return list.isEmpty() ? QString() : list.first().data().toString();
     }
+
+    QList<QUrl> mOpened;
 
 private slots:
     void initTestCase()
@@ -430,6 +435,146 @@ private slots:
         QVERIFY(find(menu, u"Another Branch"_s));
         QVERIFY(menu->isVisible());
         menu->close();
+    }
+
+    // Those that can be added, by name or by age, and with a filter that forgets nothing
+    void offers()
+    {
+        TempHome home;
+        QWidget parent;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        auto *dialog = new OfferDialog(u"Which?"_s, {{u"/x/pump"_s, QString(), now - 1000}, {u"/x/Board"_s, u"rev2"_s, now - 9000000}, {u"/x/app"_s, QString(), 0},
+                                                     {u"/x/motor-board"_s, QString(), now - 60000000}}, &parent);
+        dialog->show();
+        auto *list = dialog->findChild<QListWidget *>();
+        const auto shown = [&]() {
+            QStringList names;
+            for (int i = 0; i < list->count(); i++) {
+                if (!list->item(i)->isHidden()) {
+                    names.append(list->item(i)->text());
+                }
+            }
+            return names;
+        };
+        const auto button = [&](const QString &text) {
+            const QList<QPushButton *> buttons = dialog->findChildren<QPushButton *>();
+            const auto found = std::find_if(buttons.cbegin(), buttons.cend(), [&](const QPushButton *one) { return one->text() == text; });
+            return found == buttons.cend() ? nullptr : *found;
+        };
+        QCOMPARE(shown(), QStringList({u"app"_s, u"Board  (rev2)"_s, u"motor-board"_s, u"pump"_s}));
+        QVERIFY(button(u"Add"_s) && !button(u"Add"_s)->isEnabled());
+
+        auto *filter = dialog->findChild<QLineEdit *>();
+        QTRY_VERIFY(filter->hasFocus());
+        QTest::keyClicks(filter, u"board"_s);
+        QCOMPARE(shown(), QStringList({u"Board  (rev2)"_s, u"motor-board"_s}));
+        QTest::keyClick(filter, Qt::Key_Down);
+        QTest::keyClick(list, Qt::Key_Space);
+        QVERIFY(button(u"Add 1"_s) && button(u"Add 1"_s)->isEnabled());
+        filter->setText(u"PUMP"_s);
+        QCOMPARE(shown(), QStringList{u"pump"_s});
+        list->item(3)->setCheckState(Qt::Checked);
+        filter->setText(u"rev2 bo"_s);
+        QCOMPARE(shown(), QStringList{u"Board  (rev2)"_s});
+
+        button(u"Latest"_s)->click();
+        QCOMPARE(shown(), QStringList{u"Board  (rev2)"_s});
+        filter->clear();
+        QCOMPARE(shown(), QStringList({u"pump"_s, u"Board  (rev2)"_s, u"motor-board"_s, u"app"_s}));
+        QSignalSpy chosen(dialog, &OfferDialog::chosen);
+        button(u"Add 2"_s)->click();
+        QCOMPARE(chosen.size(), 1);
+        QCOMPARE(chosen[0][0].toStringList(), QStringList({u"/x/pump"_s, u"/x/Board"_s}));
+
+        OfferDialog again(u"Which?"_s, {{u"/x/a"_s, QString(), 1}, {u"/x/b"_s, QString(), 2}}, &parent);
+        QCOMPARE(again.findChild<QListWidget *>()->item(0)->text(), u"b"_s); // As it was the last time
+        again.setAttribute(Qt::WA_DeleteOnClose, false);
+    }
+
+    void opened(const QUrl &url) { mOpened.append(url); }
+
+    // Files that another program is for have an icon that opens them
+    void programs()
+    {
+#ifdef Q_OS_LINUX
+        TempHome home;
+        const QString data = home.dir.path() + u"/data"_s;
+        qputenv("XDG_DATA_HOME", data.toUtf8());
+        const auto write = [&](const QString &name, const QByteArray &bytes) {
+            QDir().mkpath(QFileInfo(data + u'/' + name).path());
+            QFile file(data + u'/' + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(bytes);
+        };
+        QImage image(32, 32, QImage::Format_RGB32);
+        image.fill(Qt::magenta);
+        QDir().mkpath(data);
+        image.save(data + u"/board.png"_s);
+        write(u"mime/packages/board.xml"_s, "<?xml version=\"1.0\"?><mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">"
+              "<mime-type type=\"application/x-board\"><sub-class-of type=\"text/plain\"/><glob pattern=\"*.board\"/></mime-type>"
+              "<mime-type type=\"application/x-notes\"><sub-class-of type=\"text/plain\"/><glob pattern=\"*.notes\"/></mime-type></mime-info>");
+        write(u"applications/board.desktop"_s, "[Desktop Entry]\nName=Board Maker\nIcon=" + data.toUtf8() + "/board.png\nMimeType=application/x-board;\n[Desktop Action x]\nName=No\n");
+        write(u"applications/other.desktop"_s, "[Desktop Entry]\nName=Other\nMimeType=application/x-board;\n");
+        write(u"applications/editor.desktop"_s, "[Desktop Entry]\nName=Editor\nIcon=" + data.toUtf8() + "/board.png\nMimeType=text/plain;application/x-notes;\n");
+        write(u"applications/mimeinfo.cache"_s, "[MIME Cache]\napplication/x-board=gone.desktop;other.desktop;board.desktop;\napplication/x-notes=editor.desktop;\n");
+        write(u"applications/mimeapps.list"_s, "[Default Applications]\napplication/x-board=board.desktop;\n");
+        QCOMPARE(programFor(u"a/pump.board"_s).name, u"Board Maker"_s);
+        QVERIFY(programFor(u"a.notes"_s).name.isEmpty()); // Only text
+        for (const QString &name : {u"a.cpp"_s, u"a.md"_s, u"a.png"_s, u"a.txt"_s, u"board"_s, u".board"_s, u"a.unknown"_s, u"a.json"_s}) {
+            QVERIFY2(programFor(name).name.isEmpty(), qPrintable(name));
+        }
+
+        TempRepo repo;
+        repo.write(u"src/a.txt"_s, "a\n");
+        repo.write(u"src/pump.board"_s, "a\n");
+        repo.write(u"src/old.board"_s, "a\n");
+        repo.commit();
+        repo.write(u"src/a.txt"_s, "b\n");
+        repo.write(u"src/pump.board"_s, "b\n");
+        QFile::remove(repo.path + u"/src/old.board"_s);
+        Workspace window(home.dir.path() + u"/one.repowatch"_s);
+        window.resize(1000, 600);
+        window.addRepo(repo.path);
+        window.show();
+        QTRY_COMPARE(window.model()->rowCount(window.model()->index(0, 0)), 3);
+        QDesktopServices::setUrlHandler(u"file"_s, this, "opened");
+        const auto check = [&](RepoTree *tree, const QModelIndex &board, const QModelIndex &text) {
+            QVERIFY(board.isValid() && text.isValid());
+            QVERIFY(tree->iconRect(text).isEmpty());
+            const QRect icon = tree->iconRect(board);
+            QVERIFY(!icon.isEmpty() && tree->visualRect(board).contains(icon));
+            const QImage picture = tree->viewport()->grab().toImage();
+            QCOMPARE(picture.pixelColor(icon.center()), QColor(Qt::magenta));
+            const QString before = shown(window);
+            mOpened.clear();
+            QTest::mouseMove(tree->viewport(), icon.center());
+            QTRY_VERIFY(tree->isIconUnderMouse(board));
+            QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, icon.center());
+            QCOMPARE(mOpened, QList<QUrl>{QUrl::fromLocalFile(repo.path + u"/src/pump.board"_s)});
+            QCOMPARE(shown(window), before); // And nothing else happens
+            QTest::mousePress(tree->viewport(), Qt::LeftButton, Qt::NoModifier, icon.center());
+            QTest::mouseRelease(tree->viewport(), Qt::LeftButton, Qt::NoModifier, tree->visualRect(text).center());
+            QCOMPARE(mOpened.size(), 1);
+            QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, icon.center() + QPoint(3 * icon.width(), 0));
+            QCOMPARE(mOpened.size(), 1); // The name is as for all other files
+            QCOMPARE(window.viewer()->current().path, u"src/pump.board"_s);
+        };
+        Repo *one = window.model()->repos()[0];
+        window.showChanges(one, u"src/a.txt"_s);
+        QTRY_VERIFY(shown(window).contains(u'b'));
+        auto *changes = window.findChild<RepoTree *>();
+        QVERIFY(changes->iconRect(window.model()->find(one, u"src/old.board"_s)).isEmpty()); // It is gone
+        check(changes, window.model()->find(one, u"src/pump.board"_s), window.model()->find(one, u"src/a.txt"_s));
+
+        window.showList(Workspace::Files);
+        window.showChanges(one, u"src/a.txt"_s);
+        auto *files = window.findChild<FilesPanel *>()->findChild<RepoTree *>();
+        const auto *model = static_cast<const FilesModel *>(files->model());
+        QTRY_VERIFY(model->find(one, u"src/pump.board"_s).isValid());
+        files->expandAll();
+        check(files, model->find(one, u"src/pump.board"_s), model->find(one, u"src/a.txt"_s));
+        QDesktopServices::unsetUrlHandler(u"file"_s);
+#endif
     }
 
     // Only a command closes them

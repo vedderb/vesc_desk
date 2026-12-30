@@ -29,7 +29,7 @@
 
 using namespace Qt::StringLiterals;
 
-FilesPanel::FilesPanel(const RepoModel *repos, QWidget *parent) : QWidget(parent), mRepos(repos)
+FilesPanel::FilesPanel(const RepoModel *repos, bool isLocal, QWidget *parent) : QWidget(parent), mRepos(repos)
 {
     mPool.setMaxThreadCount(1);
     mPool.setExpiryTimeout(5000);
@@ -43,6 +43,8 @@ FilesPanel::FilesPanel(const RepoModel *repos, QWidget *parent) : QWidget(parent
     mTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mTree->setContextMenuPolicy(Qt::CustomContextMenu);
     mTree->setExpandsOnDoubleClick(false); // One click does it
+    mTree->setFiles([this](const QModelIndex &index) { return mModel.node(index)->isFolder || mModel.node(index)->repo ? QString() : mModel.node(index)->name; }, false, isLocal);
+    connect(mTree, &RepoTree::programWanted, this, [this](const QModelIndex &index) { emit programWanted(mModel.repo(index), mModel.path(index)); });
     setFocusProxy(mTree);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -274,5 +276,6 @@ void FilesDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     row.drawCounts(node->added, node->removed);
     row.rect.setRight(row.rect.right() - row.space);
     const bool strong = node->status != 0 || option.state & QStyle::State_Selected;
+    row.drawProgram(node->isFolder ? QString() : node->name, qobject_cast<const RepoTree *>(option.widget), index);
     row.drawLeft(node->name, strong ? c.title : c.text, node->status != 0 ? row.bold : row.font, Qt::ElideMiddle);
 }

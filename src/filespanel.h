@@ -37,7 +37,7 @@ class FilesPanel : public QWidget
     Q_OBJECT
 
 public:
-    explicit FilesPanel(const RepoModel *repos, QWidget *parent = nullptr);
+    FilesPanel(const RepoModel *repos, bool isLocal, QWidget *parent = nullptr);
     ~FilesPanel() override;
 
     void repoUpdated(Repo *repo);
@@ -48,6 +48,7 @@ public:
 signals:
     void opened(const Location &location, bool keep);
     void menuWanted(Repo *repo, const QString &path, bool isFolder, const QPoint &pos); // Without a path for the repository
+    void programWanted(Repo *repo, const QString &path); // To open it
     void changed(); // Which folders are open
 
 protected:

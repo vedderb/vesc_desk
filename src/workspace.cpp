@@ -26,6 +26,7 @@
 #include "config.h"
 #include "dialogs.h"
 #include "diffview.h"
+#include "fileprogram.h"
 #include "filespanel.h"
 #include "listbar.h"
 #include "menus.h"
@@ -215,6 +216,10 @@ QWidget *Workspace::makeLeft()
     mTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mTree->setContextMenuPolicy(Qt::CustomContextMenu);
     mTree->setExpandsOnDoubleClick(true);
+    mTree->setFiles([this](const QModelIndex &index) {
+        const FileChange *file = mModel.file(index);
+        return file && file->status != 'D' ? file->path : QString();
+    }, true, isLocal());
 
     mAllowAgents = new QPushButton(tr("Agents"));
     mAllowAgents->setAccessibleName(mAllowAgents->text());
@@ -262,7 +267,7 @@ QWidget *Workspace::makeLeft()
     folders->setSpacing(0);
     leftLayout->addWidget(mFolders);
     leftLayout->addWidget(mTree, 3);
-    mFiles = new FilesPanel(&mModel);
+    mFiles = new FilesPanel(&mModel, isLocal());
     mFiles->hide();
     leftLayout->addWidget(mFiles, 3);
     mReview = new ReviewPanel(&mModel);
@@ -338,6 +343,8 @@ void Workspace::connectList()
             showChanges(mModel.repo(index), file ? file->path : QString());
         }
     });
+    connect(mTree, &RepoTree::programWanted, this, [this](const QModelIndex &index) { openInProgram(mModel.repo(index), mModel.file(index)->path); });
+    connect(mFiles, &FilesPanel::programWanted, this, &Workspace::openInProgram);
     connect(mTree, &QTreeView::expanded, this, &Workspace::save);
     connect(mTree, &QTreeView::collapsed, this, &Workspace::save);
     connect(mTree, &QTreeView::customContextMenuRequested, this, &Workspace::showContextMenu);
@@ -1461,7 +1468,7 @@ void Workspace::addFolders(const QStringList &folders, bool offerMore)
             }
             QList<OfferDialog::Offer> offers;
             for (const FoundRepos::Repo &one : found.worktrees + found.inside) {
-                const OfferDialog::Offer offer{one.path, one.branch};
+                const OfferDialog::Offer offer{one.path, one.branch, one.changed};
                 auto known = [&](const auto &other) { return other.path == offer.path; };
                 auto shown = [&](const Repo *repo) { return repo->path() == offer.path; };
                 if (!std::any_of(offers.cbegin(), offers.cend(), known)
@@ -1796,6 +1803,14 @@ void Workspace::showContextMenu(const QPoint &pos)
     }
 }
 
+void Workspace::openInProgram(const Repo *repo, const QString &file)
+{
+    if (repo) {
+        ActionLog::add(u"program"_s, {{u"repository"_s, repo->path()}, {u"file"_s, file}});
+        QDesktopServices::openUrl(QUrl::fromLocalFile(repo->path() + u'/' + file));
+    }
+}
+
 void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
 {
     auto *menu = makeMenu(this);
@@ -1810,7 +1825,9 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
         addShowInFiles(menu, repo, file);
     }
     if (isLocal()) {
-        QAction *open = menu->addAction(tr("Open File"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+        const QString program = programFor(file).name;
+        QAction *open = menu->addAction(program.isEmpty() ? tr("Open File") : tr("Open in %1").arg(QString(program).replace(u'&', "&&"_L1)), this,
+                                        [this, repo = QPointer<Repo>(repo), file]() { openInProgram(repo, file); });
         open->setToolTip(tr("With the program that the system has for it"));
         open->setEnabled(exists);
     }

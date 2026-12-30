@@ -145,6 +145,7 @@ private:
     void selectInTree(Repo *repo, const QString &path, bool scroll);
     void selectCurrent(); // What the viewer shows
     void showContextMenu(const QPoint &pos);
+    void openInProgram(const Repo *repo, const QString &file);
     void showFileMenu(Repo *repo, const QString &path, const QPoint &pos);
     void addShowInFiles(QMenu *menu, Repo *repo, const QString &file);
     void showFolderMenu(Repo *repo, const QString &path, const QPoint &pos);
@@ -190,7 +191,7 @@ private:
     SideSplitter *mSplitter;
     TerminalPanel *mTerminals = nullptr;
     ChatPanel *mChats = nullptr;
-    QTreeView *mTree;
+    RepoTree *mTree;
     QPushButton *mView;
     QPushButton *mFollow;
     List mList = Changes;

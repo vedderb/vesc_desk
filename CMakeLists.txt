@@ -92,6 +92,7 @@ add_library(core STATIC
     src/diffpanes.cpp src/diffpanes.h
     src/location.cpp src/location.h
     src/listbar.cpp src/listbar.h
+    src/fileprogram.cpp src/fileprogram.h
     src/offerdialog.cpp src/offerdialog.h
     src/placespanel.cpp src/placespanel.h
     src/comments.cpp src/comments.h

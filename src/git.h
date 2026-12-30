@@ -123,6 +123,7 @@ struct Worktree {
 };
 
 QString findRepository(const QString &folder); // Top folder of the repository, empty when there is none
+qint64 lastCommitTime(const QString &path); // As in FileChange, and 0 when there is none
 QList<Worktree> listWorktrees(const QString &path); // Only those that exist
 struct Branch {
     QString name;

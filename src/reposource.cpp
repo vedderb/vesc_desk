@@ -69,7 +69,7 @@ FoundRepos RepoSource::find(const QStringList &folders, bool withWorktrees, cons
             found.repos.append(path);
             const QList<Worktree> worktrees = withWorktrees ? listWorktrees(path) : QList<Worktree>();
             for (const Worktree &worktree : worktrees) {
-                found.worktrees.append({worktree.path, worktree.branch});
+                found.worktrees.append({worktree.path, worktree.branch, lastCommitTime(worktree.path)});
             }
             continue;
         }
@@ -79,7 +79,7 @@ FoundRepos RepoSource::find(const QStringList &folders, bool withWorktrees, cons
         while (it.hasNext()) {
             const QString inside = it.next();
             if (QFileInfo::exists(inside + "/.git"_L1)) {
-                found.inside.append({QDir::cleanPath(inside), QString()});
+                found.inside.append({QDir::cleanPath(inside), QString(), lastCommitTime(inside)});
             }
         }
     }

@@ -19,11 +19,15 @@
 
 #include "repomodel.h"
 #include "dialogs.h"
+#include "fileprogram.h"
 #include "theme.h"
 #include <QDateTime>
 #include <QDir>
+#include <QHelpEvent>
 #include <QLocale>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QToolTip>
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
@@ -31,6 +35,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr qint64 recentMs = 60000; // Files that changed less than this ago are marked
+constexpr int rowMargin = 5;
 
 } // namespace
 
@@ -362,6 +367,92 @@ QVariant RepoModel::data(const QModelIndex &index, int role) const
     return QVariant();
 }
 
+RepoTree::RepoTree(QWidget *parent) : QTreeView(parent)
+{
+    setMouseTracking(true);
+}
+
+void RepoTree::setFiles(const std::function<QString(const QModelIndex &)> &fileOf, bool hasLetter, bool isLocal)
+{
+    mFileOf = fileOf;
+    mHasLetter = hasLetter;
+    mIsLocal = isLocal;
+}
+
+QRect RepoTree::iconRect(const QModelIndex &index) const
+{
+    const QString file = mFileOf && index.isValid() ? mFileOf(index) : QString();
+    if (file.isEmpty() || programFor(file).name.isEmpty()) {
+        return QRect();
+    }
+    const QFontMetrics metrics(font());
+    const QRect row = visualRect(index);
+    const int size = metrics.height();
+    return {row.left() + rowMargin + (mHasLetter ? RowPainter::letterWidth(metrics) : 0), row.center().y() - size / 2 + 1, size, size};
+}
+
+QModelIndex RepoTree::iconAt(const QPoint &pos) const
+{
+    const QModelIndex index = indexAt(pos);
+    return iconRect(index).adjusted(-1, -2, 1, 2).contains(pos) ? index : QModelIndex();
+}
+
+void RepoTree::setUnderMouse(const QModelIndex &index)
+{
+    if (index != mUnderMouse) {
+        mUnderMouse = index;
+        viewport()->update();
+    }
+}
+
+void RepoTree::mousePressEvent(QMouseEvent *event)
+{
+    mPressed = event->button() == Qt::LeftButton && mIsLocal ? iconAt(event->pos()) : QModelIndex();
+    if (!mPressed.isValid()) { // Or else the row stays as it is
+        QTreeView::mousePressEvent(event);
+    }
+}
+
+void RepoTree::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (!mPressed.isValid()) {
+        QTreeView::mouseReleaseEvent(event);
+    } else if (const QModelIndex index = std::exchange(mPressed, QPersistentModelIndex()); iconAt(event->pos()) == index) {
+        emit programWanted(index);
+    }
+}
+
+void RepoTree::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    if (!mIsLocal || !iconAt(event->pos()).isValid()) { // The first click opened it
+        QTreeView::mouseDoubleClickEvent(event);
+    }
+}
+
+void RepoTree::mouseMoveEvent(QMouseEvent *event)
+{
+    setUnderMouse(mIsLocal ? iconAt(event->pos()) : QModelIndex());
+    if (!mPressed.isValid()) {
+        QTreeView::mouseMoveEvent(event);
+    }
+}
+
+bool RepoTree::viewportEvent(QEvent *event)
+{
+    if (event->type() == QEvent::Leave) {
+        setUnderMouse(QModelIndex());
+    } else if (event->type() == QEvent::ToolTip) {
+        auto *help = static_cast<QHelpEvent *>(event);
+        if (const QModelIndex index = iconAt(help->pos()); index.isValid()) {
+            const QString name = programFor(mFileOf(index)).name;
+            QToolTip::showText(help->globalPos(), plainTip(mIsLocal ? tr("Open in %1").arg(name) : tr("A file for %1, on the other computer").arg(name)),
+                               viewport(), iconRect(index));
+            return true;
+        }
+    }
+    return QTreeView::viewportEvent(event);
+}
+
 void RepoTree::drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
     if (selectionModel()->isSelected(index)) {
@@ -374,7 +465,7 @@ void RepoTree::drawRow(QPainter *painter, const QStyleOptionViewItem &option, co
 }
 
 RowPainter::RowPainter(QPainter *painter, const QStyleOptionViewItem &option)
-    : painter(painter), rect(option.rect.adjusted(5, 0, -5, 0)), font(option.font), bold(option.font), metrics(option.font)
+    : painter(painter), rect(option.rect.adjusted(rowMargin, 0, -rowMargin, 0)), font(option.font), bold(option.font), metrics(option.font)
 {
     bold.setWeight(QFont::Medium);
     space = metrics.horizontalAdvance(u' ');
@@ -411,7 +502,27 @@ void RowPainter::drawCounts(int added, int removed)
     drawRight(added > 0 ? u"+%1"_s.arg(added) : QString(), colors().added, width);
 }
 
-void RowPainter::drawFile(const FileChange &file, bool strong, bool dotted, bool selected)
+int RowPainter::letterWidth(const QFontMetrics &metrics)
+{
+    return metrics.height() / 3 + metrics.horizontalAdvance(u'M') + 2 * metrics.horizontalAdvance(u' ');
+}
+
+void RowPainter::drawProgram(const QString &file, const RepoTree *tree, const QModelIndex &index)
+{
+    const QRect icon = tree ? tree->iconRect(index) : QRect();
+    if (!icon.isEmpty()) {
+        if (tree->isIconUnderMouse(index)) {
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(colors().lightest);
+            painter->drawRoundedRect(icon.adjusted(-2, -1, 2, 1), 3, 3);
+        }
+        programFor(file).icon.paint(painter, icon);
+        rect.setLeft(icon.right() + 1 + 2 * space);
+    }
+}
+
+void RowPainter::drawFile(const FileChange &file, bool strong, bool dotted, bool selected, const RepoTree *tree, const QModelIndex &index)
 {
     const Colors &c = colors();
     if (file.binary) {
@@ -435,6 +546,7 @@ void RowPainter::drawFile(const FileChange &file, bool strong, bool dotted, bool
     const int statusEnd = rect.left() + metrics.horizontalAdvance(u'M') + space;
     drawLeft(status, isNew ? c.added : file.status == 'D' || file.status == 'U' ? c.removed : c.muted, font, Qt::ElideRight);
     rect.setLeft(statusEnd);
+    drawProgram(file.path, tree, index);
 
     const qsizetype slash = file.path.lastIndexOf(u'/');
     QFont nameFont = strong ? bold : font;
@@ -515,7 +627,7 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         const bool recent = QDateTime::currentMSecsSinceEpoch() - file->changed < recentMs;
         const bool newest = model->isNewest(*file);
         row.drawRight(ageText(file->changed), recent || newest ? c.accentText : c.muted, row.ageWidth());
-        row.drawFile(*file, recent || newest, newest, selected);
+        row.drawFile(*file, recent || newest, newest, selected, qobject_cast<const RepoTree *>(option.widget), index);
     } else if (model->olderCount(index) > 0) {
         const double size = row.metrics.height() / 3.5;
         const QPointF middle(rect.left() + size / 2, rect.center().y() + 0.5);

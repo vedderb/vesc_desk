@@ -30,6 +30,7 @@ struct FoundRepos {
     struct Repo {
         QString path;
         QString branch; // When it is known
+        qint64 changed = 0; // When its last commit was made, as in FileChange
     };
     QStringList repos;
     QStringList without; // Folders that are in no repository

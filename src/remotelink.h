@@ -29,7 +29,7 @@
 // "repowatch link" here with SSH, which only connects its input and output to the local socket. So SSH does all that has to do with
 // who may connect, and no other port is open. The first thing in each direction is a line with JSON, and then messages come.
 
-constexpr int linkVersion = 4; // Both have to have the same one
+constexpr int linkVersion = 5; // Both have to have the same one
 constexpr char linkStart[] = "\nrepowatch link\n"; // What the shell there writes before it is not for us
 
 QString linkProgram(); // A link to this program, at a place that the other computer knows
