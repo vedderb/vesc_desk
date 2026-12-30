@@ -20,6 +20,7 @@
 #ifndef REMOTETAB_H
 #define REMOTETAB_H
 
+#include "programcopy.h"
 #include "remotelink.h"
 #include "sharedtab.h"
 #include "tab.h"
@@ -30,6 +31,7 @@
 #include <QTimer>
 #include <memory>
 
+class LowerPanel;
 class QLabel;
 class QPushButton;
 class QSplitter;
@@ -71,6 +73,12 @@ public:
     Terminal *current() const; // None when no terminal is shown
     void showTerminals(bool shown, bool byUser = true);
 
+    Program program = Program::own();
+    void updateProgram(); // The older one of the two, after a question
+
+signals:
+    void programReplaced(); // The one here
+
 protected:
     void focusInEvent(QFocusEvent *event) override;
 
@@ -85,6 +93,10 @@ private:
     };
 
     void readStart(); // Until the program at the other end answers
+    QJsonObject request() const;
+    void copyProgram(const QJsonObject &answer);
+    void copyEnded(const QString &error, bool restarts = false);
+    void offerUpdate();
     void handle(MessageLink::Type type, const QByteArray &bytes);
     void ended();
     void showState(const QString &text, bool canConnect);
@@ -110,26 +122,23 @@ private:
     void step(int by);
     void add();
     void closeTerminal(int index); // Asks when something runs in it
-    void showButton(); // For the chats of the tab in front
+    void placeChats();
 
     QString mFile;
     QString mId; // For the other program, also when it connects again
     QString mAddress;
     TabBar *mPlaceTabs;
-    QToolButton *mButton;
-    QWidget *mButtons; // It, and the one for the chats of each tab
     TabBar *mTabs; // The terminals of the one in front
     QToolButton *mAdd;
     QLabel *mState;
+    QPushButton *mUpdate; // When one of the two programs is newer
     QPushButton *mConnect;
     QLabel *mSummary; // What runs in the terminals while they are hidden
     QStackedWidget *mAll; // All of it, or what SSH asks
     QStackedWidget *mWork; // The tabs
     QSplitter *mParts; // They and the terminals
-    QWidget *mBottom;
+    LowerPanel *mLower;
     QStackedWidget *mStack; // The terminals
-    bool mOpen = false; // They
-    QByteArray mSizes; // Of the parts while they are
     Terminal *mQuestions = nullptr; // Of SSH, and what went wrong
     Shell *mSsh = nullptr;
     MessageLink *mLink = nullptr; // While it is connected
@@ -137,6 +146,10 @@ private:
     QByteArray mStart;
     QString mError; // From the other program
     bool mCanAsk = false;
+    Program mOther; // The one there
+    enum Copy { NoCopy, Get, Put } mCopy = NoCopy; // Of the program, instead of what is usual on a connection
+    QPointer<QObject> mCopying; // While it goes on
+    bool mIsReplaced = false; // The one here, which is used after a restart
     QString mRun; // Of the program there. When it is another one the terminals have other numbers.
 
     QTemporaryDir mFolder; // For what is open in the tabs. The other computer has it too.

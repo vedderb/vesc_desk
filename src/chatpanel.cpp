@@ -24,13 +24,13 @@
 #include "filelink.h"
 #include "location.h"
 #include "menus.h"
+#include "lowerpanel.h"
 #include "partsplitter.h"
 #include "remotechat.h"
 #include "repo.h"
 #include "repomodel.h"
 #include "symbols.h"
 #include "tabbar.h"
-#include "terminalpanel.h"
 #include "theme.h"
 #include <QDesktopServices>
 #include <QDir>
@@ -45,8 +45,8 @@
 
 using namespace Qt::StringLiterals;
 
-ChatPanel::ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *splitter, TerminalPanel *terminals)
-    : mModel(model), mTab(tab), mSplitter(splitter), mTerminals(terminals)
+ChatPanel::ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *splitter, bool isCopy)
+    : mModel(model), mTab(tab), mSplitter(splitter), mIsCopy(isCopy)
 {
     setObjectName(u"chats"_s);
     setAttribute(Qt::WA_StyledBackground);
@@ -104,11 +104,6 @@ ChatPanel::ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *s
             mSplitter->place(); // The files are always there
         }
     });
-    if (mTerminals) {
-        connect(mTerminals, &TerminalPanel::guestDraggedAway, this, [this]() { setOpen(false); });
-    } else {
-        mSide->hide(); // It is always at the right side
-    }
     setAtRight(true);
     showAgain();
     updateTabs();
@@ -132,7 +127,7 @@ int ChatPanel::find(const ChatPage *page) const
 
 ChatPage *ChatPanel::add(const QString &agent, const QString &repo, const QString &folder, const QString &session, const QString &id)
 {
-    auto *copy = mTerminals ? nullptr : new RemoteChat(agent, folder);
+    auto *copy = !mIsCopy ? nullptr : new RemoteChat(agent, folder);
     auto *page = new ChatPage(copy ? copy : new AgentChat(agent, folder, mTab));
     page->chat()->setSession(session);
     if (copy) {
@@ -329,7 +324,7 @@ void ChatPanel::openFile(const QString &path, int line)
     const auto repos = mModel->repos();
     const bool isShownHere = std::any_of(repos.cbegin(), repos.cend(), [&](const Repo *repo) { return repo->contains(clean); });
     // The text of a link can say something else, and the program for the file can do more than show it
-    if (isShownHere || !mTerminals || confirm(this, tr("Open a File"), tr("Open this file? It is not in a repository of this tab, so the program that the system has for it "
+    if (isShownHere || mIsCopy || confirm(this, tr("Open a File"), tr("Open this file? It is not in a repository of this tab, so the program that the system has for it "
                                                            "is started.\n%1").arg(visibleText(QDir::toNativeSeparators(clean))))) {
         emit fileWanted(clean, line);
     }
@@ -357,9 +352,9 @@ void ChatPanel::setOpen(bool open, bool giveFocus)
 void ChatPanel::setShown(bool shown)
 {
     if (mIsGuest) {
-        mTerminals->showGuest(shown);
+        mLower->showGuest(shown);
     } else {
-        setVisible(shown);
+        setVisible(shown && mAtRight);
         mSplitter->place();
     }
 }
@@ -391,16 +386,41 @@ void ChatPanel::setAtRight(bool right)
 
 void ChatPanel::settle()
 {
-    if (mAtRight != mIsGuest) {
+    const bool isGuest = mLower && !mAtRight;
+    if (isGuest == mIsGuest) {
         return;
     }
-    mIsGuest = !mAtRight;
+    mIsGuest = isGuest;
     if (mIsGuest) {
-        mTerminals->setGuest(this, mBar);
+        mLower->setGuest(this, mBar);
     } else {
-        mTerminals->setGuest(nullptr, nullptr);
-        mSplitter->addWidget(this);
+        leave();
     }
+}
+
+void ChatPanel::leave()
+{
+    mLower->setGuest(nullptr, nullptr);
+    mSplitter->addWidget(this);
+}
+
+void ChatPanel::setLower(LowerPanel *lower)
+{
+    if (lower == mLower) {
+        return;
+    }
+    if (std::exchange(mIsGuest, false)) {
+        leave();
+    }
+    if (mLower) {
+        mLower->disconnect(this);
+    }
+    mLower = lower;
+    if (mLower) {
+        connect(mLower, &LowerPanel::guestDraggedAway, this, [this]() { setOpen(false); });
+    }
+    settle();
+    setShown(mOpen);
 }
 
 void ChatPanel::showAgain()

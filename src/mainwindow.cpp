@@ -190,6 +190,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     connect(mStart, &StartPage::chosen, this, &MainWindow::openFile);
 #ifdef HAS_TERMINAL
     mHost = new RemoteHost(this);
+    connect(mHost, &RemoteHost::programReplaced, mRestartBar, &QWidget::show);
+    connect(mHost, &RemoteHost::restartWanted, this, &MainWindow::restart);
     mNearby = new Nearby(this);
     connect(mStart, &StartPage::computerWanted, this, &MainWindow::chooseComputer);
     connect(mStart, &StartPage::computerChosen, this, &MainWindow::openComputer);
@@ -388,7 +390,9 @@ Tab *MainWindow::addTab(const QString &stateFile)
     Tab *tab = nullptr;
 #ifdef HAS_TERMINAL
     if (!RemoteTab::addressIn(stateFile).isEmpty()) {
-        tab = new RemoteTab(stateFile);
+        auto *computer = new RemoteTab(stateFile);
+        connect(computer, &RemoteTab::programReplaced, mRestartBar, &QWidget::show);
+        tab = computer;
     } else
 #endif
     if (PageTab::pageIn(stateFile).isEmpty()) {

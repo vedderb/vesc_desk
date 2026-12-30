@@ -22,5 +22,6 @@
 
 // The date and the commit that this was built from, such as "2026-12-29 (0e62bc2)". There are no version numbers.
 const char *buildVersion();
+long long buildTime(); // Of the commit, in seconds since 1970
 
 #endif // VERSION_H

@@ -50,6 +50,8 @@ if(UNIX)
         src/remotelink.cpp src/remotelink.h
         src/remotesource.cpp src/remotesource.h
         src/remotetab.cpp src/remotetab.h
+        src/lowerpanel.cpp src/lowerpanel.h
+        src/programcopy.cpp src/programcopy.h
         src/sharedtab.cpp src/sharedtab.h
         src/terminalpanel.cpp src/terminalpanel.h)
 endif()
@@ -146,7 +148,7 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     set(tests git highlight actionlog search reposet live window page agents)
     if(UNIX)
-        list(APPEND tests terminal chat remote remoterepos remotechat)
+        list(APPEND tests terminal chat remote remoterepos remotechat update)
     endif()
     foreach(test ${tests})
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
@@ -179,7 +181,7 @@ if(BUILD_TESTING)
             target_compile_definitions(${user} PRIVATE FAKE_AGENT="$<TARGET_FILE:fakeagent>")
             add_dependencies(${user} fakeagent)
         endforeach()
-        foreach(user test_remote test_remoterepos test_remotechat picture)
+        foreach(user test_remote test_remoterepos test_remotechat test_update picture)
             target_compile_definitions(${user} PRIVATE PROGRAM="$<TARGET_FILE:${PROGRAM}>")
             add_dependencies(${user} ${PROGRAM})
         endforeach()

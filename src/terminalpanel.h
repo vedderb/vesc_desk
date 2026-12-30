@@ -22,20 +22,15 @@
 
 #include "codingagents.h"
 #include "filelink.h"
+#include "lowerpanel.h"
 #include <QDeadlineTimer>
 #include <QMap>
 #include <QPointer>
 #include <QTimer>
-#include <QVariantAnimation>
-#include <QWidget>
 #include <functional>
 
-class PartSplitter;
-class QBoxLayout;
 class QLabel;
 class QSettings;
-class QSplitter;
-class QStackedWidget;
 class QToolButton;
 class Repo;
 class RepoModel;
@@ -43,9 +38,9 @@ class Shell;
 class TabBar;
 class Terminal;
 
-// Terminals at the bottom of a tab. Only a button is there until it is clicked. Then they slide up below the button, which hides
-// them again. Each repository has one, and the user can add more. The shells start when they are seen for the first time.
-class TerminalPanel : public QWidget
+// Terminals at the bottom of a tab. Each repository has one, and the user can add more. The shells start when they are seen for the
+// first time.
+class TerminalPanel : public LowerPanel
 {
     Q_OBJECT
 
@@ -53,7 +48,6 @@ public:
     explicit TerminalPanel(const RepoModel *model, QWidget *parent = nullptr);
     ~TerminalPanel() override;
 
-    void setSplitter(QSplitter *splitter) { mSplitter = splitter; } // That has the panel as the last one
     void load(QSettings &settings); // When the repositories are there. Without anything saved each one gets a terminal.
     void save(QSettings &settings) const;
     void keep(const QString &tab); // What runs goes on in the program that replaces this one, as they were saved
@@ -62,18 +56,12 @@ public:
     void removeRepo(const Repo *repo); // Not when a program runs in its terminal
     void reset(); // One for each repository
 
-    bool isOpen() const { return mOpen; }
     void setOpen(bool open, bool takeFocus = true);
     void toggle(); // With the keyboard: also goes to the terminal when it is open already
     void openAt(const Repo *repo);
     Terminal *startAgent(const QString &agent, const QString &repo, const QString &folder); // claude or codex, in a terminal that is not used
     void setTab(const QString &id) { mTab = id; } // Before load
     void colorsChanged();
-
-    // Something else beside the terminals. Its button is beside theirs, and both are in the bar of the first one that is shown.
-    void addButton(QWidget *button);
-    void setGuest(QWidget *guest, QBoxLayout *bar); // nullptr takes it out, and then it needs another place
-    void showGuest(bool shown);
 
     struct Program {
         Terminal *terminal;
@@ -110,7 +98,6 @@ signals:
     void chatWanted(const QString &agent, const QString &repo, const QString &folder); // Instead of a terminal
     void agentStarted(); // By the user, who wants it to use this window
     void fileWanted(const QString &path, int line); // 0 for no line
-    void guestDraggedAway();
     void closed(); // The focus has to go somewhere else
 
 private:
@@ -142,23 +129,10 @@ private:
     bool isUntouched(const Page &page) const; // The user did not type in it and nothing runs in it
     int findUntouched(const QString &folder, const QWidget *except = nullptr) const; // That was opened there. -1 when there is none.
     QString programIn(const Page &page) const; // That runs now. Empty when the shell waits for a command.
-    int barHeight() const;
     bool isOnePerRepo() const;
-    bool isUp() const { return mOpen || mGuestShown; }
-    void updateParts(bool wasUp); // After one of them was shown or hidden
-    void showParts();
     void updateInBackground(); // Without those that ended
 
     const RepoModel *mModel;
-    QSplitter *mSplitter = nullptr;
-    PartSplitter *mParts; // The terminals and the guest
-    QWidget *mOwn; // The terminals with their bar
-    QBoxLayout *mBar;
-    QWidget *mGuest = nullptr;
-    QBoxLayout *mGuestBar = nullptr;
-    bool mGuestShown = false;
-    QWidget *mButtons;
-    QToolButton *mButton;
     QLabel *mSummary; // What runs while they can not be seen
     TabBar *mTabs;
     QToolButton *mAdd;
@@ -166,14 +140,10 @@ private:
     QToolButton *mReset;
     QString mTab;
     QMap<QString, QString> mInBackground; // Sessions of Claude Code from here that go on by themselves, and the names of their tabs
-    QStackedWidget *mStack;
     QList<Page> mPages; // As the tabs
-    QVariantAnimation mSlide;
     QTimer mTimer; // For the names of the programs
     QPointer<QTimer> mWriting; // While a command is written
     std::function<void(const QString &error)> mWritingDone;
-    bool mOpen = false;
-    int mHeight = 0; // When something is shown
 };
 
 #endif // TERMINALPANEL_H

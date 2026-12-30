@@ -25,6 +25,7 @@
 
 class ChatPage;
 class QSettings;
+class LowerPanel;
 class PartSplitter;
 class QBoxLayout;
 class QStackedWidget;
@@ -32,7 +33,6 @@ class QToolButton;
 class Repo;
 class RepoModel;
 class TabBar;
-class TerminalPanel;
 
 // The chats of a tab with coding agents, at the right side of the files or below beside the terminals. The panel is hidden until a
 // chat is started. An agent starts when its chat is seen for the first time.
@@ -41,8 +41,9 @@ class ChatPanel : public QWidget
     Q_OBJECT
 
 public:
-    // The splitter has the files. Without terminals the agents run on another computer, where those are too.
-    ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *splitter, TerminalPanel *terminals);
+    // The splitter has the files. The agents of a copy run on another computer.
+    ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *splitter, bool isCopy);
+    void setLower(LowerPanel *lower); // Where they are when they are not at the right side. None while another tab uses it.
     ~ChatPanel() override;
 
     QToolButton *button() const { return mButton; } // Shows and hides the panel. It is for another place, where it is always seen.
@@ -95,12 +96,14 @@ private:
 
     void setAtRight(bool right);
     void settle(); // In its place
+    void leave(); // The place below
     void setShown(bool shown);
 
     const RepoModel *mModel;
     const QString mTab;
     PartSplitter *mSplitter;
-    TerminalPanel *mTerminals; // nullptr for another computer
+    LowerPanel *mLower = nullptr;
+    bool mIsCopy;
     QBoxLayout *mBar;
     QToolButton *mButton;
     TabBar *mTabs;

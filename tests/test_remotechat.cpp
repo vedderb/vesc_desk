@@ -23,6 +23,7 @@
 #include "chatentries.h"
 #include "chatpage.h"
 #include "chatpanel.h"
+#include "lowerpanel.h"
 #include "remotechat.h"
 #include "remotelink.h"
 #include "sharedtab.h"
@@ -37,6 +38,7 @@
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSplitter>
 #include <QSignalSpy>
 #include <QTimer>
 #include <QToolButton>
@@ -85,6 +87,16 @@ class TestRemoteChat : public QObject, private TwoWindows
             one.isThere = other.isThere;
             return hasPictures && one == other;
         });
+    }
+
+    static QToolButton *side(const ChatPanel *panel) // The button that puts them somewhere else
+    {
+        for (auto *button : panel->findChildren<QToolButton *>()) {
+            if (button->toolTip().startsWith("Put the chats"_L1)) {
+                return button;
+            }
+        }
+        return nullptr;
     }
 
 private slots:
@@ -439,9 +451,29 @@ private slots:
         QTRY_VERIFY(there() && chat(there()) && chat(there())->state() == AgentChat::Idle);
         QTRY_COMPARE(chat(there())->entries().size(), chat(find(file))->entries().size());
         QVERIFY(!chat(there())->entries().isEmpty());
+        // Only the chats of the tab in front are beside the terminals
+        auto *bottom = mTab->findChild<LowerPanel *>();
+        ChatPanel *second = there()->chats();
+        second->setOpen(true);
+        side(second)->click();
+        QTRY_VERIFY(bottom->isAncestorOf(second) && second->isVisible());
+        QTest::qWait(200);
+        const int up = bottom->height();
         places->setCurrentIndex(0);
+        QVERIFY(!bottom->isAncestorOf(second) && !second->isVisible());
+        QTRY_VERIFY(bottom->height() < 50);
+        side(there()->chats())->click();
+        there()->chats()->setOpen(true);
+        QTRY_COMPARE(bottom->height(), up);
+        places->setCurrentIndex(1);
+        QVERIFY(bottom->isAncestorOf(second));
+        QTest::qWait(200);
+        QVERIFY(second->isVisible());
+        QCOMPARE(bottom->height(), up);
         mMain->closeTab(int(mMain->workspaces().indexOf(find(file))) + 1);
         QTRY_COMPARE(places->count(), 1);
+        QTRY_VERIFY(there() && bottom->isAncestorOf(there()->chats()));
+        side(there()->chats())->click();
     }
 
     void drafts()
@@ -543,6 +575,113 @@ private slots:
         dialog->findChild<QPlainTextEdit *>()->setPlainText(u"In the chat"_s);
         QTest::mouseClick(button(dialog, u"Send"_s), Qt::LeftButton);
         QTRY_VERIFY(lastText(chat(here())).startsWith(u"Got: In the chat"_s));
+    }
+
+    // Hidden terminals leave their place to the files, as in the window here
+    void hideTerminals()
+    {
+        auto *button = mTab->findChild<QToolButton *>(u"terminalButton"_s);
+        auto *bottom = mTab->findChild<QWidget *>(u"terminals"_s);
+        QVERIFY(button && bottom);
+        there()->chats()->setOpen(true);
+        mTab->showTerminals(true); // It was not seen yet, and opens them when it comes
+        QTRY_VERIFY(mTab->current());
+        QTest::qWait(300);
+        mTab->showTerminals(false);
+        QTest::qWait(300);
+        const int closed = bottom->height(), all = there()->height();
+        QVERIFY(closed < 50);
+        for (int i = 0; i < 3; i++) {
+            button->click();
+            QTRY_VERIFY(mTab->current());
+            QTRY_VERIFY(bottom->height() > 100);
+            QTest::qWait(200);
+            auto *splitter = qobject_cast<QSplitter *>(bottom->parentWidget());
+            QVERIFY(splitter && splitter->handle(1)->isEnabled());
+            const QPoint middle = splitter->handle(1)->rect().center();
+            const int before = bottom->height(), by = i == 1 ? 60 : -60;
+            QTest::mousePress(splitter->handle(1), Qt::LeftButton, {}, middle);
+            QTest::mouseMove(splitter->handle(1), middle + QPoint(0, by));
+            QTest::mouseRelease(splitter->handle(1), Qt::LeftButton, {}, middle);
+            QVERIFY(bottom->height() != before);
+            QTest::qWait(100);
+            button->click();
+            QTRY_COMPARE(bottom->height(), closed);
+            QCOMPARE(there()->height(), all);
+        }
+    }
+
+    // Beside the terminals, or there alone. Each window has its own place for them.
+    void chatsBelow()
+    {
+        auto *bottom = mTab->findChild<LowerPanel *>();
+        ChatPanel *chats = there()->chats();
+        mTab->showTerminals(false);
+        chats->setOpen(true);
+        QVERIFY(there()->isAncestorOf(chats));
+        QTest::qWait(300);
+        const int closed = bottom->height();
+        QVERIFY(side(chats) && !side(chats)->isHidden());
+        side(chats)->click();
+        QVERIFY(bottom->isAncestorOf(chats));
+        QTRY_VERIFY(chats->isVisible() && chats->height() > 150);
+        QCOMPARE(chats->width(), bottom->width());
+        QVERIFY(here()->isAncestorOf(here()->chats()) && !here()->terminals()->isAncestorOf(here()->chats()));
+        QVERIFY(bottom->isAncestorOf(chats->button()) && chats->button()->isVisible());
+
+        // It works there as at the side
+        page(there())->setDraft(QString());
+        input(there())->setFocus();
+        QTest::keyClicks(input(there()), u"from below"_s);
+        QTRY_COMPARE(page(here())->draft(), u"from below"_s);
+        QTest::keyClick(input(there()), Qt::Key_Return);
+        QTRY_COMPARE(lastText(chat(here())), u"Got: from below"_s);
+        QTRY_COMPARE(chat(there())->state(), AgentChat::Idle);
+
+        // Both, and then the terminals are hidden
+        mTab->showTerminals(true);
+        QTRY_VERIFY(mTab->current());
+        QTRY_VERIFY(mTab->current()->isVisible() && mTab->current()->height() > 100);
+        QVERIFY(chats->isVisible() && chats->width() < bottom->width());
+        const auto count = here()->terminals()->shared().size();
+        mTab->activateWindow();
+        QTRY_VERIFY(mTab->isActiveWindow());
+        input(there())->setFocus();
+        QTest::keyClick(input(there()), Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier); // Of the terminals
+        QTest::qWait(300);
+        QCOMPARE(here()->terminals()->shared().size(), count);
+        const int up = bottom->height();
+        mTab->showTerminals(false);
+        QTest::qWait(300);
+        QCOMPARE(bottom->height(), up);
+        QCOMPARE(chats->width(), bottom->width());
+        chats->setOpen(false);
+        chats->setOpen(false);
+        QTRY_COMPARE(bottom->height(), closed);
+        chats->setOpen(true);
+        QTRY_COMPARE(bottom->height(), up);
+
+        // Gray without the connection, and in the same place later
+        cut();
+        QTRY_VERIFY(!mTab->isConnected());
+        QVERIFY(!input(there())->isEnabled());
+        QTRY_VERIFY(mTab->isConnected() && there()->isEnabled());
+        QVERIFY(input(there())->isEnabled());
+        mTab->saveAll();
+        const QString file = mTab->file();
+        mTab.reset();
+        mTab = std::make_unique<RemoteTab>(file);
+        mTab->resize(1000, 600);
+        mTab->show();
+        QTRY_VERIFY(there() && chat(there()) && chat(there())->state() == AgentChat::Idle);
+        bottom = mTab->findChild<LowerPanel *>();
+        QVERIFY(bottom->isAncestorOf(there()->chats()));
+        QTRY_VERIFY(there()->chats()->isVisible());
+        QTRY_COMPARE(bottom->height(), up);
+        side(there()->chats())->click();
+        QVERIFY(there()->isAncestorOf(there()->chats()));
+        QTRY_VERIFY(there()->chats()->isVisible());
+        QTRY_COMPARE(bottom->height(), closed);
     }
 
     void closeTerminals()

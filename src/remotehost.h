@@ -21,6 +21,7 @@
 #define REMOTEHOST_H
 
 #include "git.h"
+#include "programcopy.h"
 #include "remotelink.h"
 #include "sharedtab.h"
 #include <QElapsedTimer>
@@ -62,9 +63,12 @@ public:
 
     // Whether what is at the other end of a socket was started by the SSH server. Tests have none.
     std::function<bool(qintptr socket)> comesFromSsh;
+    Program program = Program::own();
 
 signals:
     void changed(); // Who is connected
+    void programReplaced(); // By a newer one from another computer
+    void restartWanted(); // To use it
 
 private:
     struct Watched {
@@ -92,6 +96,8 @@ private:
         QString owner; // The client that decides the size, as the user typed there last. Otherwise this window does.
     };
 
+    void sendProgram(QLocalSocket *socket);
+    void takeProgram(QLocalSocket *socket, const QJsonObject &about);
     void handle(Client *client, MessageLink::Type type, const QByteArray &bytes);
     void remove(Client *client, bool canComeBack = true);
     void release(const QString &owner);

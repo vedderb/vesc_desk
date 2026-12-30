@@ -535,7 +535,8 @@ private slots:
             splitter.setOrientation(Qt::Vertical);
             splitter.addWidget(files);
             splitter.addWidget(terminals);
-            auto *panel = new ChatPanel(&model, u"tab"_s, files, terminals);
+            auto *panel = new ChatPanel(&model, u"tab"_s, files, false);
+            panel->setLower(terminals);
             terminals->addButton(panel->button());
             terminals->load(settings);
             panel->load(settings);

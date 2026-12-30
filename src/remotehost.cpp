@@ -34,6 +34,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QApplication>
+#include <QTimer>
 #include <QJsonDocument>
 #include <QUrl>
 #include <QUuid>
@@ -184,8 +186,16 @@ void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
     } else if (!comesFromSsh || !comesFromSsh(socket->socketDescriptor())) {
         refuse(tr("Only connections from the SSH server of the computer are let in."));
         return;
+    } else if (request["getProgram"_L1].toBool()) {
+        sendProgram(socket);
+        return;
+    } else if (request["putProgram"_L1].isObject()) {
+        takeProgram(socket, request);
+        return;
     } else if (request["version"_L1].toInt() != linkVersion) {
-        refuse(tr("The two computers have different versions of RepoWatch. Use the latest one on both."));
+        answer({{u"ok"_s, false}, {u"text"_s, tr("The two computers have different versions of RepoWatch. Use the latest one on both.")},
+                {u"program"_s, program.toJson()}});
+        socket->disconnectFromServer();
         return;
     }
     socket->disconnect(); // It was for the commands of agents before
@@ -210,12 +220,59 @@ void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
     };
     connect(client->link, &MessageLink::broken, this, end, Qt::QueuedConnection);
     connect(socket, &QLocalSocket::disconnected, this, end, Qt::QueuedConnection);
-    answer({{u"ok"_s, true}, {u"run"_s, mRun}});
+    answer({{u"ok"_s, true}, {u"run"_s, mRun}, {u"program"_s, program.toJson()}});
     mTimer.start();
     update();
     tell(client.get());
     emit changed();
     QMetaObject::invokeMethod(client->link, &MessageLink::read, Qt::QueuedConnection); // What came with the request
+}
+
+// The user asked for these two on the other computer, see RemoteTab
+void RemoteHost::sendProgram(QLocalSocket *socket)
+{
+    socket->disconnect();
+    connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+    const QByteArray hash = program.system.isEmpty() ? QByteArray() : FileSender::hashOf(program.file);
+    const QJsonObject object{{u"ok"_s, !hash.isEmpty()}, {u"text"_s, tr("RepoWatch there can not be read.")},
+                             {u"size"_s, QFileInfo(program.file).size()}, {u"hash"_s, QString::fromLatin1(hash.toHex())}};
+    socket->write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
+    if (hash.isEmpty()) {
+        socket->disconnectFromServer();
+    } else {
+        new FileSender(socket, program.file);
+    }
+}
+
+void RemoteHost::takeProgram(QLocalSocket *socket, const QJsonObject &request)
+{
+    socket->disconnect();
+    connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+    auto answer = [socket](bool ok, const QString &text, bool restarts) {
+        const QJsonObject object{{u"ok"_s, ok}, {u"text"_s, text}, {u"restarts"_s, restarts}};
+        socket->write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
+    };
+    if (!Program::from(request["program"_L1].toObject()).canReplace(program)) {
+        answer(false, tr("RepoWatch there is not older, or it can not be replaced."), false);
+        socket->disconnectFromServer();
+        return;
+    }
+    const QJsonObject about = request["putProgram"_L1].toObject();
+    auto *receiver = new ProgramReceiver(socket, program.file, about["size"_L1].toInteger(), QByteArray::fromHex(about["hash"_L1].toString().toLatin1()));
+    connect(receiver, &ProgramReceiver::ended, this, [this, answer, socket](const QString &error) {
+        const QList<Workspace *> tabs = mWindow->workspaces();
+        const bool isBusy = QApplication::activeModalWidget() || std::any_of(tabs.cbegin(), tabs.cend(), [](const Workspace *tab) { return !tab->chats()->working().isEmpty(); });
+        answer(error.isEmpty(), error, !isBusy);
+        socket->disconnectFromServer();
+        if (error.isEmpty()) {
+            program.canBeReplaced = false; // This one runs until the restart
+            emit programReplaced();
+            if (!isBusy) {
+                QTimer::singleShot(300, this, &RemoteHost::restartWanted); // When the answer is on its way
+            }
+        }
+    });
+    answer(true, QString(), false); // It can come
 }
 
 void RemoteHost::remove(Client *client, bool canComeBack)

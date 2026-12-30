@@ -231,6 +231,7 @@ private slots:
         QTRY_VERIFY(mTab->isConnected() && mTab->workspace());
         QVERIFY(!mTab->current()); // They are hidden, as here
         mTab->showTerminals(true);
+        QTest::qWait(300); // It slides up
         mTab->findChild<QSplitter *>()->setSizes({100, 900}); // Larger than here
         QTRY_VERIFY(mTab->current());
         QCOMPARE(mMain->host()->names().size(), 1);

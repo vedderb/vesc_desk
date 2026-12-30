@@ -24,7 +24,6 @@
 #include "dialogs.h"
 #include "filelink.h"
 #include "menus.h"
-#include "partsplitter.h"
 #include "repo.h"
 #include "repomodel.h"
 #include "shell.h"
@@ -50,9 +49,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-constexpr int slideMs = 120;
 constexpr int programMs = 1000;
-constexpr double normalPart = 0.4; // Of the tab
 
 constexpr int agentStartMs = 30000;
 constexpr int agentGoneMs = 3000;
@@ -75,30 +72,10 @@ QString problemWith(const QString &command)
              .arg(QString::number(*wrong, 16).toUpper(), 4, QChar(u'0'));
 }
 
-// The style allows less than the text needs, but the tabs should get narrow and not this
-QWidget *keepWidth(QWidget *button)
-{
-    auto *widget = new QWidget;
-    widget->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-    auto *layout = new QHBoxLayout(widget);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
-    layout->addWidget(button);
-    return widget;
-}
-
 } // namespace
 
-TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(parent), mModel(model)
+TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : LowerPanel(parent), mModel(model)
 {
-    setObjectName(u"terminals"_s);
-    setAttribute(Qt::WA_StyledBackground);
-    mButton = new QToolButton;
-    mButton->setObjectName(u"terminalButton"_s);
-    mButton->setText(tr("Terminal"));
-    mButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    mButton->setArrowType(Qt::UpArrow);
-    mButton->setToolTip(tr("Show or hide the terminals (F12). Programs in them go on when they are hidden."));
     mSummary = new QLabel;
     mSummary->setObjectName(u"hint"_s);
     mSummary->setTextFormat(Qt::PlainText);
@@ -121,49 +98,23 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
     mReset->setText(tr("One per Repository"));
     mReset->setToolTip(tr("Close the other terminals, so that each repository has one. Chats stay as they are."));
 
-    mButtons = keepWidth(mButton);
-    mBar = new QHBoxLayout;
-    mBar->setContentsMargins(4, 0, 4, 0);
-    mBar->setSpacing(4);
-    mBar->addWidget(mButtons);
-    mBar->addWidget(mTabs);
-    mBar->addWidget(mAdd);
-    mBar->addWidget(mAgent);
-    mBar->addWidget(mSummary, 1);
-    mBar->addStretch();
-    mBar->addWidget(keepWidth(mReset));
-    mStack = new QStackedWidget;
-    mStack->setMinimumHeight(1); // It slides
-    mStack->hide();
-    mOwn = new QWidget;
-    auto *own = new QVBoxLayout(mOwn);
-    own->setContentsMargins(0, 0, 0, 0);
-    own->setSpacing(0);
-    own->addLayout(mBar);
-    own->addWidget(mStack, 1);
-    mParts = new PartSplitter(0.5);
-    mParts->addWidget(mOwn);
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(mParts);
-    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    bar()->addWidget(mTabs);
+    bar()->addWidget(mAdd);
+    bar()->addWidget(mAgent);
+    bar()->addWidget(mSummary, 1);
+    bar()->addStretch();
+    bar()->addWidget(keepWidth(mReset));
 
-    connect(mButton, &QToolButton::clicked, this, [this]() { setOpen(!mOpen); });
-    connect(mParts, &PartSplitter::partChanged, this, &TerminalPanel::changed);
-    connect(mParts, &PartSplitter::draggedAway, this, [this](const QWidget *widget) {
-        if (widget == mOwn) {
-            setOpen(false);
-        } else {
-            emit guestDraggedAway();
-        }
-    });
+    connect(button(), &QToolButton::clicked, this, [this]() { setOpen(!isOpen()); });
+    connect(this, &LowerPanel::resized, this, &TerminalPanel::changed);
+    connect(this, &LowerPanel::draggedAway, this, [this]() { setOpen(false); });
     connect(mAdd, &QToolButton::clicked, this, &TerminalPanel::addBeside);
     connect(mAgent, &QToolButton::clicked, this, &TerminalPanel::showAgents);
     connect(mReset, &QToolButton::clicked, this, &TerminalPanel::reset);
     connect(mTabs, &QTabBar::currentChanged, this, &TerminalPanel::currentChanged);
     connect(mTabs, &QTabBar::tabBarClicked, this, [this]() {
-        if (mStack->currentWidget()) {
-            mStack->currentWidget()->setFocus();
+        if (stack()->currentWidget()) {
+            stack()->currentWidget()->setFocus();
         }
     });
     auto close = [this](int index) {
@@ -181,25 +132,11 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
         mPages.move(from, to);
         emit changed();
     });
-    auto shortcut = [this](const QKeySequence &keys, auto function) {
-        connect(new QShortcut(keys, this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut), &QShortcut::activated, this, function);
-    };
-    shortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_T, [this]() { addBeside(); });
-    shortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_W, [this, close]() { close(mTabs->currentIndex()); });
+    connect(new QShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_T, this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut), &QShortcut::activated,
+            this, &TerminalPanel::addBeside);
+    connect(new QShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_W, stack(), nullptr, nullptr, Qt::WidgetWithChildrenShortcut), &QShortcut::activated,
+            this, [this, close]() { close(mTabs->currentIndex()); }); // Not while the user writes in a chat beside them
 
-    mSlide.setDuration(slideMs);
-    mSlide.setEasingCurve(QEasingCurve::OutCubic);
-    connect(&mSlide, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
-        const int height = value.toInt(), all = mSplitter->height() - mSplitter->handleWidth();
-        mSplitter->setSizes({all - height, height});
-    });
-    connect(&mSlide, &QVariantAnimation::finished, this, [this]() {
-        if (!isUp()) {
-            showParts();
-            setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-            mSplitter->handle(1)->setEnabled(false);
-        }
-    });
     mTimer.setInterval(programMs);
     mTimer.setTimerType(Qt::VeryCoarseTimer);
     connect(&mTimer, &QTimer::timeout, this, &TerminalPanel::updatePages);
@@ -216,17 +153,7 @@ TerminalPanel::~TerminalPanel()
     }
 }
 
-int TerminalPanel::barHeight() const
-{
-    return mBar->sizeHint().height();
-}
-
 // ---- The tabs ----
-
-void TerminalPanel::addButton(QWidget *button)
-{
-    mButtons->layout()->addWidget(button);
-}
 
 QString TerminalPanel::folderOf(const Page &page) const
 {
@@ -264,7 +191,7 @@ void TerminalPanel::add(const QString &repo, const QString &folder, int at)
     connect(terminal, &Terminal::used, this, [this, terminal]() { noticeUse(terminal); });
     // Agents use it when they are done or want something
     connect(terminal, &Terminal::bell, this, [this, terminal]() { point(terminal); });
-    mStack->addWidget(terminal);
+    stack()->addWidget(terminal);
     mPages.insert(index, {terminal, shell, repo, folder, QString()});
     mTabs->insertTab(index, QString()); // Selects the first one
     updatePages();
@@ -351,10 +278,10 @@ FileLink TerminalPanel::find(const Terminal *terminal, const QString &link) cons
 
 void TerminalPanel::point(const Terminal *terminal)
 {
-    if (!mOpen) {
-        setStyleProperty(mButton, "marked", true);
+    if (!isOpen()) {
+        setStyleProperty(button(), "marked", true);
     }
-    if (find(terminal) >= 0 && (!mOpen || mStack->currentWidget() != terminal)) {
+    if (find(terminal) >= 0 && (!isOpen() || stack()->currentWidget() != terminal)) {
         mTabs->setTabTextColor(find(terminal), colors().accentText);
     }
 }
@@ -365,7 +292,7 @@ void TerminalPanel::addBeside()
     if (page.terminal) {
         add(page.repo, folderOf(page), mTabs->currentIndex() + 1);
         mTabs->setCurrentIndex(mTabs->currentIndex() + 1);
-        mStack->currentWidget()->setFocus();
+        stack()->currentWidget()->setFocus();
         emit changed();
     } else {
         reset();
@@ -380,7 +307,7 @@ void TerminalPanel::remove(int index)
     const bool hadFocus = mPages[index].terminal->hasFocus();
     const Page page = mPages.takeAt(index);
     delete page.shell;
-    mStack->removeWidget(page.terminal);
+    stack()->removeWidget(page.terminal);
     page.terminal->deleteLater(); // It can be what asked for this
     mTabs->removeTab(index);
     updatePages();
@@ -391,7 +318,7 @@ void TerminalPanel::remove(int index)
         if (hadFocus && !mPages[mTabs->currentIndex()].writtenBy.isEmpty()) {
             emit closed(); // The next Enter must not run what an agent wrote
         } else if (hadFocus) {
-            mStack->currentWidget()->setFocus();
+            stack()->currentWidget()->setFocus();
         }
     }
     emit changed();
@@ -494,12 +421,12 @@ void TerminalPanel::currentChanged()
     if (index < 0 || index >= mPages.size()) {
         return;
     }
-    const bool hadFocus = mStack->currentWidget() && mStack->currentWidget()->hasFocus();
-    mStack->setCurrentWidget(mPages[index].terminal);
+    const bool hadFocus = stack()->currentWidget() && stack()->currentWidget()->hasFocus();
+    stack()->setCurrentWidget(mPages[index].terminal);
     if (hadFocus) {
         mPages[index].terminal->setFocus();
     }
-    if (mOpen) {
+    if (isOpen()) {
         mTabs->setTabTextColor(index, QColor());
         start(index);
     }
@@ -567,15 +494,15 @@ void TerminalPanel::updatePages()
             summary.append(tr("%1 in %2").arg(program, name));
         }
     }
-    const QString writtenBy = mOpen ? mPages.value(mTabs->currentIndex()).writtenBy : QString();
+    const QString writtenBy = isOpen() ? mPages.value(mTabs->currentIndex()).writtenBy : QString();
     mSummary->setText(!writtenBy.isEmpty() ? tr("%1 wrote this command. It runs when you press Enter.").arg(writtenBy)
-                      : mOpen ? QString() : summary.join(u",  "_s));
+                      : isOpen() ? QString() : summary.join(u",  "_s));
     mSummary->setToolTip(plainTip(mSummary->text()));
     mSummary->setVisible(!mSummary->text().isEmpty());
-    mTabs->setVisible(mOpen);
-    mAdd->setVisible(mOpen);
-    mAgent->setVisible(mOpen);
-    mReset->setVisible(mOpen && !isOnePerRepo());
+    mTabs->setVisible(isOpen());
+    mAdd->setVisible(isOpen());
+    mAgent->setVisible(isOpen());
+    mReset->setVisible(isOpen() && !isOnePerRepo());
     if (isDifferent) {
         emit programsChanged();
     }
@@ -585,22 +512,19 @@ void TerminalPanel::updatePages()
 
 void TerminalPanel::setOpen(bool open, bool takeFocus)
 {
-    if (open == mOpen) {
+    if (open == isOpen()) {
         return;
     }
-    const bool wasUp = isUp();
-    mOpen = open;
-    mButton->setArrowType(open ? Qt::DownArrow : Qt::UpArrow);
-    setStyleProperty(mButton, "marked", false);
+    showTerminals(open);
     if (open && mPages.isEmpty()) {
         reset();
     }
     updatePages();
-    updateParts(wasUp);
+    updateParts();
     if (open) {
         currentChanged();
-        if (takeFocus && isVisible() && mStack->currentWidget()) {
-            mStack->currentWidget()->setFocus();
+        if (takeFocus && isVisible() && stack()->currentWidget()) {
+            stack()->currentWidget()->setFocus();
         }
     } else {
         emit closed();
@@ -608,85 +532,12 @@ void TerminalPanel::setOpen(bool open, bool takeFocus)
     }
 }
 
-void TerminalPanel::setGuest(QWidget *guest, QBoxLayout *bar)
-{
-    if (mGuest) {
-        const bool wasUp = isUp();
-        mSlide.stop();
-        mGuestShown = false;
-        mGuest->hide();
-        mGuest->setParent(nullptr);
-        mGuest = nullptr;
-        showParts(); // Before its bar is gone
-        if (wasUp && !isUp()) {
-            updateParts(true);
-        }
-    }
-    mGuestBar = bar;
-    if (guest) {
-        mGuest = guest;
-        mGuest->hide();
-        mParts->addWidget(mGuest);
-    }
-}
-
-void TerminalPanel::showGuest(bool shown)
-{
-    if (mGuest && shown != mGuestShown) {
-        const bool wasUp = isUp();
-        mGuestShown = shown;
-        updateParts(wasUp);
-    }
-}
-
-// What is hidden last stays there until it is down
-void TerminalPanel::updateParts(bool wasUp)
-{
-    if (isUp()) {
-        showParts();
-    }
-    if (!mSplitter || (isUp() && wasUp)) {
-        return;
-    }
-    const int all = mSplitter->height();
-    const int from = height();
-    if (isUp()) {
-        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-        mSplitter->handle(1)->setEnabled(true);
-        if (mHeight <= barHeight()) {
-            mHeight = qRound(all * normalPart);
-        }
-    } else if (wasUp) {
-        mHeight = mSlide.state() == QVariantAnimation::Running ? mHeight : from;
-    }
-    mSlide.stop();
-    mSlide.setStartValue(from);
-    mSlide.setEndValue(isUp() ? qMin(mHeight, all * 9 / 10) : barHeight());
-    mSlide.setDuration(isVisible() ? slideMs : 0);
-    mSlide.start();
-}
-
-void TerminalPanel::showParts()
-{
-    const bool onlyGuest = mGuestShown && !mOpen;
-    QBoxLayout *bar = onlyGuest ? mGuestBar : mBar;
-    if (bar->indexOf(mButtons) < 0) {
-        bar->insertWidget(0, mButtons);
-    }
-    mStack->setVisible(mOpen);
-    mOwn->setVisible(!onlyGuest);
-    if (mGuest) {
-        mGuest->setVisible(mGuestShown);
-    }
-    mParts->place();
-}
-
 void TerminalPanel::toggle()
 {
-    if (mOpen && mStack->currentWidget() && !mStack->isAncestorOf(window()->focusWidget())) {
-        mStack->currentWidget()->setFocus();
+    if (isOpen() && stack()->currentWidget() && !stack()->isAncestorOf(window()->focusWidget())) {
+        stack()->currentWidget()->setFocus();
     } else {
-        setOpen(!mOpen);
+        setOpen(!isOpen());
     }
 }
 
@@ -726,7 +577,7 @@ Terminal *TerminalPanel::startAgent(const QString &agent, const QString &repo, c
     mTabs->setCurrentIndex(index);
     setOpen(true);
     currentChanged();
-    mStack->currentWidget()->setFocus();
+    stack()->currentWidget()->setFocus();
     return mPages[index].terminal;
 }
 
@@ -741,7 +592,7 @@ void TerminalPanel::openAt(const Repo *repo)
     }
     mTabs->setCurrentIndex(index);
     setOpen(true);
-    mStack->currentWidget()->setFocus();
+    stack()->currentWidget()->setFocus();
 }
 
 void TerminalPanel::colorsChanged()
@@ -786,8 +637,7 @@ void TerminalPanel::load(QSettings &settings)
     }
     updatePages();
     mTabs->setCurrentIndex(qBound(0, settings.value("terminal"_L1, 0).toInt(), qMax(0, mTabs->count() - 1)));
-    mHeight = settings.value("terminalHeight"_L1, 0).toInt();
-    mParts->setPart(settings.value("partBesideTerminals"_L1, 0.5).toDouble());
+    loadSizes(settings);
     if (settings.value("terminalOpen"_L1, false).toBool()) {
         setOpen(true);
     }
@@ -813,10 +663,9 @@ void TerminalPanel::keep(const QString &tab)
 
 void TerminalPanel::save(QSettings &settings) const
 {
-    settings.setValue("terminalOpen"_L1, mOpen);
-    settings.setValue("terminalHeight"_L1, isUp() && isVisible() && mSlide.state() == QVariantAnimation::Stopped ? height() : mHeight);
+    settings.setValue("terminalOpen"_L1, isOpen());
+    saveSizes(settings);
     settings.setValue("terminal"_L1, mTabs->currentIndex());
-    settings.setValue("partBesideTerminals"_L1, mParts->part());
     QStringList background;
     for (auto it = mInBackground.cbegin(); it != mInBackground.cend(); ++it) {
         background.append(it.key() + u' ' + it.value());
@@ -917,7 +766,7 @@ void TerminalPanel::writeCommand(const QString &command, const QString &folder, 
     }
     Terminal *terminal = mPages[index].terminal;
     const bool isNew = !mPages[index].shell->isStarted();
-    if (mStack->isAncestorOf(window()->focusWidget())) {
+    if (stack()->isAncestorOf(window()->focusWidget())) {
         mTabs->setTabTextColor(index, colors().accentText); // The user types in another one, which stays in front
         start(index);
     } else {

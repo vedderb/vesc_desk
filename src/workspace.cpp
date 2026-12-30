@@ -152,7 +152,7 @@ QWidget *Workspace::makeTerminals()
     }
     auto *files = new PartSplitter(0.36);
     files->addWidget(mSplitter);
-    mChats = new ChatPanel(&mModel, tabIdFor(file()), files, mTerminals);
+    mChats = new ChatPanel(&mModel, tabIdFor(file()), files, !isLocal());
     connect(mChats->button(), &QToolButton::clicked, this, &Workspace::toggleChat);
     connect(mChats, &ChatPanel::started, this, [this]() { mAllowAgents->setChecked(true); });
     connect(mChats, &ChatPanel::changed, this, &Workspace::saveSoon);
@@ -162,20 +162,13 @@ QWidget *Workspace::makeTerminals()
     if (!mTerminals) {
         return files;
     }
-    auto *upper = new QSplitter(Qt::Vertical);
-    mTerminals->setSplitter(upper);
+    mChats->setLower(mTerminals);
     connect(mTerminals, &TerminalPanel::chatWanted, mChats, &ChatPanel::start);
     mTerminals->addButton(mChats->button());
-    upper->addWidget(files);
-    upper->addWidget(mTerminals);
-    upper->setStretchFactor(0, 1);
-    upper->setChildrenCollapsible(false);
-    upper->handle(1)->setEnabled(false);
-    connect(upper, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
     connect(mTerminals, &TerminalPanel::changed, this, &Workspace::saveSoon);
     connect(mTerminals, &TerminalPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
     connect(mTerminals, &TerminalPanel::fileWanted, this, &Workspace::showFile);
-    return upper;
+    return mTerminals->placeBelow(files);
 #else
     return mSplitter;
 #endif
