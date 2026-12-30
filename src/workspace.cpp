@@ -81,6 +81,84 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     mAddPool.setMaxThreadCount(1);
     mAddPool.setExpiryTimeout(5000);
 
+    mViewer = new Viewer;
+    makeMenu();
+
+    mSplitter = new SideSplitter(390);
+    mSplitter->addWidget(makeLeft());
+    mRight = new QStackedWidget;
+    mRight->addWidget(mViewer);
+    mSplitter->addWidget(mRight);
+    mSplitter->setStretchFactor(1, 1);
+    mSplitter->setSizes({390, 810});
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(makeAskedBar());
+#ifdef HAS_TERMINAL
+    auto *upper = new QSplitter(Qt::Vertical);
+    mTerminals = new TerminalPanel(&mModel);
+    mTerminals->setTab(tabIdFor(stateFile));
+    connect(mTerminals, &TerminalPanel::agentStarted, this, [this]() { mAllowAgents->setChecked(true); });
+    mTerminals->setSplitter(upper);
+    upper->addWidget(mSplitter);
+    upper->addWidget(mTerminals);
+    upper->setStretchFactor(0, 1);
+    upper->setChildrenCollapsible(false);
+    upper->handle(1)->setEnabled(false);
+    layout->addWidget(upper, 1);
+    connect(upper, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
+    connect(mTerminals, &TerminalPanel::changed, this, &Workspace::saveSoon);
+    connect(mTerminals, &TerminalPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
+    connect(mTerminals, &TerminalPanel::fileWanted, this, &Workspace::showFile);
+#else
+    layout->addWidget(mSplitter, 1);
+#endif
+
+    mAgents = new Agents(tabIdFor(stateFile), this);
+    connectList();
+    connectParts();
+    setFocusProxy(mTree); // Until a review is shown
+
+    load();
+#ifdef HAS_TERMINAL
+    mTerminals->load(mSettings);
+#endif
+    mLoading = false;
+    readSet(mSettings.value("openAll"_L1).toBool());
+    loadSession();
+    if (mSettings.value("reviewing"_L1).toBool()) {
+        const QString path = mSettings.value("reviewed"_L1).toString();
+        for (Repo *repo : mModel.repos()) {
+            if (repo->path() == path) {
+                mReview->setRepo(repo);
+            }
+        }
+        setReviewing(true);
+        mDescriptionWanted = mSettings.value("describing"_L1).toBool(); // When the branch is known
+    }
+    updateSymbols();
+    updateFolders();
+    updateAgents();
+    // A click on a button does not take the keyboard, or the next space would press it again. The Tab key still goes there.
+    for (auto *button : findChildren<QAbstractButton *>()) {
+        if (button->focusPolicy() != Qt::NoFocus) {
+            button->setFocusPolicy(Qt::TabFocus);
+        }
+    }
+}
+
+Workspace::~Workspace()
+{
+    disconnect(mTree->selectionModel(), nullptr, this, nullptr);
+    delete mAgents;
+    delete mDescription; // Saves itself while the repository is there
+    delete mViewer;
+    qDeleteAll(findChildren<Repo *>()); // This also stops git, so that the pools do not have to wait
+}
+
+QWidget *Workspace::makeLeft()
+{
     auto *add = new QPushButton(tr("Add…"));
     add->setToolTip(tr("Add a git repository or a worktree. A folder can be dropped on the window too."));
     mView = new QPushButton;
@@ -106,9 +184,6 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     mTree->setContextMenuPolicy(Qt::CustomContextMenu);
     mTree->setExpandsOnDoubleClick(true);
 
-    mViewer = new Viewer;
-    makeMenu();
-
     mAllowAgents = new QPushButton(tr("Agents"));
     mAllowAgents->setAccessibleName(mAllowAgents->text());
     mAllowAgents->setCheckable(true);
@@ -124,23 +199,6 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     mAgentStatus->setContentsMargins(6, 2, 6, 2);
     mAgentStatus->setWordWrap(true);
     mAgentStatus->setTextFormat(Qt::PlainText);
-
-    mAskedBar = new QWidget;
-    auto *askedLayout = new QHBoxLayout(mAskedBar);
-    askedLayout->setContentsMargins(6, 2, 4, 2);
-    mAskedBar->setObjectName(u"asked"_s);
-    mAskedBar->setAttribute(Qt::WA_StyledBackground);
-    mAsked = new QLabel;
-    mAsked->setWordWrap(true);
-    mAsked->setTextFormat(Qt::PlainText);
-    auto *allow = new QPushButton(tr("Allow"));
-    allow->setToolTip(tr("Turns on Agents, until you turn it off"));
-    auto *refuse = new QPushButton(tr("Not Now"));
-    refuse->setToolTip(tr("It can see nothing, and can ask again"));
-    askedLayout->addWidget(mAsked, 1);
-    askedLayout->addWidget(allow);
-    askedLayout->addWidget(refuse);
-    mAskedBar->hide();
 
     auto *left = new QWidget;
     auto *leftLayout = new QVBoxLayout(left);
@@ -174,80 +232,36 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     mCommentPanel = new CommentPanel;
     leftLayout->addWidget(mCommentPanel, 1);
     leftLayout->addWidget(mAgentStatus);
-
-    mSplitter = new SideSplitter(390);
-    mSplitter->addWidget(left);
-    mRight = new QStackedWidget;
-    mRight->addWidget(mViewer);
-    mSplitter->addWidget(mRight);
-    mSplitter->setStretchFactor(1, 1);
-    mSplitter->setSizes({390, 810});
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
-    layout->addWidget(mAskedBar);
-#ifdef HAS_TERMINAL
-    auto *upper = new QSplitter(Qt::Vertical);
-    mTerminals = new TerminalPanel(&mModel);
-    mTerminals->setTab(tabIdFor(stateFile));
-    connect(mTerminals, &TerminalPanel::agentStarted, this, [this]() { mAllowAgents->setChecked(true); });
-    mTerminals->setSplitter(upper);
-    upper->addWidget(mSplitter);
-    upper->addWidget(mTerminals);
-    upper->setStretchFactor(0, 1);
-    upper->setChildrenCollapsible(false);
-    upper->handle(1)->setEnabled(false);
-    layout->addWidget(upper, 1);
-    connect(upper, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
-    connect(mTerminals, &TerminalPanel::changed, this, &Workspace::saveSoon);
-    connect(mTerminals, &TerminalPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
-    connect(mTerminals, &TerminalPanel::fileWanted, this, &Workspace::showFile);
-#else
-    layout->addWidget(mSplitter, 1);
-#endif
-
     connect(add, &QPushButton::clicked, this, &Workspace::chooseFolder);
-    connect(mView, &QPushButton::clicked, this, &Workspace::showListMenu);
-    connect(mFollow, &QPushButton::toggled, this, [this](bool on) {
-        if (on) {
-            goToNewest(false);
-        } else {
-            mFollowTimer.stop();
-            mFollowRepo = nullptr;
-        }
-        save();
-    });
-    connect(mViewer, &Viewer::userMoved, this, &Workspace::userMoved);
-    connect(mViewer, &Viewer::currentChanged, this, &Workspace::selectCurrent);
-    connect(mViewer, &Viewer::currentChanged, this, [this]() {
-        // The user has seen a single one when they go on. With more of them they can come back for the next.
-        if (mPlaces->places().size() == 1 && !mPlaces->places()[0].isSameFile(mViewer->current())) {
-            mPlaces->clear();
-        }
-    });
-    connect(mPlaces, &PlacesPanel::opened, this, [this](const Location &location) {
-        userMoved();
-        mViewer->open(location);
-    });
-    connect(mPlaces, &PlacesPanel::left, this, [this](const PlacesPanel::Before &before) {
-        mViewer->open(before.location);
-        mFollow->setChecked(before.follow);
-    });
-    connect(mPlaces, &PlacesPanel::changed, this, &Workspace::saveSoon);
-    connect(mViewer, &Viewer::currentChanged, this, &Workspace::saveSoon);
-    connect(mViewer, &Viewer::sessionChanged, this, &Workspace::saveSoon);
-    connect(mSplitter, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
-    connect(mViewer, &Viewer::compareChanged, this, [this]() {
-        updateFolders();
-        save();
-    });
-    connect(mReview, &ReviewPanel::menuWanted, this, [this](const QString &path, const QPoint &pos) {
-        auto *menu = new QMenu(this);
-        menu->setAttribute(Qt::WA_DeleteOnClose);
-        menu->setToolTipsVisible(true);
-        addFolderActions(menu, mReview->repo(), path);
-        menu->popup(pos);
-    });
+    return left;
+}
+
+// When an agent that is not allowed yet wants something
+QWidget *Workspace::makeAskedBar()
+{
+    mAskedBar = new QWidget;
+    auto *askedLayout = new QHBoxLayout(mAskedBar);
+    askedLayout->setContentsMargins(6, 2, 4, 2);
+    mAskedBar->setObjectName(u"asked"_s);
+    mAskedBar->setAttribute(Qt::WA_StyledBackground);
+    mAsked = new QLabel;
+    mAsked->setWordWrap(true);
+    mAsked->setTextFormat(Qt::PlainText);
+    auto *allow = new QPushButton(tr("Allow"));
+    allow->setToolTip(tr("Turns on Agents, until you turn it off"));
+    auto *refuse = new QPushButton(tr("Not Now"));
+    refuse->setToolTip(tr("It can see nothing, and can ask again"));
+    askedLayout->addWidget(mAsked, 1);
+    askedLayout->addWidget(allow);
+    askedLayout->addWidget(refuse);
+    mAskedBar->hide();
+    connect(allow, &QPushButton::clicked, this, [this]() { mAllowAgents->setChecked(true); });
+    connect(refuse, &QPushButton::clicked, mAskedBar, &QWidget::hide);
+    return mAskedBar;
+}
+
+void Workspace::connectList()
+{
     connect(mTree, &QTreeView::pressed, this, [this](const QModelIndex &index) {
         if (mModel.olderCount(index) == 0) {
             userMoved();
@@ -302,6 +316,51 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         mTree->viewport()->update();
     });
     mAgeTimer.start();
+}
+
+void Workspace::connectParts()
+{
+    connect(mView, &QPushButton::clicked, this, &Workspace::showListMenu);
+    connect(mFollow, &QPushButton::toggled, this, [this](bool on) {
+        if (on) {
+            goToNewest(false);
+        } else {
+            mFollowTimer.stop();
+            mFollowRepo = nullptr;
+        }
+        save();
+    });
+    connect(mViewer, &Viewer::userMoved, this, &Workspace::userMoved);
+    connect(mViewer, &Viewer::currentChanged, this, &Workspace::selectCurrent);
+    connect(mViewer, &Viewer::currentChanged, this, [this]() {
+        // The user has seen a single one when they go on. With more of them they can come back for the next.
+        if (mPlaces->places().size() == 1 && !mPlaces->places()[0].isSameFile(mViewer->current())) {
+            mPlaces->clear();
+        }
+    });
+    connect(mPlaces, &PlacesPanel::opened, this, [this](const Location &location) {
+        userMoved();
+        mViewer->open(location);
+    });
+    connect(mPlaces, &PlacesPanel::left, this, [this](const PlacesPanel::Before &before) {
+        mViewer->open(before.location);
+        mFollow->setChecked(before.follow);
+    });
+    connect(mPlaces, &PlacesPanel::changed, this, &Workspace::saveSoon);
+    connect(mViewer, &Viewer::currentChanged, this, &Workspace::saveSoon);
+    connect(mViewer, &Viewer::sessionChanged, this, &Workspace::saveSoon);
+    connect(mSplitter, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
+    connect(mViewer, &Viewer::compareChanged, this, [this]() {
+        updateFolders();
+        save();
+    });
+    connect(mReview, &ReviewPanel::menuWanted, this, [this](const QString &path, const QPoint &pos) {
+        auto *menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->setToolTipsVisible(true);
+        addFolderActions(menu, mReview->repo(), path);
+        menu->popup(pos);
+    });
 
     mSaveTimer.setSingleShot(true);
     mSaveTimer.setInterval(saveMs);
@@ -315,8 +374,6 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         }
     });
 
-    setFocusProxy(mTree); // Until a review is shown
-    mAgents = new Agents(tabIdFor(stateFile), this);
     connect(mAllowPictures, &QPushButton::toggled, this, [this](bool on) {
         mAgents->setPicturesAllowed(on);
         save();
@@ -330,8 +387,6 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         mAskedBar->hide();
         save();
     });
-    connect(allow, &QPushButton::clicked, this, [this]() { mAllowAgents->setChecked(true); });
-    connect(refuse, &QPushButton::clicked, mAskedBar, &QWidget::hide);
     connect(mAgents, &Agents::changed, this, &Workspace::updateAgents);
     connect(mAgents, &Agents::asked, this, [this](const QString &name) {
         mAsked->setText(tr("%1 wants to see what is open here and to show you places.").arg(name));
@@ -371,42 +426,6 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         userMoved();
         mViewer->open(mViewer->comments()[index].location);
     });
-
-    load();
-#ifdef HAS_TERMINAL
-    mTerminals->load(mSettings);
-#endif
-    mLoading = false;
-    readSet(mSettings.value("openAll"_L1).toBool());
-    loadSession();
-    if (mSettings.value("reviewing"_L1).toBool()) {
-        const QString path = mSettings.value("reviewed"_L1).toString();
-        for (Repo *repo : mModel.repos()) {
-            if (repo->path() == path) {
-                mReview->setRepo(repo);
-            }
-        }
-        setReviewing(true);
-        mDescriptionWanted = mSettings.value("describing"_L1).toBool(); // When the branch is known
-    }
-    updateSymbols();
-    updateFolders();
-    updateAgents();
-    // A click on a button does not take the keyboard, or the next space would press it again. The Tab key still goes there.
-    for (auto *button : findChildren<QAbstractButton *>()) {
-        if (button->focusPolicy() != Qt::NoFocus) {
-            button->setFocusPolicy(Qt::TabFocus);
-        }
-    }
-}
-
-Workspace::~Workspace()
-{
-    disconnect(mTree->selectionModel(), nullptr, this, nullptr);
-    delete mAgents;
-    delete mDescription; // Saves itself while the repository is there
-    delete mViewer;
-    qDeleteAll(findChildren<Repo *>()); // This also stops git, so that the pools do not have to wait
 }
 
 void Workspace::makeMenu()

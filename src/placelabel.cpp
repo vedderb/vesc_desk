@@ -35,7 +35,7 @@ using namespace Qt::StringLiterals;
 QString shortPath(const QString &path)
 {
     const QString home = QDir::homePath();
-    return QDir::toNativeSeparators(path.startsWith(home + u'/') ? u'~' + path.sliced(home.size()) : path);
+    return QDir::toNativeSeparators(path == home || path.startsWith(home + u'/') ? u'~' + path.sliced(home.size()) : path);
 }
 
 PlaceLabel::PlaceLabel(QWidget *parent) : QWidget(parent)

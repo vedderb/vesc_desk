@@ -97,6 +97,10 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    QWidget *makeLeft();
+    QWidget *makeAskedBar();
+    void connectList();
+    void connectParts();
     void makeMenu();
     void load();
     void save();
