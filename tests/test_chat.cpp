@@ -40,6 +40,7 @@
 #include <QMimeData>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
@@ -477,6 +478,68 @@ private slots:
                 QVERIFY2(changes < 20, qPrintable(u"%1 lines, %2 wide"_s.arg(lines).arg(width)));
             }
         }
+    }
+
+    // Another text size does not lay out a long chat many times, and one that is hidden waits until it is shown
+    void textSize()
+    {
+        class Counter : public QLabel
+        {
+        public:
+            using QLabel::QLabel;
+            mutable int count = 0;
+            int heightForWidth(int width) const override
+            {
+                count++;
+                return QLabel::heightForWidth(width);
+            }
+        };
+        ChatPage page(new AgentChat(u"claude"_s, mDir.path(), u"tab"_s));
+        page.resize(600, 500);
+        page.show();
+        page.chat()->start();
+        for (int i = 0; i < 130; i++) {
+            QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+            page.chat()->send({u"hello **%1**"_s.arg(i)});
+        }
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+        QTest::qWait(150); // The last answer is shown as it is now
+        QVERIFY(findWith<QPushButton>(&page, u"Show Earlier"_s)); // There are not too many of them
+        QVERIFY(page.findChildren<ChatEntryView *>().size() <= 250);
+
+        auto *column = page.findChild<QWidget *>(u"chatColumn"_s);
+        auto *counter = new Counter(u"Some words "_s.repeated(40));
+        counter->setWordWrap(true);
+        column->layout()->addWidget(counter);
+        auto *bar = page.findChild<QScrollArea *>()->verticalScrollBar();
+        QTRY_COMPARE(bar->value(), bar->maximum());
+        const auto lastHeight = [&page]() { return page.findChildren<ChatText *>().last()->height(); };
+        const int before = lastHeight();
+        QTRY_VERIFY(counter->count > 0 && counter->isVisible());
+        counter->count = 0;
+        for (int i = 0; i < 10; i++) { // As in the window, where it is deep inside of others
+            counter->updateGeometry();
+            QEvent style(QEvent::StyleChange);
+            QApplication::sendEvent(page.findChild<QScrollArea *>(), &style);
+        }
+        QCOMPARE(counter->count, 0);
+        QTRY_VERIFY(counter->count > 0); // After them
+        applyZoom(1.5);
+        page.showAgain();
+        QTRY_VERIFY(lastHeight() > before * 1.3);
+        QTRY_COMPARE(bar->value(), bar->maximum());
+
+        page.hide();
+        applyZoom(1);
+        page.showAgain();
+        QTest::qWait(50);
+        QVERIFY(page.findChildren<ChatEntryView *>().isEmpty()); // It has them when it is shown
+        page.chat()->send({u"while hidden"_s});
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+        page.show();
+        QVERIFY(page.findChildren<ChatEntryView *>().size() > 50);
+        QTRY_VERIFY(lastHeight() < before * 1.2);
+        QTRY_COMPARE(bar->value(), bar->maximum());
     }
 
     void fromTerminals()

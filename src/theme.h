@@ -44,6 +44,7 @@ const Colors &colors();
 void applyTheme(bool light, double zoom = 1);
 void applyZoom(double zoom);
 double textZoom();
+void styleWindow(QWidget *window); // Already now, for one that needs the sizes of what is in it while it is made
 constexpr double smallestZoom = 0.6;
 constexpr double largestZoom = 3;
 bool isLightWanted();

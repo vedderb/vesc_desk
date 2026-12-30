@@ -601,6 +601,34 @@ private slots:
         QVERIFY(!menu.isVisible());
     }
 
+    // Another text size has to be quick with many tabs. Qt can give each widget its style once for each of its parents.
+    void fewStyles()
+    {
+        struct Counter : QObject {
+            QHash<QObject *, int> times;
+            bool eventFilter(QObject *object, QEvent *event) override
+            {
+                times[object] += event->type() == QEvent::StyleChange;
+                return false;
+            }
+        } counter;
+        const TempRepo repo;
+        TempHome home;
+        MainWindow window;
+        window.show();
+        window.openFolders({repo.path});
+        applyZoom(1.2); // The tab had the style itself until now
+        qApp->installEventFilter(&counter);
+        applyZoom(1);
+        qApp->removeEventFilter(&counter);
+        QVERIFY(counter.times.size() > 200);
+        QVERIFY(*std::max_element(counter.times.cbegin(), counter.times.cend()) <= 3);
+        QMenu menu;
+        menu.addAction(u"One"_s);
+        menu.ensurePolished();
+        QVERIFY(!menu.styleSheet().isEmpty()); // In no window
+    }
+
     // It is beside the text of the line where the selection ends, also after zooming, scrolling and resizing
     void commentButton()
     {

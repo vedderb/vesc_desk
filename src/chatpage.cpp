@@ -56,10 +56,40 @@ namespace {
 
 constexpr int widest = 860; // Longer lines are hard to read
 constexpr int atOnce = 150; // Entries that are shown. Each one is a widget.
-constexpr int mostShown = 500;
+constexpr int mostShown = 250; // Each one also takes time when the text size is changed
 constexpr int changedMs = 50; // Text comes in very small parts
 constexpr int mostLines = 9; // Of the input
 constexpr qint64 largestFile = 30 * 1024 * 1024; // Of a picture
+
+// It gets a new style more than once when the text size is changed, and QScrollArea lays out everything in it each time. That took
+// seconds with long chats, so it is done once here, after all of them, and not before it is shown.
+class EntryArea : public QScrollArea
+{
+protected:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::LayoutRequest && !isVisible()) {
+            mIsOld = true;
+            return true;
+        } else if (event->type() == QEvent::StyleChange || (event->type() == QEvent::Show && std::exchange(mIsOld, false))) {
+            QApplication::postEvent(this, new QEvent(QEvent::LayoutRequest)); // Qt only keeps one of them
+            return QAbstractScrollArea::event(event);
+        }
+        return QScrollArea::event(event);
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == widget() && event->type() == QEvent::LayoutRequest && !isVisible()) {
+            mIsOld = true;
+            return false;
+        }
+        return QScrollArea::eventFilter(object, event);
+    }
+
+private:
+    bool mIsOld = false;
+};
 
 QVBoxLayout *makeColumn(int spacing)
 {
@@ -248,7 +278,7 @@ void ChatPage::makeColumnOfEntries()
         column->addLayout(part);
     }
     column->addStretch();
-    mScroll = new QScrollArea;
+    mScroll = new EntryArea;
     mScroll->setFrameShape(QFrame::NoFrame);
     mScroll->setWidgetResizable(true);
     mScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -836,8 +866,29 @@ void ChatPage::resizeEvent(QResizeEvent *event)
     placeColumn();
 }
 
+void ChatPage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    if (mIsOld) {
+        if (mAtEnd) {
+            rebuild();
+        }
+        showAgain();
+    }
+}
+
 void ChatPage::showAgain()
 {
+    mIsOld = !isVisible();
+    if (mIsOld) { // Not until it is shown, as there can be many chats and long ones
+        if (mAtEnd) { // It would be made like this again. Each new size takes time for all that is there, also when it is hidden.
+            clear(mEntries);
+            mViews.clear();
+            mChanged.clear();
+            mFirst = int(mChat->entries().size());
+        }
+        return;
+    }
     mAttach->setIcon(symbolIcon(u"plus"_s));
     mPlan->setIcon(symbolIcon(u"list"_s));
     placeColumn();

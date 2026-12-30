@@ -125,7 +125,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent, const std::shared_pt
     mEdit = new MarkdownEdit;
     mView = new PageView;
     mView->setSource(mSource);
-    mSplitter = new SideSplitter(200);
+    mSplitter = new SideSplitter(200, this);
     mSplitter->addWidget(mOutline);
     mSplitter->addWidget(mEdit);
     mSplitter->addWidget(mView);

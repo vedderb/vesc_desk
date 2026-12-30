@@ -21,6 +21,7 @@
 #define TAB_H
 
 #include "commands.h"
+#include "theme.h"
 #include <QVariantMap>
 #include <QWidget>
 
@@ -30,7 +31,12 @@ class Tab : public QWidget
     Q_OBJECT
 
 public:
-    using QWidget::QWidget;
+    explicit Tab(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        if (!parent) {
+            styleWindow(this);
+        }
+    }
 
     virtual QString file() const = 0; // That opens it again as it was
     virtual QString title() const = 0;

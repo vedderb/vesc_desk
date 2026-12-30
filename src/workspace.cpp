@@ -91,7 +91,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent, const std::share
     mAddPool.setExpiryTimeout(5000);
 
     mViewer = new Viewer;
-    mSplitter = new SideSplitter(420);
+    mSplitter = new SideSplitter(420, this);
     mSplitter->addWidget(makeLeft());
     makeCommands(); // Some are switches, which show how the buttons are
     mRight = new QStackedWidget;

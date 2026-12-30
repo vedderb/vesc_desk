@@ -105,6 +105,7 @@ bool isInMenu()
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom()), mProgramTime(QFileInfo(programPath()).lastModified())
 {
+    styleWindow(this);
     setWindowTitle(QStringLiteral(APP_NAME));
     setAcceptDrops(true);
     ActionLog::start();

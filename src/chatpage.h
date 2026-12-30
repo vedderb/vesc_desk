@@ -79,7 +79,7 @@ public:
     bool send(const QString &text); // From somewhere else in the window. False when it is not ready.
     QString draft() const { return mInput->toPlainText(); }
     void setDraft(const QString &text);
-    void showAgain(); // With other colors or another size of the text
+    void showAgain(); // With other colors or another size of the text. A hidden one waits until it is shown.
 
 signals:
     void changed(); // What is saved
@@ -92,6 +92,7 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     void makeColumnOfEntries();
@@ -131,6 +132,7 @@ private:
     QSet<int> mChanged; // Entries that are not shown as they are now
     QTimer mChangedTimer;
     bool mAtEnd = true; // It stays there when more comes
+    bool mIsOld = false; // The look changed while it was hidden
 
     QToolButton *mPlan;
     QLabel *mTasks;

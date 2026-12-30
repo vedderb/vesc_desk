@@ -157,6 +157,58 @@ static void addResources()
     Q_INIT_RESOURCE(spelling);
 }
 
+// Each window has the style sheet. When the program has it, Qt gives it to a widget again for each of its parents, which is ten
+// times for most of them and made another text size slow.
+class WindowStyle : public QObject
+{
+public:
+    using QObject::QObject;
+
+    void give(QWidget *window) { window->setStyleSheet(mStyle); }
+
+    void set(const QString &style)
+    {
+        const QString before = std::exchange(mStyle, style);
+        for (QWidget *widget : QApplication::allWidgets()) {
+            if (widget->styleSheet() == before && !before.isEmpty()) {
+                widget->setStyleSheet(widget->parentWidget() ? QString() : style); // It can be in a window since then
+            }
+        }
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if ((event->type() == QEvent::Polish || event->type() == QEvent::Show) && object->isWidgetType()) {
+            auto *widget = static_cast<QWidget *>(object);
+            // Before it is shown, a part that is not in its window yet looks like a window too, but not like a menu or a dialog
+            const bool isOther = widget->windowType() == Qt::Widget || widget->windowType() == Qt::Window;
+            if (widget->isWindow() && !widget->parentWidget() && widget->styleSheet().isEmpty() && (event->type() == QEvent::Show || !isOther)) {
+                give(widget);
+            }
+        }
+        return false;
+    }
+
+private:
+    QString mStyle;
+};
+
+static WindowStyle *windowStyle()
+{
+    static WindowStyle *style = nullptr;
+    if (!style) {
+        style = new WindowStyle(qApp);
+        qApp->installEventFilter(style);
+    }
+    return style;
+}
+
+void styleWindow(QWidget *window)
+{
+    windowStyle()->give(window);
+}
+
 static void applyStyle()
 {
     const Colors &c = current;
@@ -189,7 +241,7 @@ static void applyStyle()
         const QColor &color = name.second;
         style.replace(name.first, u"rgba(%1,%2,%3,%4)"_s.arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.alpha()));
     }
-    qApp->setStyleSheet(style);
+    windowStyle()->set(style);
 }
 
 void applyZoom(double zoom)
