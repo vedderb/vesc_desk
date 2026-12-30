@@ -381,13 +381,17 @@ QString TerminalPanel::updateSession(Page &page)
     if (!page.shell->isStarted()) {
         return QString();
     }
-    const AgentSession now = page.shell->isInFront() ? AgentSession() : findAgent(page.shell->programInFront());
+    const AgentSession now = page.shell->isInFront() ? AgentSession() : findAgent(page.shell->programInFront(), page.session);
     if (!now.agent.isEmpty()) {
         page.resuming.setRemainingTime(agentGoneMs);
     } else if (!page.resuming.hasExpired()) {
         return QString(); // It starts, or everything ends now and it was just the first
     }
-    if (now != page.session) {
+    const bool isNewInBackground = now.agent == "claude"_L1 && !mInBackground.contains(now.id) && runsInBackground(now.id);
+    if (isNewInBackground) {
+        mInBackground.insert(now.id, QFileInfo(page.folder).fileName());
+    }
+    if (now != page.session || isNewInBackground) {
         page.session = now;
         emit changed(); // The computer can also just be turned off
     }
@@ -579,6 +583,10 @@ void TerminalPanel::load(QSettings &settings)
             add(repo->path(), repo->path());
         }
     }
+    const QStringList background = settings.value("terminalsInBackground"_L1).toStringList();
+    for (const QString &session : background) {
+        mInBackground.insert(session.section(u' ', 0, 0), session.section(u' ', 1));
+    }
     updatePages();
     mTabs->setCurrentIndex(qBound(0, settings.value("terminal"_L1, 0).toInt(), qMax(0, mTabs->count() - 1)));
     mHeight = settings.value("terminalHeight"_L1, 0).toInt();
@@ -610,6 +618,11 @@ void TerminalPanel::save(QSettings &settings) const
     settings.setValue("terminalOpen"_L1, mOpen);
     settings.setValue("terminalHeight"_L1, mOpen && isVisible() && mSlide.state() == QVariantAnimation::Stopped ? height() : mHeight);
     settings.setValue("terminal"_L1, mTabs->currentIndex());
+    QStringList background;
+    for (auto it = mInBackground.cbegin(); it != mInBackground.cend(); ++it) {
+        background.append(it.key() + u' ' + it.value());
+    }
+    settings.setValue("terminalsInBackground"_L1, background);
     settings.remove("terminals"_L1);
     settings.beginWriteArray("terminals"_L1, int(mPages.size()));
     for (int i = 0; i < mPages.size(); i++) {
@@ -720,8 +733,14 @@ void TerminalPanel::writeCommand(const QString &command, const QString &folder, 
     mWriting->start(isNew ? shellStartMs : quietMs);
 }
 
+void TerminalPanel::updateInBackground()
+{
+    mInBackground.removeIf([](const auto &session) { return !runsInBackground(session.key()); });
+}
+
 bool TerminalPanel::mayEnd(const QString &question)
 {
+    updateInBackground();
     QStringList names;
     for (const Program &program : programs()) {
         names.append(tr("%1 in %2").arg(program.name, program.place));
@@ -729,9 +748,20 @@ bool TerminalPanel::mayEnd(const QString &question)
     const bool resumes = std::any_of(mPages.cbegin(), mPages.cend(), [](const Page &page) {
         return !page.program.isEmpty() && !resumeCommand(page.session).isEmpty();
     });
-    return names.isEmpty() || QMessageBox::question(this, tr("Terminal"), tr("Still running: %1.\n%2").arg(names.join(", "_L1),
-                                                    resumes ? question + u'\n' + tr("Claude and Codex go on with their session the next time.") : question))
-                                  == QMessageBox::Yes;
+    QStringList text;
+    if (!names.isEmpty()) {
+        text.append(tr("Still running: %1.").arg(names.join(", "_L1)) + u'\n' + question
+                    + (resumes ? u'\n' + tr("Claude and Codex go on with their session the next time.") : QString()));
+    }
+    if (!mInBackground.isEmpty()) {
+        QStringList commands;
+        for (auto it = mInBackground.cbegin(); it != mInBackground.cend(); ++it) {
+            commands.append(tr("claude stop %1   (%2)").arg(it.key().left(8), it.value()));
+        }
+        text.append(tr("Claude was moved to the background and does not end with its terminal. To end it, write this in a terminal:")
+                    + u'\n' + commands.join(u'\n') + (names.isEmpty() ? u'\n' + tr("Close anyway?") : QString()));
+    }
+    return text.isEmpty() || QMessageBox::question(this, tr("Terminal"), text.join("\n\n"_L1)) == QMessageBox::Yes;
 }
 
 void TerminalPanel::openLink(const Terminal *terminal, const QString &link)

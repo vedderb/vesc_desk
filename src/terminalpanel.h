@@ -22,6 +22,7 @@
 
 #include "codingagents.h"
 #include <QDeadlineTimer>
+#include <QMap>
 #include <QPointer>
 #include <QTimer>
 #include <QVariantAnimation>
@@ -112,6 +113,7 @@ private:
     void showAgents();
     bool isUntouched(const Page &page) const; // The user did not type in it and nothing runs in it
     int barHeight() const;
+    void updateInBackground(); // Without those that ended
 
     const RepoModel *mModel;
     QSplitter *mSplitter = nullptr;
@@ -122,6 +124,7 @@ private:
     QToolButton *mAgent;
     QToolButton *mReset;
     QString mTab;
+    QMap<QString, QString> mInBackground; // Sessions of Claude Code from here that go on by themselves, and the names of their tabs
     QStackedWidget *mStack;
     QList<Page> mPages; // As the tabs
     QVariantAnimation mSlide;

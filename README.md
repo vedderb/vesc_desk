@@ -121,7 +121,8 @@ they wrote. When you close the tab or RepoWatch the programs end too, after a qu
 
 **Claude Code and Codex** that ran when RepoWatch was closed, or when the computer was turned off, go on with their session the next time,
 each in its own terminal. They start when you see that terminal, so that many of them do not take memory at once. When it is not known which
-session it was, the latest one of the folder is used.
+session it was, the latest one of the folder is used. When Claude Code moved a conversation to the background, that one goes on. It
+does not end with the terminal or with RepoWatch, which tells you so when you close it.
 
 **To start Claude Code or Codex** in one, click the star beside **+**, or right-click a repository and choose **Start Claude** or
 **Start Codex**. It is told how to show you things in this window, and **Agents** is turned on for it, so you can ask it to show you

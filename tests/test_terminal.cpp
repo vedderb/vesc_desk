@@ -594,6 +594,65 @@ private slots:
         model.removeRepo(&repo);
     }
 
+    // Claude Code can move a conversation to a copy in the background, and only shows that then
+    void moved()
+    {
+        const QTemporaryDir dir;
+        const QByteArray configBefore = qgetenv("CLAUDE_CONFIG_DIR");
+        qputenv("CLAUDE_CONFIG_DIR", dir.path().toUtf8());
+        QDir(dir.path()).mkpath(u"sessions"_s);
+        QDir(dir.path()).mkpath(u"projects/-some-folder"_s);
+        auto write = [&](const QString &name, const QByteArray &text) {
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(text);
+        };
+        write(u"claude"_s, "#!/bin/sh\nsleep 30\n");
+        QFile::setPermissions(dir.filePath(u"claude"_s), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QProcess claude, shows, other;
+        claude.start(dir.filePath(u"claude"_s), QStringList());
+        shows.start(dir.filePath(u"claude"_s), {u"attach"_s, u"22222222"_s});
+        other.start(u"sleep"_s, {u"30"_s});
+        QVERIFY(claude.waitForStarted() && shows.waitForStarted() && other.waitForStarted());
+        const QString first = u"11111111-0000-4111-8222-abcdefabcdef"_s, copy = u"22222222-0000-4111-8222-abcdefabcdef"_s;
+        auto session = [&](const QProcess &process, const QString &id, const QByteArray &more) {
+            write(u"sessions/%1.json"_s.arg(process.processId()), "{\"sessionId\":\"" + id.toUtf8() + "\"," + more + "}");
+        };
+        auto found = [&](const QString &before) { return findAgent(claude.processId(), {u"claude"_s, before}).id; };
+
+        session(claude, first, "\"kind\":\"interactive\",\"promptedAt\":1000");
+        QTRY_COMPARE(found(QString()), first);
+
+        // Not one that has nothing to do with it
+        session(other, copy, "\"kind\":\"bg\",\"startedAt\":2000");
+        write(u"projects/-some-folder/%1.jsonl"_s.arg(copy), "{\"type\":\"mode\"}\n");
+        QCOMPARE(found(QString()), first);
+        write(u"projects/-some-folder/%1.jsonl"_s.arg(copy), "{\"type\":\"mode\"}\n{\"type\":\"derived-from\",\"sessions\":[{\"id\":\"" + first.toUtf8()
+              + "\",\"via\":\"fork\"}]}\n");
+        QCOMPARE(found(QString()), copy);
+        QVERIFY(runsInBackground(copy) && !runsInBackground(first));
+
+        // A copy that is not shown is another conversation, but the one that was shown goes on until something is written here
+        session(other, copy, "\"kind\":\"bg\",\"startedAt\":2000,\"unwatched\":true");
+        QCOMPARE(found(QString()), first);
+        QCOMPARE(found(copy), copy);
+        session(claude, first, "\"kind\":\"interactive\",\"promptedAt\":3000");
+        QCOMPARE(found(copy), first);
+        session(claude, first, "\"kind\":\"interactive\",\"promptedAt\":1000");
+
+        // Claude ends those that nobody looks at after a while, and they can be started again
+        QTRY_COMPARE(findAgent(shows.processId()).id, copy);
+        other.kill();
+        other.waitForFinished();
+        QVERIFY(!runsInBackground(copy));
+        QCOMPARE(found(copy), copy);
+        for (QProcess *process : {&claude, &shows}) {
+            process->kill();
+            process->waitForFinished();
+        }
+        configBefore.isNull() ? qunsetenv("CLAUDE_CONFIG_DIR") : qputenv("CLAUDE_CONFIG_DIR", configBefore);
+    }
+
     // An agent that ran when the program was closed goes on with its session
     void agent()
     {
