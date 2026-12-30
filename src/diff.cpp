@@ -33,6 +33,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+constexpr int linesAround = 3; // Before and after a change
 constexpr int maxLineLength = 2000;
 constexpr int maxLinesFile = 50000; // When one file is shown
 constexpr int maxLinesFileInAll = 2000; // For each file when all of them are shown
@@ -44,6 +45,8 @@ constexpr qint64 maxPictureBytes = 50 << 20;
 constexpr int maxPictureSide = 4000; // As more is not seen on a screen
 constexpr int drawingSide = 2000; // So that a drawing is sharp when it has all of the window
 constexpr qsizetype longestCommand = 20000; // Of the names in one, in characters
+
+const QString noLineEnd = u"No line end at the end of the file"_s;
 
 DiffLine infoLine(const QString &text)
 {
@@ -336,6 +339,100 @@ void setLanguage(QList<DiffLine> &lines, const QString &path)
     }
 }
 
+// Such as "@@ -10,7 +10,8 @@ int main()" for the lines from first to end, with the function that they are in as git finds it
+QString hunkText(const QList<DiffLine> &lines, qsizetype first, qsizetype end)
+{
+    const auto range = [&](int DiffLine::*number) {
+        int start = 0, count = 0;
+        for (qsizetype i = first; i < end; i++) {
+            if (lines[i].*number > 0) {
+                start = count++ == 0 ? lines[i].*number : start;
+            }
+        }
+        return count == 1 ? QString::number(start) : u"%1,%2"_s.arg(start).arg(count);
+    };
+    QString function;
+    for (qsizetype i = first - 1; i >= 0 && function.isEmpty(); i--) {
+        const QString &text = lines[i].text;
+        if (lines[i].kind == DiffLine::Hunk) {
+            function = text.section("@@"_L1, 2).trimmed();
+            break;
+        } else if (lines[i].oldNumber > 0 && !text.isEmpty() && (text[0].isLetter() || text[0] == u'_' || text[0] == u'$')) {
+            function = text.left(80).trimmed();
+        }
+    }
+    return u"@@ -%1 +%2 @@"_s.arg(range(&DiffLine::oldNumber), range(&DiffLine::newNumber)) + (function.isEmpty() ? QString() : u' ' + function);
+}
+
+// Only the lines around the changes and those that are wanted too. The hunks then say how many are left out.
+QList<DiffLine> closeLines(const QList<DiffLine> &lines, const QList<ShownLines> &more, bool isAll)
+{
+    const qsizetype size = lines.size();
+    QList<bool> shown(size, false);
+    for (qsizetype i = 0; i < size; i++) {
+        const DiffLine &line = lines[i];
+        if (line.kind == DiffLine::Added || line.kind == DiffLine::Removed) {
+            std::fill(shown.begin() + std::max<qsizetype>(0, i - linesAround), shown.begin() + std::min(size, i + linesAround + 1), true);
+        } else if (line.kind == DiffLine::Info) {
+            shown[i] = i == 0 || lines[i - 1].kind != DiffLine::Context || shown[i - 1] || line.text != noLineEnd;
+        } else if (line.kind == DiffLine::Context) {
+            shown[i] = shown[i] || std::any_of(more.cbegin(), more.cend(), [&](const ShownLines &some) {
+                return line.oldNumber >= some.first && line.oldNumber <= some.last;
+            });
+        }
+    }
+    const auto endOf = [&](qsizetype i) { // Of the lines after each other that are all shown, or all left out
+        const bool isShown = shown[i];
+        while (i < size && shown[i] == isShown && lines[i].kind != DiffLine::Hunk) {
+            i++;
+        }
+        return i;
+    };
+    for (bool isShown : {true, false}) {
+        for (qsizetype i = 0, end = 0; i < size; i = std::max(end, i + 1)) {
+            end = endOf(i);
+            if (shown[i] != isShown || lines[i].kind == DiffLine::Hunk) {
+                continue;
+            } else if (isShown && std::all_of(lines.cbegin() + i, lines.cbegin() + end, [](const DiffLine &line) { return line.kind == DiffLine::Context; })) {
+                std::fill(shown.begin() + i, shown.begin() + end, false); // The change that they were beside is gone
+            } else if (!isShown && end - i < linesAround && i > 0 && lines[i - 1].kind != DiffLine::Hunk && end < size && lines[end].kind != DiffLine::Hunk) {
+                std::fill(shown.begin() + i, shown.begin() + end, true); // A hunk takes a line too
+            }
+        }
+    }
+
+    QList<DiffLine> result;
+    int lastNumber = 0; // Before the change
+    bool isApart = false;
+    for (qsizetype i = 0; i < size; i++) {
+        const DiffLine &line = lines[i];
+        if (line.kind == DiffLine::Hunk || !shown[i]) {
+            isApart = true;
+            continue;
+        } else if (isApart && line.kind != DiffLine::Info) {
+            DiffLine hunk;
+            hunk.kind = DiffLine::Hunk;
+            hunk.text = hunkText(lines, i, endOf(i));
+            hunk.hidden = std::max(0, line.oldNumber - lastNumber - 1);
+            result.append(hunk);
+            isApart = false;
+        }
+        lastNumber = std::max(lastNumber, line.oldNumber);
+        result.append(line);
+    }
+    if (isApart && !result.isEmpty() && lines.last().kind != DiffLine::Hunk && lastNumber > 0) {
+        const auto last = std::find_if(lines.crbegin(), lines.crend(), [](const DiffLine &line) { return line.oldNumber > 0; });
+        DiffLine end;
+        end.kind = DiffLine::Hunk;
+        end.text = u"…"_s;
+        end.hidden = isAll ? last->oldNumber - lastNumber : -1;
+        if (last->oldNumber > lastNumber) {
+            result.append(end);
+        }
+    }
+    return result;
+}
+
 void addFile(Diff &diff, const QString &path, QList<DiffLine> lines, bool withHeader)
 {
     if (withHeader) {
@@ -350,7 +447,8 @@ void addFile(Diff &diff, const QString &path, QList<DiffLine> lines, bool withHe
 
 QStringList diffArguments(const QString &command)
 {
-    return {command, u"-p"_s, u"-M"_s, u"--no-color"_s, u"--no-ext-diff"_s, u"--no-textconv"_s, u"--submodule=short"_s,
+    // With one line more than what is shown, to know if there are more
+    return {command, u"-U%1"_s.arg(linesAround + 1), u"-p"_s, u"-M"_s, u"--no-color"_s, u"--no-ext-diff"_s, u"--no-textconv"_s, u"--submodule=short"_s,
             u"--src-prefix=a/"_s, u"--dst-prefix=b/"_s};
 }
 
@@ -367,6 +465,25 @@ QString nameBefore(const DiffRequest &request, const CancelFlag &cancel)
         }
     }
     return QString();
+}
+
+QList<DiffLine> readFileChanges(const DiffRequest &request, const QString &around, const CancelFlag &cancel);
+
+// The changes of a file with the lines around them that are wanted
+QList<DiffLine> linesWithMore(const QList<DiffLine> &changes, const QString &path, const DiffRequest &request, const CancelFlag &cancel)
+{
+    QList<ShownLines> more = request.more;
+    more.removeIf([&](const ShownLines &lines) { return lines.file != path; });
+    if (!more.isEmpty()) {
+        DiffRequest all = request;
+        all.file = path;
+        all.files.removeIf([&](const FileChange &file) { return file.path != path; });
+        const QList<DiffLine> lines = readFileChanges(all, u"-U1000000"_s, cancel);
+        if (!lines.isEmpty() && lines.size() < maxLinesWholeFile) { // Or changes at the end would be missing
+            return closeLines(lines, more, true);
+        }
+    }
+    return closeLines(changes, {}, false);
 }
 
 Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
@@ -403,7 +520,7 @@ Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
             diff.lines.append(infoLine(u"The rest is not shown, as there are very many changes"_s));
             break;
         }
-        addFile(diff, name, files[name], request.file.isEmpty());
+        addFile(diff, name, linesWithMore(files[name], name, request, cancel), request.file.isEmpty());
     }
     return diff;
 }
@@ -727,7 +844,7 @@ QHash<QString, QList<DiffLine>> parseDiff(const QByteArray &data, int maxLines)
             DiffLine line;
             char sign = row.isEmpty() ? ' ' : row.at(0);
             if (sign == '\\') {
-                line = infoLine(u"No line end at the end of the file"_s);
+                line = infoLine(noLineEnd);
             } else {
                 if (sign == '+') {
                     line.kind = DiffLine::Added;
@@ -893,7 +1010,7 @@ Diff readChanges(const DiffRequest &request, const CancelFlag &cancel)
         } else if (file.status == '?') {
             lines = readFile(request.path + u'/' + file.path, DiffLine::Added, maxLines);
         } else {
-            lines = parsed.take(file.path);
+            lines = linesWithMore(parsed.take(file.path), file.path, request, cancel);
             if (lines.isEmpty() && truncated) {
                 lines.append(infoLine(u"Not shown, as there are very many changes. Select the file to see them."_s));
             } else if (lines.isEmpty() && file.status == 'A') {
@@ -909,7 +1026,6 @@ Diff readChanges(const DiffRequest &request, const CancelFlag &cancel)
 
 Diff diffOf(const QString &before, const QString &now, const QString &name, int firstLine)
 {
-    constexpr int around = 3; // Lines before and after a change
     constexpr int most = 3000;
     const auto linesIn = [](QString text) {
         if (text.endsWith(u'\n')) {
@@ -953,7 +1069,7 @@ Diff diffOf(const QString &before, const QString &now, const QString &name, int 
     QList<bool> isNear(all.size(), false);
     for (qsizetype i = 0; i < all.size(); i++) {
         if (all[i].kind != DiffLine::Context) {
-            std::fill(isNear.begin() + qMax(0, i - around), isNear.begin() + qMin(all.size(), i + around + 1), true);
+            std::fill(isNear.begin() + qMax(0, i - linesAround), isNear.begin() + qMin(all.size(), i + linesAround + 1), true);
         }
     }
     Diff diff;

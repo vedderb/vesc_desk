@@ -223,6 +223,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     connect(mWholeFile, &QCheckBox::clicked, this, &Viewer::toggleWholeFile);
     connect(mSidesButton, &QPushButton::clicked, this, &Viewer::showSides);
 
+    connect(mPanes, &DiffPanes::moreWanted, this, &Viewer::showMore);
     connect(mPanes, &DiffPanes::commentWanted, this, &Viewer::startComment);
     connect(mPanes, &DiffPanes::viewMoved, this, [this]() {
         if (mCommentBox->isVisible() && mEdited < 0) {
@@ -340,6 +341,9 @@ void Viewer::takeOver(const Session &session)
         load();
     } else {
         updateHeader();
+        if (now.more != before.more) {
+            startDiff();
+        }
         if (mTargetInView == mTarget && now.top >= 0 && now.top != mView->topLine()) {
             mView->setTopLine(now.top);
         }
@@ -381,7 +385,11 @@ void Viewer::open(const Location &location, Mode mode)
         index = mCurrent + 1; // Next to the one that it was opened from
         mTabs.insert(index, Tab());
     }
+    const Location last = mTabs[index].location;
     mTabs[index].location = location;
+    if (location.more.isEmpty() && last.isSamePlace(location)) {
+        mTabs[index].location.more = last.more;
+    }
     mTabs[index].kept = mTabs[index].kept || mode == Keep;
     mCurrent = index;
     updateTabs();
@@ -887,6 +895,7 @@ void Viewer::startDiff()
     request.withPictures = !location.path.isEmpty() && (!isDrawing(location.path) || mPicture->isChecked());
     mPanes->setPageFolder(location.repo->isLocal() ? QFileInfo(request.path + u'/' + request.file).path() : QString());
     request.commit = location.commit;
+    request.more = location.more;
     request.firstLine = location.firstLine;
     request.lastLine = location.lastLine;
     request.note = location.note;
@@ -912,6 +921,33 @@ void Viewer::startDiff()
         // The pool is a part of this, which waits for it before it is gone
         QMetaObject::invokeMethod(this, [this, target, diff]() { diffDone(target, diff); }, Qt::QueuedConnection);
     });
+}
+
+void Viewer::showMore(const ShownLines &lines)
+{
+    if (mCurrent < 0) {
+        return;
+    }
+    Location &location = mTabs[mCurrent].location;
+    ShownLines more = lines;
+    if (more.file.isEmpty()) {
+        more.file = location.path; // It is the only one
+    }
+    location.more.removeIf([&more](const ShownLines &other) { // One range instead of two that are beside each other
+        const bool isBeside = other.file == more.file && other.first <= more.last + 1 && other.last >= more.first - 1;
+        if (isBeside) {
+            more.first = std::min(more.first, other.first);
+            more.last = std::max(more.last, other.last);
+        }
+        return isBeside;
+    });
+    location.more.append(more);
+    if (mHistoryIndex >= 0 && mHistory[mHistoryIndex].isSamePlace(location)) {
+        mHistory[mHistoryIndex].more = location.more;
+    }
+    ActionLog::add(u"more"_s, {{u"file"_s, more.file}, {u"first"_s, lines.first}, {u"last"_s, lines.last}});
+    startDiff();
+    emit sessionChanged();
 }
 
 void Viewer::diffDone(int target, const Diff &diff)

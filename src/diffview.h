@@ -84,6 +84,14 @@ public:
     QString fileAt(int line) const; // Empty when there are no headers
     int findNumberIn(const QString &file, int number) const; // The first line from this number on, or -1. The file can be empty.
     const QList<DiffLine> &lines() const { return mLines; } // Without their text
+    int findNumberBefore(const QString &file, int number) const; // The line that had this number before the change, or -1
+
+    // Which of the lines that are left out at a hunk a button there shows: some above the change below it, some below the one
+    // above it, or all of them
+    enum More { NoMore, Above, Below, All };
+    ShownLines moreAt(int line, More which) const; // Without a file name when it is the only one
+    QPair<More, More> buttonsAt(int line) const; // From the left
+    QRect moreButton(int line, int place) const; // In the numbers beside the text, the left one is 0
 
     void highlightVisible(); // Also after the colors changed
 
@@ -94,6 +102,7 @@ signals:
     void forwardPressed();
     void viewMoved(); // The lines are at another place in it
     void resized(); // Wrapped lines can have other rows
+    void moreWanted(const ShownLines &lines, bool above); // Which are above or below what was there
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -112,6 +121,9 @@ private:
     void updateGutter();
     void layOutLines();
     void selectLines(int y, bool extend); // With the mouse on the numbers
+    QPair<int, int> buttonUnder(const QPoint &pos) const; // The line and which button it is. Without one the line is -1.
+    void paintMore(QPainter &painter, int line);
+    QString moreTip(int line, More which) const;
     void placeCommentButton();
     void moved();
     QPair<int, int> selectedBlocks() const;
@@ -125,6 +137,7 @@ private:
     bool mCommentButtonDone = false; // It was used for this selection
     QSet<int> mCommented; // Numbers of the blocks
     int mFirstSelected = 0;
+    QPair<int, int> mHovered{-1, 0}; // As from buttonUnder
     QList<DiffLine> mLines; // As many as there are lines in the document, or none
     QWidget *mGutter;
     int mNumberWidth = 0;

@@ -20,6 +20,7 @@
 #ifndef LOCATION_H
 #define LOCATION_H
 
+#include "diff.h"
 #include "repo.h"
 #include <QIcon>
 #include <QPointer>
@@ -37,6 +38,7 @@ struct Location {
     QString note = {}; // Shown above the range
     QString label = {}; // Only for a list of places
     int top = -1; // Where it was scrolled to
+    QList<ShownLines> more = {}; // Around the changes
 
     bool isSameFile(const Location &other) const
     {

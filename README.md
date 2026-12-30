@@ -8,6 +8,7 @@ agents work in them.
 - **All changes live**, from as many repositories and worktrees as you want, with what changed last first
 - **All other files** too, in their folders, to see a change together with what is around it
 - **One search** for files, lines and commits in all of them
+- **The log** of a repository, a branch or one file, with a filter and lines for branches and merges
 - **Review** of the commits on a branch, with a page for the text of the pull request
 - **Comments on lines** that are collected and sent to an agent together
 - **Agents can show you places**: ask Claude Code or Codex where something is, and the window goes there
@@ -59,12 +60,18 @@ The list at the left has the changed files of each repository, with what changed
 a repository to see all of them after each other. With **Follow** on, it goes to the file that was just changed, until you
 select or scroll something yourself. **Whole File** shows the file as it is, with marks at what changed.
 
+To see a bit more around a change, click the arrows beside the numbers where lines are left out. Each click shows ten more, and the
+text that you read stays where it is.
+
 Files that did not change for a day are put away below a line such as **3 older files**. Click it to see them. The button with the
 sliders has how long that is, the order, whether files that git does not track are in the list, and
 [what everything is compared with](#what-it-is-compared-with).
 
 Files that you click share one tab. Double-click or Ctrl+K keeps it open. Alt+Left goes back to where you were, also in another
 repository. The row above the text has the folder of the file: click it to open the folder, or right-click it to copy the path.
+
+Files that another program is for, such as those of KiCad, have its icon in the lists. Click the icon to open the file with it.
+**Open in** in the right-click menu does the same.
 
 ### Files
 
@@ -156,6 +163,18 @@ is not committed.
 config folder and not in the repository. **Copy** puts it in the clipboard for the website.
 
 ![The commits of a branch and the description of its pull request](doc/review.png)
+
+### Log
+
+**Log** (Ctrl+G) lists all commits of a repository, with the names of branches and tags, and lines that show how branches split and
+merge. Click a commit to see its message and all that it changed, or open it in the list for its files. Above the list you choose
+the repository and the branch, which does not check it out, or all branches together. The filter finds words in the message, the
+author, the hash and the names while you type.
+
+**Log of This File** and **Log of This Folder** in the right-click menu of all lists show only the commits that changed it, for a
+file also those from when it had another name.
+
+![The log of a repository](doc/log.png)
 
 ### Markdown
 

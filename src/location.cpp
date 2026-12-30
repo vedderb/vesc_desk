@@ -56,6 +56,15 @@ void writeLocation(QSettings &settings, const Location &location)
     settings.setValue("note"_L1, location.note);
     settings.setValue("label"_L1, location.label);
     settings.setValue("top"_L1, location.top);
+    QStringList more; // Such as "10-20 src/main.cpp"
+    for (const ShownLines &lines : location.more) {
+        more.append(u"%1-%2 %3"_s.arg(lines.first).arg(lines.last).arg(lines.file));
+    }
+    if (!more.isEmpty()) {
+        settings.setValue("more"_L1, more);
+    } else {
+        settings.remove("more"_L1);
+    }
 }
 
 Location readLocation(const QSettings &settings, const QList<Repo *> &repos)
@@ -75,5 +84,10 @@ Location readLocation(const QSettings &settings, const QList<Repo *> &repos)
     location.note = settings.value("note"_L1).toString();
     location.label = settings.value("label"_L1).toString();
     location.top = settings.value("top"_L1, -1).toInt();
+    const QStringList more = settings.value("more"_L1).toStringList();
+    for (const QString &lines : more) {
+        const QString range = lines.section(u' ', 0, 0);
+        location.more.append({lines.section(u' ', 1), range.section(u'-', 0, 0).toInt(), range.section(u'-', 1).toInt()});
+    }
     return location;
 }

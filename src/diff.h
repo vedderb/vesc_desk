@@ -40,6 +40,15 @@ struct DiffLine {
     bool marked = false; // It is in the range that is pointed out
     bool changed = false; // When a whole file is shown: this line is new or changed
     bool removedAbove = false; // The same, and lines before it were removed
+    int hidden = 0; // For a hunk: how many lines of the file are left out there, or -1 when there are some and it is not known
+};
+
+// Lines around the changes that are shown too. With the numbers before the change, as those stay the same while the file changes.
+struct ShownLines {
+    QString file;
+    int first = 0, last = 0;
+
+    bool operator==(const ShownLines &) const = default;
 };
 
 // How the text before a change and the one after it are shown
@@ -87,6 +96,7 @@ struct DiffRequest {
     QList<FileChange> files;
     bool withHeaders = false; // A line with the name before each file. The files are then in the order of their names.
 
+    QList<ShownLines> more = {};
     QString folder = {}; // Only what is in it, for a commit
     QString file = {}; // Only this one, needed for the next two
     bool wholeFile = false; // The file as it is and not its changes

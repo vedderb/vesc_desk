@@ -76,6 +76,12 @@ void DiffPanes::connectView(DiffView *view, DiffView *other)
     connect(view, &DiffView::forwardPressed, this, &DiffPanes::forwardPressed);
     connect(view, &DiffView::viewMoved, this, &DiffPanes::viewMoved);
 
+    connect(view, &DiffView::moreWanted, this, [this, view](const ShownLines &lines, bool above) {
+        mMore = {view, lines, above};
+        emit userMoved();
+        emit moreWanted(lines);
+    });
+
     connect(view->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, view]() {
         if (!view->isLayingOut()) {
             follow(view);
@@ -206,8 +212,37 @@ int DiffPanes::updateDiff(const Diff &diff)
     return show(diff, false);
 }
 
+// The text that was there stays where it is, and only moves as far as it has to for the new lines to be seen
+void DiffPanes::keepPlace(int row)
+{
+    const DiffView *view = mMore.view;
+    const QList<DiffLine> &lines = view->lines();
+    const int line = view->findNumberBefore(mMore.lines.file, mMore.number());
+    const int step = mMore.above ? -1 : 1;
+    const auto isMore = [&](int i) {
+        return i >= 0 && i < lines.size() && lines[i].kind == DiffLine::Context && lines[i].oldNumber >= mMore.lines.first && lines[i].oldNumber <= mMore.lines.last;
+    };
+    if (line < 0 || !isMore(line + step)) {
+        return; // They are not there yet
+    }
+    int last = line + step;
+    while (isMore(last + step)) {
+        last += step;
+    }
+    if (last + step >= 0 && last + step < lines.size() && lines[last + step].kind == DiffLine::Hunk) {
+        last += step; // With its buttons, for even more
+    }
+    QScrollBar *bar = view->verticalScrollBar();
+    const int kept = view->rowOf(line) - row;
+    bar->setValue(mMore.above ? std::min(kept, view->rowOf(last)) : std::max(kept, view->rowOf(last) + 1 - bar->pageStep()));
+    mMore.view = nullptr;
+}
+
 int DiffPanes::show(const Diff &diff, bool isNew)
 {
+    mMore.view = isNew ? nullptr : mMore.view;
+    const int moreLine = mMore.view ? mMore.view->findNumberBefore(mMore.lines.file, mMore.number()) : -1;
+    const int moreRow = moreLine < 0 ? 0 : mMore.view->rowOf(moreLine) - mMore.view->verticalScrollBar()->value();
     const bool two = !diff.before.isEmpty();
     mBlocks = diff.blocks;
     int line = -1;
@@ -254,6 +289,9 @@ int DiffPanes::show(const Diff &diff, bool isNew)
     mBefore->horizontalScrollBar()->setValue(mNow->horizontalScrollBar()->value());
     mMap->setDiff(diff);
     showPictures(diff);
+    if (moreLine >= 0) {
+        keepPlace(moreRow);
+    }
     return line;
 }
 

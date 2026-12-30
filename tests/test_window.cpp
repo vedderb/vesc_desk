@@ -1730,6 +1730,165 @@ private slots:
         check(700, true, true);
     }
 
+    // The buttons for more lines around a change. What was there does not move, unless the new lines would not be seen.
+    void moreLines_data()
+    {
+        QTest::addColumn<int>("sides");
+        QTest::addColumn<bool>("clickBefore"); // On the numbers of the other side
+        QTest::newRow("one") << int(Sides::One) << false;
+        QTest::newRow("joined") << int(Sides::Joined) << false;
+        QTest::newRow("joined before") << int(Sides::Joined) << true;
+        QTest::newRow("aligned") << int(Sides::Aligned) << false;
+        QTest::newRow("aligned before") << int(Sides::Aligned) << true;
+    }
+    void moreLines()
+    {
+        QFETCH(int, sides);
+        QFETCH(bool, clickBefore);
+        applyTheme(false);
+        TempHome home;
+        TempRepo repo;
+        const QByteArray before = numbered(1, 400);
+        repo.write(u"src/a.txt"_s, before);
+        repo.write(u"b.txt"_s, before);
+        repo.commit("Start");
+        const auto change = [](QByteArray text, const QList<int> &lines) {
+            for (int line : lines) {
+                const QByteArray number = QByteArray::number(line);
+                text.replace("line " + number + '\n', "changed " + number + "\nand new\n");
+            }
+            return text;
+        };
+        repo.write(u"src/a.txt"_s, change(before, {50, 100, 121, 200, 300}));
+        repo.write(u"b.txt"_s, change(before, {50, 380}));
+        const QString state = home.dir.path() + u"/more.repowatch"_s;
+        int count = 0;
+        {
+            Workspace window(state);
+            window.setFollow(false);
+            window.resize(1000, 700);
+            window.show();
+            Repo *one = window.addRepo(repo.path);
+            QTRY_VERIFY(one->hasState());
+            window.viewer()->chooseSides(Sides(sides));
+            window.viewer()->open({one, u"src/a.txt"_s});
+            auto *panes = window.findChild<DiffPanes *>();
+            QTRY_VERIFY(panes->now()->toPlainText().contains(u"line 299"_s));
+            DiffView *view = clickBefore ? panes->before() : panes->now();
+            QTRY_VERIFY(view->isVisible());
+            QScrollBar *bar = view->verticalScrollBar();
+            auto *gutter = view->findChild<QWidget *>(u"gutter"_s);
+            const auto hunkBefore = [&](int number) { // The one above this line
+                int line = view->findNumberBefore(QString(), number);
+                while (line >= 0 && view->lines()[line].kind != DiffLine::Hunk) {
+                    line--;
+                }
+                return line;
+            };
+            const auto click = [&](int line, int place) {
+                QTest::mouseClick(gutter, Qt::LeftButton, Qt::NoModifier, view->moreButton(line, place).center());
+            };
+            const auto topOf = [&](int number) { return qRound(view->topOf(view->findNumberBefore(QString(), number))); };
+            const auto has = [&](int number) { return view->findNumberBefore(QString(), number) >= 0; };
+
+            // Above a change in the middle of the view. All that is below stays.
+            bar->setValue(view->rowOf(hunkBefore(198)) - 15);
+            int line = hunkBefore(198);
+            QCOMPARE(view->buttonsAt(line), std::pair(DiffView::Below, DiffView::Above));
+            int top = topOf(197);
+            click(line, 1);
+            QTRY_VERIFY(has(196));
+            QVERIFY(has(187) && !has(186)); // Not more than ten
+            QCOMPARE(topOf(197), top);
+
+            // Below the first one all that is above stays
+            line = hunkBefore(98);
+            bar->setValue(view->rowOf(line) - 15);
+            top = topOf(53);
+            click(line, 0);
+            QTRY_VERIFY(has(54));
+            QVERIFY(has(63) && !has(64));
+            QCOMPARE(topOf(53), top);
+
+            // At the top there is no room above, so the new lines push the others down
+            line = hunkBefore(98);
+            bar->setValue(view->rowOf(line));
+            click(line, 1);
+            QTRY_VERIFY(has(96));
+            QCOMPARE(qRound(view->topOf(hunkBefore(98))), qRound(view->topOf(view->topLine())));
+
+            // At the bottom they come up from below
+            line = hunkBefore(198);
+            bar->setValue(view->rowOf(line) - bar->pageStep() + 1);
+            click(line, 0);
+            QTRY_VERIFY(has(134));
+            QVERIFY(topOf(134) + view->fontMetrics().height() <= view->viewport()->height());
+
+            // Few lines between two changes all come at once, and then there is no hunk
+            line = hunkBefore(119);
+            QCOMPARE(view->buttonsAt(line), std::pair(DiffView::All, DiffView::NoMore));
+            bar->setValue(view->rowOf(line) - 10);
+            top = topOf(103);
+            click(line, 0);
+            QTRY_VERIFY(has(104));
+            QVERIFY(has(117));
+            QCOMPARE(topOf(103), top);
+            QVERIFY(hunkBefore(119) < view->findNumberBefore(QString(), 98));
+
+            // At the end of the file
+            line = int(view->lines().size()) - 1;
+            QCOMPARE(view->lines()[line].hidden, 97); // Which is known now, as all of the file was read
+            QCOMPARE(view->buttonsAt(line), std::pair(DiffView::Below, DiffView::NoMore));
+            bar->setValue(bar->maximum());
+            click(line, 0);
+            QTRY_VERIFY(has(313));
+
+            // A click on the numbers beside the buttons selects the line, as everywhere
+            line = hunkBefore(98);
+            bar->setValue(view->rowOf(line) - 15);
+            QTest::mouseClick(gutter, Qt::LeftButton, Qt::NoModifier, QPoint(gutter->width() - 2, view->moreButton(line, 0).center().y()));
+            QVERIFY(view->textCursor().hasSelection());
+
+            // They stay when the file changes, also when all the numbers are others
+            QCOMPARE(panes->now()->hasNumber(1), false);
+            repo.write(u"src/a.txt"_s, "first\n" + change(before, {50, 100, 121, 200, 300}));
+            QTRY_VERIFY(panes->now()->toPlainText().contains(u"first"_s));
+            QVERIFY(has(87) && has(63) && has(110) && has(134) && !has(135));
+            count = view->blockCount();
+
+            // Something else, and back
+            const int place = view->rowOf(view->findNumberBefore(QString(), 90));
+            bar->setValue(place);
+            window.viewer()->open({one, u"b.txt"_s});
+            QTRY_VERIFY(panes->now()->toPlainText().contains(u"changed 380"_s));
+            QCOMPARE(view->lines().last().hidden, -1);
+            window.viewer()->goBack();
+            QTRY_COMPARE(view->blockCount(), count);
+            QTRY_COMPARE(bar->value(), place);
+            window.saveAll();
+        }
+
+        Workspace again(state);
+        again.resize(1000, 700);
+        again.show();
+        auto *panes = again.findChild<DiffPanes *>();
+        DiffView *view = clickBefore ? panes->before() : panes->now();
+        QTRY_COMPARE(view->blockCount(), count);
+        if (sides != int(Sides::One)) {
+            return;
+        }
+
+        // In the list with all files each one has its own
+        again.viewer()->open({again.model()->repos()[0], QString()});
+        QTRY_VERIFY(view->findFile(u"b.txt"_s) >= 0);
+        const int line = view->findNumberBefore(u"b.txt"_s, 377) - 1;
+        QCOMPARE(view->lines()[line].kind, DiffLine::Hunk);
+        view->setTopLine(line - 5);
+        QTest::mouseClick(view->findChild<QWidget *>(u"gutter"_s), Qt::LeftButton, Qt::NoModifier, view->moreButton(line, 1).center());
+        QTRY_VERIFY(view->findNumberBefore(u"b.txt"_s, 376) >= 0);
+        QCOMPARE(view->findNumberBefore(u"src/a.txt"_s, 376), -1);
+    }
+
     // Long lines of Markdown go on below, and the rest still counts lines
     void wrap()
     {

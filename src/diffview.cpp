@@ -28,6 +28,8 @@
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QTextBlock>
+#include <QToolTip>
+#include <QHelpEvent>
 
 using namespace Qt::StringLiterals;
 
@@ -52,20 +54,53 @@ static QString textOf(const QTextBlock &block)
 class DiffView::Gutter : public QWidget
 {
 public:
-    explicit Gutter(DiffView *view) : QWidget(view), mView(view) { setObjectName(u"gutter"_s); }
+    explicit Gutter(DiffView *view) : QWidget(view), mView(view)
+    {
+        setObjectName(u"gutter"_s);
+        setMouseTracking(true);
+    }
 
 protected:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::ToolTip) {
+            const auto *help = static_cast<QHelpEvent *>(event);
+            const auto [line, place] = mView->buttonUnder(help->pos());
+            const auto buttons = mView->buttonsAt(line);
+            QToolTip::showText(help->globalPos(), line < 0 ? QString() : mView->moreTip(line, place == 0 ? buttons.first : buttons.second), this,
+                               mView->moreButton(line, place));
+            return true;
+        }
+        return QWidget::event(event);
+    }
+    void hover(const QPair<int, int> &button)
+    {
+        if (button != mView->mHovered) {
+            mView->mHovered = button;
+            setCursor(button.first >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            update();
+        }
+    }
+    void leaveEvent(QEvent *) override { hover({-1, 0}); }
     void paintEvent(QPaintEvent *event) override { mView->paintGutter(event); }
     void wheelEvent(QWheelEvent *event) override { mView->wheelEvent(event); }
     void mousePressEvent(QMouseEvent *event) override
     {
-        if (event->button() == Qt::LeftButton) {
+        const auto [line, place] = mView->buttonUnder(event->pos());
+        mPressed = line >= 0;
+        if (event->button() == Qt::LeftButton && line >= 0) {
+            const auto buttons = mView->buttonsAt(line);
+            const More which = place == 0 ? buttons.first : buttons.second;
+            emit mView->moreWanted(mView->moreAt(line, which), which == Above);
+        } else if (event->button() == Qt::LeftButton) {
             mView->selectLines(event->pos().y(), event->modifiers() & Qt::ShiftModifier);
         }
     }
     void mouseMoveEvent(QMouseEvent *event) override
     {
-        if (event->buttons() & Qt::LeftButton) {
+        if (!(event->buttons() & Qt::LeftButton)) {
+            hover(mView->buttonUnder(event->pos()));
+        } else if (!mPressed) {
             mView->selectLines(event->pos().y(), true);
         }
     }
@@ -73,6 +108,7 @@ protected:
 
 private:
     DiffView *mView;
+    bool mPressed = false; // On a button
 };
 
 DiffView::DiffView(QWidget *parent) : QPlainTextEdit(parent), mGutter(new Gutter(this))
@@ -658,6 +694,108 @@ int DiffView::findNumberIn(const QString &file, int number) const
     return -1;
 }
 
+int DiffView::findNumberBefore(const QString &file, int number) const
+{
+    const int first = file.isEmpty() ? 0 : findFile(file);
+    for (qsizetype i = std::max(0, first); first >= 0 && number > 0 && i < mLines.size() && (i == first || mLines[i].kind != DiffLine::File); i++) {
+        if (mLines[i].oldNumber == number) {
+            return int(i);
+        }
+    }
+    return -1;
+}
+
+// ---- More lines around the changes ----
+
+constexpr int linesMore = 10; // With each click
+constexpr int linesMoreAll = 15; // When there are not more than this they are all shown
+
+QPair<DiffView::More, DiffView::More> DiffView::buttonsAt(int line) const
+{
+    if (line < 0 || line >= mLines.size() || mLines[line].hidden == 0) {
+        return {NoMore, NoMore};
+    }
+    const bool isStart = line == 0 || mLines[line - 1].kind != DiffLine::Context;
+    const bool isEnd = line == mLines.size() - 1 || mLines[line + 1].kind == DiffLine::File;
+    const bool isFew = mLines[line].hidden > 0 && mLines[line].hidden <= linesMoreAll;
+    return isStart ? std::pair(Above, NoMore) : isEnd ? std::pair(Below, NoMore) : isFew ? std::pair(All, NoMore) : std::pair(Below, Above);
+}
+
+ShownLines DiffView::moreAt(int line, More which) const
+{
+    const int hidden = mLines[line].hidden, count = hidden > 0 && hidden <= linesMoreAll ? hidden : linesMore;
+    int next = line + 1;
+    while (which == Above && next < mLines.size() - 1 && mLines[next].oldNumber == 0) {
+        next++; // A note
+    }
+    const int from = which == Above ? mLines[next].oldNumber - count : mLines[line - 1].oldNumber + 1;
+    return {fileAt(line), from, from + count - 1};
+}
+
+QString DiffView::moreTip(int line, More which) const
+{
+    const int hidden = mLines[line].hidden;
+    const ShownLines lines = moreAt(line, which);
+    const int count = lines.last - lines.first + 1;
+    return hidden == 1 ? tr("Show the line that is left out here") : hidden == count ? tr("Show the %1 lines that are left out here").arg(count)
+         : (which == Above ? tr("%1 more lines above the change below") : tr("%1 more lines below the change above")).arg(count)
+           + (hidden > 0 ? tr(", of %1 that are left out").arg(hidden) : QString());
+}
+
+QRect DiffView::moreButton(int line, int place) const
+{
+    if (line < 0) {
+        return QRect();
+    }
+    const int size = fontMetrics().lineSpacing(), space = fontMetrics().horizontalAdvance(u' ');
+    return QRect(space / 2 + place * (size + space), qRound(topOf(line)), size + space / 2, size);
+}
+
+QPair<int, int> DiffView::buttonUnder(const QPoint &pos) const
+{
+    const int line = mLines.isEmpty() ? -1 : cursorForPosition(QPoint(0, pos.y())).blockNumber();
+    const auto buttons = buttonsAt(line);
+    for (int place = 0; place < 2; place++) {
+        if ((place == 0 ? buttons.first : buttons.second) != NoMore && moreButton(line, place).contains(pos)) {
+            return {line, place};
+        }
+    }
+    return {-1, 0};
+}
+
+// Arrows to where the lines come
+void DiffView::paintMore(QPainter &painter, int line)
+{
+    const auto buttons = buttonsAt(line);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    for (int place = 0; place < 2; place++) {
+        const More which = place == 0 ? buttons.first : buttons.second;
+        if (which == NoMore) {
+            continue;
+        }
+        const bool isHovered = mHovered == std::pair(line, place);
+        const QRectF rect = QRectF(moreButton(line, place)).adjusted(0.5, 1.5, -0.5, -1.5);
+        painter.setPen(isHovered ? colors().accentFill : colors().lineStrong);
+        painter.setBrush(isHovered ? colors().accentFill : colors().raised);
+        painter.drawRoundedRect(rect, 3, 3);
+        painter.setPen(QPen(isHovered ? QColor(Qt::white) : colors().text, rect.height() / 11, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const double x = rect.center().x(), y = rect.center().y(), part = rect.height() / 5;
+        const auto arrow = [&](double tip, double back) { // From its line to its tip
+            painter.drawLine(QPointF(x, y + back), QPointF(x, y + tip));
+            const double side = tip < back ? part : -part;
+            painter.drawPolyline(QPolygonF{QPointF(x - part, y + tip + side), QPointF(x, y + tip), QPointF(x + part, y + tip + side)});
+        };
+        if (which == All) {
+            arrow(-1.8 * part, 0);
+            arrow(1.8 * part, 0);
+        } else {
+            arrow((which == Above ? -1.6 : 1.6) * part, (which == Above ? 1.6 : -1.6) * part);
+        }
+    }
+    painter.restore();
+}
+
 QColor DiffView::lineColor(DiffLine::Kind kind) const
 {
     const Colors &c = colors();
@@ -754,6 +892,9 @@ void DiffView::paintGutter(QPaintEvent *event)
         if (line.removedAbove) {
             painter.fillRect(QRectF(left - space / 2, rect.top() - 1, 2 * space, 2), colors().removed);
         }
+        if (line.hidden != 0) {
+            paintMore(painter, block.blockNumber());
+        }
         if (mCommented.contains(block.blockNumber())) {
             painter.fillRect(QRectF(mGutter->width() - 3, rect.top(), 3, rect.height()), colors().accent);
         }
@@ -766,6 +907,7 @@ void DiffView::paintGutter(QPaintEvent *event)
 
 void DiffView::updateGutter()
 {
+    mHovered = {-1, 0}; // Something else can be there
     int highest = 99;
     mHasOldNumbers = false;
     for (const DiffLine &line : std::as_const(mLines)) {

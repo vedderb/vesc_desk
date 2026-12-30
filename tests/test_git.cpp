@@ -623,6 +623,81 @@ private slots:
         QCOMPARE(snapshot(), before);
     }
 
+    // The lines that are left out are counted, and more of them can be asked for
+    void moreLines()
+    {
+        TempRepo repo;
+        QByteArray before = numbered(1, 100).replace("line", " line"); // As git takes one that starts with a letter for a function
+        before.replace(" line 46\n", "int main() {\n");
+        repo.write(u"a.txt"_s, before);
+        repo.write(u"b.txt"_s, before);
+        repo.commit();
+        QByteArray now = before;
+        now.replace(" line 20\n", "changed\nand more\n").replace(" line 50\n", "other\n").replace(" line 59\n", "near\n").replace(" line 95\n", "last\n");
+        repo.write(u"a.txt"_s, now);
+        repo.write(u"b.txt"_s, QByteArray(before).replace(" line 97\n", "end\n"));
+        const RepoState state = read(repo);
+        const auto hunks = [](const Diff &diff) {
+            QStringList list;
+            for (const DiffLine &line : diff.lines) {
+                if (line.kind == DiffLine::Hunk) {
+                    list.append(u"%1: %2"_s.arg(line.hidden).arg(line.text));
+                }
+            }
+            return list;
+        };
+        DiffRequest request{repo.path, state.against, {file(state, u"a.txt"_s)}, false};
+        request.file = u"a.txt"_s;
+        const QString main = u" int main() {"_s;
+        // As git has them, with one more at the end as there are more lines. Two lines between two of them are there too.
+        QCOMPARE(hunks(readDiff(request)), QStringList({u"16: @@ -17,7 +17,8 @@"_s, u"23: @@ -47,16 +48,16 @@"_s + main,
+                                                       u"29: @@ -92,7 +93,7 @@"_s + main, u"-1: …"_s}));
+        const auto numbers = [](const Diff &diff) {
+            QList<int> list;
+            for (const DiffLine &line : diff.lines) {
+                if (line.kind == DiffLine::Context) {
+                    list.append(line.oldNumber);
+                }
+            }
+            return list;
+        };
+        request.more = {{u"a.txt"_s, 7, 16}};
+        Diff diff = readDiff(request);
+        QCOMPARE(hunks(diff)[0], u"6: @@ -7,17 +7,18 @@"_s);
+        QCOMPARE(diff.lines[1].text, u" line 7"_s);
+        QCOMPARE(hunks(diff).last(), u"2: …"_s); // Now all of the file was read
+        request.more = {{u"a.txt"_s, 24, 46}, {u"a.txt"_s, 99, 108}, {u"b.txt"_s, 1, 5}};
+        diff = readDiff(request);
+        QVERIFY(numbers(diff).contains(24) && numbers(diff).contains(46) && numbers(diff).contains(100) && !numbers(diff).contains(1));
+        QCOMPARE(hunks(diff)[0], u"16: @@ -17,46 +17,47 @@"_s);
+        QCOMPARE(hunks(diff).size(), 2);
+
+        // The same in a list with all files, where each one has its own
+        DiffRequest all{repo.path, state.against, state.files, true};
+        all.more = {{u"b.txt"_s, 84, 93}};
+        diff = readDiff(all);
+        QVERIFY(numbers(diff).contains(84));
+        QCOMPARE(hunks(diff).last(), u"83: @@ -84,17 +84,17 @@"_s + main); // It is shown until the end
+
+        // They are not there without the change that they were beside
+        request.more = {{u"a.txt"_s, 30, 35}};
+        QVERIFY(!numbers(readDiff(request)).contains(30));
+
+        // And in a commit
+        repo.commit("Change");
+        DiffRequest commit{repo.path, QString(), {}, false};
+        commit.commit = u"HEAD"_s;
+        commit.withHeaders = true;
+        commit.more = {{u"b.txt"_s, 84, 93}};
+        diff = readDiff(commit);
+        QVERIFY(numbers(diff).contains(84));
+        QVERIFY(hunks(diff).contains(u"-1: …"_s)); // Of the other file
+        repo.write(u"new.txt"_s, numbered(1, 30));
+        repo.git({"add", "new.txt"});
+        const RepoState added = read(repo);
+        QCOMPARE(hunks(TestGit::diff(repo, added, u"new.txt"_s)), QStringList{u"0: @@ -0,0 +1,30 @@"_s});
+    }
+
     // The words that are different are marked, also when there are more lines on one side
     void marks()
     {

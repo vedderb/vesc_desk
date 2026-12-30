@@ -79,9 +79,11 @@ signals:
     void forwardPressed();
     void viewMoved();
     void linkClicked(const QUrl &url); // In the page
+    void moreWanted(const ShownLines &lines); // Around the changes
 
 private:
     int show(const Diff &diff, bool isNew);
+    void keepPlace(int row); // Of the line beside which there are more now
     void connectView(DiffView *view, DiffView *other);
     void updateScrollBars();
     void alignRows(); // Wrapped lines beside each other are as high
@@ -116,6 +118,12 @@ private:
     QString mPageText, mPageFolder;
     QList<int> mNumbers; // For each line of the view the one in the file, or the one before when it has none
     QList<PageChange> mPageChanges;
+    struct {
+        DiffView *view = nullptr; // Where the user asked for more lines, until they are there
+        ShownLines lines;
+        bool above = false;
+        int number() const { return above ? lines.last + 1 : lines.first - 1; } // Of the line beside them
+    } mMore;
     bool mUpdating = false; // One of them does not follow the other
     bool mForwarding = false;
 };

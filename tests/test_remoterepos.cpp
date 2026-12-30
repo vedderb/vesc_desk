@@ -231,6 +231,10 @@ private slots:
         QList<Branch> branches;
         QList<FileChange> commitFiles;
         Log log, same;
+        DiffRequest request{path, QString(), {}, true};
+        request.commit = u"HEAD~1"_s;
+        request.more = {{u"src/long.cpp"_s, 1, 5}};
+        Diff diff;
         FoundRepos found;
         bool ok = false;
         std::atomic_bool done = false;
@@ -238,6 +242,7 @@ private slots:
             files = source->files(path, true, ok, nullptr);
             commits = source->commits(path, QString(), 10, QString(), nullptr);
             branches = source->branches(path, nullptr);
+            diff = source->diff(request, nullptr);
             log = source->log(path, {LogRequest::All}, {}, nullptr);
             same = source->log(path, {LogRequest::All}, log.key, nullptr);
             commitFiles = source->commitFiles(path, commits.value(0).hash, QString(), nullptr);
@@ -254,6 +259,13 @@ private slots:
         QCOMPARE(commits.size(), 2);
         QCOMPARE(commits[0].subject, u"Newer"_s);
         QCOMPARE(branches.size(), local.branches(path, nullptr).size());
+        const Diff localDiff = local.diff(request, nullptr);
+        QVERIFY(!diff.lines.isEmpty());
+        QCOMPARE(diff.lines.size(), localDiff.lines.size());
+        for (qsizetype i = 0; i < diff.lines.size(); i++) {
+            QCOMPARE(diff.lines[i].text, localDiff.lines[i].text);
+            QCOMPARE(diff.lines[i].hidden, localDiff.lines[i].hidden);
+        }
         const Log localLog = local.log(path, {LogRequest::All}, {}, nullptr);
         QCOMPARE(log.entries, localLog.entries);
         QVERIFY(log.entries.size() >= 2 && log.key == localLog.key && log.isAll && same.isSame);

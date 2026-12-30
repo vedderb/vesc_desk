@@ -135,6 +135,7 @@ private:
     void showSides(); // How they can be shown
     void find(bool backward);
     void startDiff();
+    void showMore(const ShownLines &lines); // Around the changes
     void diffDone(int target, const Diff &diff);
     void placeComments(); // Where they are in the text that is shown
 

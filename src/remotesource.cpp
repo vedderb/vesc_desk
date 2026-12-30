@@ -71,14 +71,14 @@ static QDataStream &operator>>(QDataStream &stream, DiffLine::Mark &mark)
 static QDataStream &operator<<(QDataStream &stream, const DiffLine &line)
 {
     return stream << line.text << line.oldNumber << line.newNumber << line.marks << quint8(line.kind) << quint8(line.language) << line.state
-                  << line.marked << line.changed << line.removedAbove;
+                  << line.marked << line.changed << line.removedAbove << line.hidden;
 }
 
 static QDataStream &operator>>(QDataStream &stream, DiffLine &line)
 {
     quint8 kind = 0, language = 0;
     stream >> line.text >> line.oldNumber >> line.newNumber >> line.marks >> kind >> language >> line.state >> line.marked >> line.changed
-        >> line.removedAbove;
+        >> line.removedAbove >> line.hidden;
     line.kind = DiffLine::Kind(kind);
     line.language = Language(language);
     return stream;
@@ -116,18 +116,29 @@ static QDataStream &operator>>(QDataStream &stream, Diff &diff)
                   >> diff.wrap >> diff.error;
 }
 
+static QDataStream &operator<<(QDataStream &stream, const ShownLines &lines)
+{
+    return stream << lines.file << lines.first << lines.last;
+}
+
+static QDataStream &operator>>(QDataStream &stream, ShownLines &lines)
+{
+    return stream >> lines.file >> lines.first >> lines.last;
+}
+
 static QDataStream &operator<<(QDataStream &stream, const DiffRequest &request)
 {
     return stream << request.path << request.against << request.files << request.withHeaders << request.folder << request.file << request.wholeFile
                   << qint32(request.sides) << request.withPage << request.withPictures << request.commit << request.firstLine << request.lastLine
-                  << request.note;
+                  << request.note << request.more;
 }
 
 static QDataStream &operator>>(QDataStream &stream, DiffRequest &request)
 {
     qint32 sides = 0;
     stream >> request.path >> request.against >> request.files >> request.withHeaders >> request.folder >> request.file >> request.wholeFile
-        >> sides >> request.withPage >> request.withPictures >> request.commit >> request.firstLine >> request.lastLine >> request.note;
+        >> sides >> request.withPage >> request.withPictures >> request.commit >> request.firstLine >> request.lastLine >> request.note
+        >> request.more;
     request.sides = Sides(sides);
     return stream;
 }

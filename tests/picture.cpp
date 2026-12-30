@@ -21,18 +21,21 @@
 #include "agentserver.h"
 #include "remotehost.h"
 #include "remotetab.h"
+#include "logpanel.h"
 #include "markdownedit.h"
 #include "askdialog.h"
 #include "chatpage.h"
 #include "diffview.h"
 #include "mainwindow.h"
 #include "pagetab.h"
+#include "repomodel.h"
 #include "searchdialog.h"
 #include "chatpanel.h"
 #include "workspace.h"
 #include "temprepo.h"
 #include "terminalpanel.h"
 #include "theme.h"
+#include <QComboBox>
 #include <QCursor>
 #include <QPainter>
 #include <QPushButton>
@@ -41,6 +44,46 @@
 #include <QApplication>
 
 using namespace Qt::StringLiterals;
+
+// With branches that were merged, and one that was not
+static void fillHistory(const TempRepo &repo)
+{
+    qint64 time = QDateTime::currentSecsSinceEpoch() - 21 * 24 * 3600;
+    const auto commit = [&](const QByteArray &subject, const QString &file, int lines) {
+        qputenv("GIT_COMMITTER_DATE", QByteArray::number(time += 31 * 3600) + " +0000");
+        repo.write(file, numbered(1, lines));
+        repo.commit(subject);
+    };
+    const auto merge = [&](const QByteArray &branch) {
+        qputenv("GIT_COMMITTER_DATE", QByteArray::number(time += 3600) + " +0000");
+        repo.git({"checkout", "-q", "main"});
+        repo.git({"merge", "-q", "--no-ff", "-m", "Merge branch '" + branch + "'", branch});
+    };
+    commit("Pump and soil sensor", u"src/pump.cpp"_s, 40);
+    commit("Read the sensor every ten minutes", u"src/sensor.cpp"_s, 25);
+    repo.git({"tag", "v1.0"});
+    repo.git({"checkout", "-q", "-b", "weather"});
+    commit("Read the weather forecast", u"src/weather.cpp"_s, 60);
+    repo.git({"checkout", "-q", "main"});
+    commit("Stop the pump when the tank is empty", u"src/pump.cpp"_s, 52);
+    repo.git({"checkout", "-q", "-b", "battery"});
+    commit("Sleep between the readings", u"src/sleep.cpp"_s, 30);
+    commit("Measure the battery", u"src/battery.cpp"_s, 22);
+    repo.git({"checkout", "-q", "weather"});
+    commit("Do not water when it is going to rain", u"src/pump.cpp"_s, 47);
+    merge("battery");
+    repo.git({"checkout", "-q", "weather"});
+    repo.write(u"src/pump.cpp"_s, numbered(1, 52));
+    commit("Test for the forecast", u"tests/test_weather.cpp"_s, 44);
+    merge("weather");
+    repo.git({"tag", "v1.1"});
+    commit("Water in the evening, as less of it dries then", u"src/schedule.cpp"_s, 35);
+    repo.git({"checkout", "-q", "-b", "app"});
+    commit("Page for the phone", u"app/page.html"_s, 70);
+    repo.git({"checkout", "-q", "main"});
+    commit("The tank has a second sensor", u"src/tank.cpp"_s, 28);
+    qunsetenv("GIT_COMMITTER_DATE");
+}
 
 static QByteArray source(bool changed)
 {
@@ -365,5 +408,25 @@ int main(int argc, char *argv[])
     page->setMode(PageTab::Both);
     QTest::qWait(500);
     main.grab().save(to + u"page.png"_s);
+
+    // All commits, with branches and merges
+    const TempRepo garden(u"garden-pump"_s);
+    fillHistory(garden);
+    main.openFolders({garden.path}, false);
+    main.current()->showList(Workspace::History);
+    QTest::qWait(1000);
+    auto *log = main.current()->findChild<LogPanel *>();
+    auto *commits = log->findChild<RepoTree *>();
+    for (QComboBox *box : log->findChildren<QComboBox *>()) {
+        if (box->itemText(1) == u"All Branches"_s) {
+            box->setCurrentIndex(1);
+            emit box->activated(1);
+        }
+    }
+    QTest::qWait(700);
+    commits->setCurrentIndex(commits->model()->index(8, 0));
+    commits->expand(commits->model()->index(8, 0));
+    QTest::qWait(700);
+    main.grab().save(to + u"log.png"_s);
     return 0;
 }
