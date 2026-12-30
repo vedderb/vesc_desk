@@ -24,6 +24,7 @@
 #include "repomodel.h"
 #include "tab.h"
 #include "viewer.h"
+#include <QDateTime>
 #include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
@@ -66,7 +67,7 @@ public:
 
     // Places from an agent or a search, in a list that the user can step through
     void showPlaces(const QString &title, const QList<Location> &places);
-    void clearPlaces();
+    void clearPlaces(); // They also go when they are not used any more
     // For agents, see TerminalPanel. Only the user can run it.
     void writeCommand(const QString &command, const QString &folder, const QString &from, const std::function<void(const QString &error)> &done);
 
@@ -121,6 +122,7 @@ private:
     void addAges(QMenu *menu); // After which files are older ones
     void setOrder(const ListOrder &order);
     void setUntracked(bool untracked);
+    void placesUsed(const QDateTime &when = QDateTime::currentDateTime());
     void userMoved(); // The view stays where the user went
     void goToNewest(bool onlyWhenAllAreRead);
     void followTo(Repo *repo, const QString &path);
@@ -138,6 +140,8 @@ private:
     QThreadPool mStatePool;
     QThreadPool mAddPool;
     QTimer mAgeTimer;
+    QTimer mPlacesTimer;
+    QDateTime mPlacesUsed;
     QTimer mSaveTimer;
     QString mSetFile; // The Markdown file that this tab is for, if any
     QString mSetTitle;

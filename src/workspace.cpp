@@ -73,6 +73,7 @@ using namespace Qt::StringLiterals;
 namespace {
 constexpr int followMs = 1500;
 constexpr int saveMs = 1000;
+constexpr qint64 placesMs = 60 * 60 * 1000; // An hour after they were used last
 constexpr int maxSavedHistory = 50;
 
 void writeLocation(QSettings &settings, const Location &location)
@@ -297,6 +298,15 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     });
     connect(mViewer, &Viewer::userMoved, this, &Workspace::userMoved);
     connect(mViewer, &Viewer::currentChanged, this, &Workspace::selectCurrent);
+    connect(mViewer, &Viewer::currentChanged, this, [this]() {
+        // The user has seen a single one when they go on. With more of them they can come back for the next.
+        if (mPlaces.size() == 1 && !mPlaces[0].isSameFile(mViewer->current())) {
+            clearPlaces();
+        }
+    });
+    mPlacesTimer.setSingleShot(true);
+    mPlacesTimer.setTimerType(Qt::VeryCoarseTimer);
+    connect(&mPlacesTimer, &QTimer::timeout, this, &Workspace::clearPlaces);
     connect(mViewer, &Viewer::currentChanged, this, &Workspace::saveSoon);
     connect(mViewer, &Viewer::sessionChanged, this, &Workspace::saveSoon);
     connect(mSplitter, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
@@ -565,11 +575,13 @@ QWidget *Workspace::makePlacesPanel()
         if (row >= 0 && row < mPlaces.size()) {
             ActionLog::add(u"place"_s, {{u"number"_s, row + 1}, {u"of"_s, mPlaces.size()}});
             userMoved();
+            placesUsed();
             mViewer->open(mPlaces[row]);
         }
     });
     // Also when it is the current one but the user went somewhere else
     connect(mPlacesList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+        placesUsed();
         mViewer->open(mPlaces[mPlacesList->row(item)]);
     });
     return mPlacesPanel;
@@ -620,8 +632,15 @@ void Workspace::clearPlaces()
     mPlaces.clear();
     mPlacesList->clear();
     mPlacesPanel->hide();
+    mPlacesTimer.stop();
     mBefore = Location();
     saveSoon();
+}
+
+void Workspace::placesUsed(const QDateTime &when)
+{
+    mPlacesUsed = when;
+    mPlacesTimer.start(int(qBound(qint64(0), placesMs - when.msecsTo(QDateTime::currentDateTime()), placesMs)));
 }
 
 void Workspace::changePlace(int step)
@@ -940,7 +959,10 @@ void Workspace::loadSession()
     QList<Location> places;
     int row = mSettings.value("place"_L1, -1).toInt();
     readList(u"places"_s, row, [&](const Location &location) { places.append(location); });
-    if (!places.isEmpty()) {
+    const QDateTime used = mSettings.value("placesUsed"_L1).toDateTime();
+    const bool isDone = !used.isValid() || used.msecsTo(QDateTime::currentDateTime()) >= placesMs;
+    if (!places.isEmpty() && !isDone) {
+        placesUsed(used);
         const QSignalBlocker blocker(mPlacesList); // The view is where the user was, which can be somewhere else
         fillPlaces(mSettings.value("placesTitle"_L1).toString(), places);
         mPlacesList->setCurrentRow(row);
@@ -1004,6 +1026,7 @@ void Workspace::saveSession()
     writeList(u"places"_s, mPlaces);
     mSettings.setValue("place"_L1, mPlacesList->currentRow());
     mSettings.setValue("placesTitle"_L1, mPlacesTitle->text());
+    mSettings.setValue("placesUsed"_L1, mPlacesUsed);
     mSettings.beginGroup("before"_L1);
     writeLocation(mSettings, mBefore);
     mSettings.endGroup();

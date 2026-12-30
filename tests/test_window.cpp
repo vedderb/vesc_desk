@@ -659,6 +659,47 @@ private slots:
         QCOMPARE(window.findChild<QListWidget *>(u"places"_s)->count(), 2);
     }
 
+    // What an agent showed does not stay for ever
+    void placesGo()
+    {
+        TempRepo a;
+        a.write(u"a.txt"_s, "a\n");
+        a.write(u"b.txt"_s, "b\n");
+        a.write(u"c.txt"_s, "c\n");
+        QTemporaryDir dir;
+        const QString settings = dir.filePath(u"settings.ini"_s);
+        auto count = [](Workspace &window) { return window.findChild<QListWidget *>(u"places"_s)->count(); };
+        {
+            Workspace window(settings);
+            window.show();
+            Repo *repo = window.addRepo(a.path);
+            QTRY_VERIFY(repo->hasState());
+            window.showPlaces(u"One"_s, {{repo, u"a.txt"_s}});
+            QCOMPARE(count(window), 1);
+            window.saveAll();
+            const QString copy = dir.filePath(u"copy.ini"_s);
+            QVERIFY(QFile::copy(settings, copy));
+            QCOMPARE(count(*std::make_unique<Workspace>(copy)), 1); // Not while it is still shown
+            window.showChanges(repo, u"b.txt"_s); // The user goes on
+            QCOMPARE(count(window), 0);
+            window.showPlaces(u"Two"_s, {{repo, u"a.txt"_s}, {repo, u"b.txt"_s}});
+            window.showChanges(repo, u"c.txt"_s); // And can come back to these
+            QCOMPARE(count(window), 2);
+            window.saveAll();
+        }
+        {
+            Workspace window(settings);
+            QCOMPARE(count(window), 2);
+        }
+        {
+            QSettings state(settings, QSettings::IniFormat);
+            state.setValue("placesUsed"_L1, QDateTime::currentDateTime().addSecs(-3700));
+        }
+        Workspace window(settings);
+        QCOMPARE(count(window), 0);
+        QCOMPARE(window.viewer()->current().path, u"c.txt"_s);
+    }
+
     // The menu of the window, and the one for a new tab
     void menus()
     {
