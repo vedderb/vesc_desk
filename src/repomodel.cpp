@@ -78,7 +78,8 @@ QString ageText(qint64 changed)
     } else if (minutes < 24 * 60) {
         return u"%1 h"_s.arg(minutes / 60);
     }
-    return u"%1 d"_s.arg(minutes / (24 * 60));
+    const qint64 days = minutes / (24 * 60);
+    return days < 2 * 365 ? u"%1 d"_s.arg(days) : u"%1 y"_s.arg(days / 365);
 }
 
 QString hoursText(int hours)

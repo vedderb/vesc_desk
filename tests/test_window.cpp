@@ -37,6 +37,7 @@
 #include "pictureview.h"
 #include "placelabel.h"
 #include "temprepo.h"
+#include "sidesplitter.h"
 #include "theme.h"
 #include "workspace.h"
 #include <QCheckBox>
@@ -52,6 +53,7 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QPushButton>
+#include <QLayout>
 #include <QLineEdit>
 #include <QRegularExpression>
 #include <QTabBar>
@@ -1697,6 +1699,35 @@ private slots:
         QTRY_VERIFY(window.findChild<DiffPanes *>()->before()->isVisible());
         window.viewer()->toggleSides();
         QTRY_VERIFY(!window.findChild<DiffPanes *>()->before()->isVisible());
+    }
+
+    // Above a narrow list the buttons have symbols instead of their texts, first those at the right
+    void narrowList()
+    {
+        applyTheme(false);
+        TempHome home;
+        Workspace window(home.dir.path() + u"/narrow.repowatch"_s);
+        window.resize(1200, 400);
+        window.show();
+        QPushButton *log = nullptr, *agents = nullptr;
+        for (QPushButton *button : window.findChildren<QPushButton *>()) {
+            log = button->accessibleName() == "Log"_L1 ? button : log;
+            agents = button->accessibleName() == "Agents"_L1 ? button : agents;
+        }
+        QVERIFY(log && agents);
+        auto *splitter = window.findChild<SideSplitter *>();
+        const auto check = [&](int width, bool logText, bool agentsText) {
+            splitter->setSizes({width, 1200 - width});
+            QTRY_COMPARE(log->text().isEmpty(), !logText);
+            QTRY_COMPARE(agents->text().isEmpty(), !agentsText);
+            QCOMPARE(log->icon().isNull(), logText);
+            QTRY_VERIFY(log->parentWidget()->parentWidget()->width() >= log->parentWidget()->parentWidget()->layout()->minimumSize().width());
+        };
+        check(420, true, false);
+        check(700, true, true);
+        check(1, false, false);
+        QVERIFY(splitter->sizes()[0] < 390);
+        check(700, true, true);
     }
 
     // Long lines of Markdown go on below, and the rest still counts lines

@@ -18,6 +18,7 @@
     */
 
 #include "git.h"
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -604,6 +605,13 @@ QList<Branch> listBranches(const QString &path)
     return branches;
 }
 
+static QList<FileChange> sortedFiles(const QHash<QString, FileChange> &files)
+{
+    QList<FileChange> list = files.values();
+    std::sort(list.begin(), list.end(), [](const FileChange &a, const FileChange &b) { return a.path < b.path; });
+    return list;
+}
+
 QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder, const CancelFlag &cancel)
 {
     const QByteArray start("\x01");
@@ -615,9 +623,7 @@ QList<Commit> listCommits(const QString &path, const QString &since, int most, c
     QHash<QString, FileChange> files;
     auto finish = [&]() {
         if (!commits.isEmpty()) {
-            commits.last().files = files.values();
-            std::sort(commits.last().files.begin(), commits.last().files.end(),
-                      [](const FileChange &a, const FileChange &b) { return a.path < b.path; });
+            commits.last().files = sortedFiles(files);
         }
         files.clear();
     };
@@ -642,6 +648,110 @@ QList<Commit> listCommits(const QString &path, const QString &since, int most, c
     }
     finish();
     return commits;
+}
+
+QList<FileChange> listCommitFiles(const QString &path, const QString &commit, const QString &folder, const CancelFlag &cancel)
+{
+    const GitResult result = runGit(path, QStringList{u"show"_s, u"--raw"_s, u"--numstat"_s, u"-z"_s, u"-M"_s, u"--no-ext-diff"_s, u"--no-textconv"_s,
+                                           u"--no-show-signature"_s, u"--diff-merges=first-parent"_s, u"--format="_s, u"--end-of-options"_s, commit, u"--"_s}
+                                    + (folder.isEmpty() ? QStringList() : QStringList{folder}), cancel);
+    QHash<QString, FileChange> files;
+    for (qsizetype pos = 0; pos < result.out.size();) {
+        takeChange(result.out, takeField(result.out, pos), pos, files);
+    }
+    return sortedFiles(files);
+}
+
+// From what git writes for --decorate=full, such as "HEAD -> refs/heads/main, tag: refs/tags/v1"
+static void takeNames(const QString &names, Log::Entry &entry)
+{
+    const QStringList parts = names.split(u", "_s, Qt::SkipEmptyParts);
+    for (QString name : parts) {
+        name = name.section(u" -> "_s, -1);
+        name.remove(u"tag: "_s);
+        if (name.startsWith("refs/heads/"_L1)) {
+            entry.branches.append(name.mid(11));
+        } else if (name.startsWith("refs/remotes/"_L1) && !name.endsWith("/HEAD"_L1)) {
+            entry.remotes.append(name.mid(13));
+        } else if (name.startsWith("refs/tags/"_L1)) {
+            entry.tags.append(name.mid(10));
+        }
+    }
+}
+
+Log readLog(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel, int most)
+{
+    Log log;
+    const GitResult head = runGit(path, {u"rev-parse"_s, u"--verify"_s, u"--quiet"_s, u"HEAD"_s}, cancel);
+    const GitResult names = runGit(path, {u"for-each-ref"_s, u"--format=%(HEAD)%(objectname)%(refname)"_s}, cancel);
+    log.key = QCryptographicHash::hash(head.out + names.out, QCryptographicHash::Sha1);
+    if (log.key == known) {
+        log.isSame = true;
+        return log;
+    } else if (!head.ok && (request.branches == LogRequest::CheckedOut || names.out.isEmpty())) {
+        return log; // There are no commits yet
+    }
+
+    // One of the fields is the start of an entry, as the files come after it in the log of a file
+    const QByteArray start("\x01");
+    QStringList args{u"log"_s, u"-n%1"_s.arg(most + 1), u"-z"_s, u"--no-show-signature"_s, u"--decorate=full"_s,
+                     u"--format=format:%x01%h%x00%p%x00%an%x00%ct%x00%D%x00%s%x00"_s};
+    if (request.isFile) {
+        args += {u"--follow"_s, u"--raw"_s, u"--numstat"_s, u"-M"_s, u"--no-ext-diff"_s, u"--no-textconv"_s};
+    } else {
+        args += u"--date-order"_s; // No commit is above one that comes after it, also when a clock was wrong
+    }
+    if (request.branches == LogRequest::All) {
+        args += {u"--branches"_s, u"--remotes"_s, u"--tags"_s};
+    }
+    args += u"--end-of-options"_s;
+    if (request.branches == LogRequest::One) {
+        args += request.branch;
+    } else if (head.ok) {
+        args += u"HEAD"_s;
+    }
+    args += u"--"_s;
+    if (!request.only.isEmpty()) {
+        args += request.only;
+    }
+    const GitResult result = runGit(path, args, cancel);
+    if (!result.ok) {
+        log.error = result.error.trimmed().section(u'\n', 0, 0);
+        log.key.clear();
+        return log;
+    }
+    QHash<QString, FileChange> files;
+    const auto finish = [&]() {
+        if (!log.entries.isEmpty()) {
+            log.entries.last().files = sortedFiles(files);
+        }
+        files.clear();
+    };
+    for (qsizetype pos = 0; pos < result.out.size();) {
+        QByteArray field = takeField(result.out, pos);
+        if (field.startsWith('\n')) {
+            field.remove(0, 1);
+        }
+        if (field.startsWith(start)) {
+            finish();
+            Log::Entry entry;
+            entry.hash = text(field.mid(1));
+            entry.parents = text(takeField(result.out, pos)).split(u' ', Qt::SkipEmptyParts);
+            entry.author = text(takeField(result.out, pos));
+            entry.time = takeField(result.out, pos).toLongLong() * 1000;
+            takeNames(text(takeField(result.out, pos)), entry);
+            entry.subject = text(takeField(result.out, pos));
+            log.entries.append(entry);
+        } else if (!field.isEmpty()) {
+            takeChange(result.out, field, pos, files);
+        }
+    }
+    finish();
+    log.isAll = log.entries.size() <= most && !result.truncated;
+    if (log.entries.size() > most) {
+        log.entries.removeLast();
+    }
+    return log;
 }
 
 QStringList listFiles(const QString &path, const CancelFlag &cancel, bool untracked, bool *ok)

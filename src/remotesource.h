@@ -43,6 +43,8 @@ public:
     Diff diff(const DiffRequest &request, const CancelFlag &cancel) override;
     QList<Branch> branches(const QString &path, const CancelFlag &cancel) override;
     QList<Commit> commits(const QString &path, const QString &since, int most, const QString &folder, const CancelFlag &cancel) override;
+    QList<FileChange> commitFiles(const QString &path, const QString &commit, const QString &folder, const CancelFlag &cancel) override;
+    Log log(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel) override;
     QStringList files(const QString &path, bool untracked, bool &ok, const CancelFlag &cancel) override;
     QList<CommitInfo> subjects(const QString &path, const CancelFlag &cancel) override;
     QList<SearchHit> lines(const QString &path, const SearchQuery &query, bool allowMistake, const CancelFlag &cancel) override;
@@ -53,7 +55,7 @@ public:
     static QByteArray answer(const QByteArray &question, const CancelFlag &cancel); // On the computer that has them
 
 private:
-    enum Kind : quint8 { AskDiff, AskBranches, AskCommits, AskFiles, AskSubjects, AskLines, AskFind, AskFolder, AskPicture };
+    enum Kind : quint8 { AskDiff, AskBranches, AskCommits, AskFiles, AskSubjects, AskLines, AskFind, AskFolder, AskPicture, AskCommitFiles, AskLog };
     struct Waiting {
         QByteArray question;
         QByteArray answer = {};

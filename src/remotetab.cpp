@@ -1315,9 +1315,9 @@ void RemoteTab::closeTerminal(int index)
 {
     const int id = index < 0 ? 0 : mTabs->tabData(index).toInt();
     const auto terminal = std::find_if(mTerminals.cbegin(), mTerminals.cend(), [&](const RemoteTerminal &one) { return one.id == id; });
-    const QString program = terminal == mTerminals.cend() ? QString() : terminal->program;
-    if (id && (program.isEmpty() || confirm(this, tr("Close the Terminal"), tr("%1 is still running in it. End it?").arg(program))) && mLink) {
-        mLink->send(MessageLink::Close, qint32(id), program);
+    const QString running = terminal == mTerminals.cend() ? QString() : terminal->program;
+    if (id && (running.isEmpty() || confirm(this, tr("Close the Terminal"), tr("%1 is still running in it. End it?").arg(running))) && mLink) {
+        mLink->send(MessageLink::Close, qint32(id), running);
     }
 }
 

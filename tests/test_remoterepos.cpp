@@ -17,6 +17,8 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
+#include "logpanel.h"
+#include "repomodel.h"
 #include "agentclient.h"
 #include "config.h"
 #include "diffview.h"
@@ -32,6 +34,7 @@
 #include "twowindows.h"
 #include "viewer.h"
 #include "workspace.h"
+#include <QLineEdit>
 #include <QLabel>
 #include <QMessageBox>
 #include <QSignalSpy>
@@ -198,6 +201,20 @@ private slots:
         here()->showList(Workspace::Review);
         QTRY_COMPARE(there()->list(), Workspace::Review);
         act(there());
+        there()->showList(Workspace::History);
+        QTRY_COMPARE(here()->list(), Workspace::History);
+        auto *log = here()->findChild<LogPanel *>();
+        QTRY_VERIFY(log->findChild<RepoTree *>()->model()->rowCount() >= 2);
+        there()->findChild<LogPanel *>()->showOnly(there()->model()->repos()[0], u"src/long.cpp"_s, true);
+        there()->findChild<LogPanel *>()->findChild<QLineEdit *>()->setText(u"new"_s);
+        QTRY_COMPARE(log->findChild<QLineEdit *>()->text(), u"new"_s);
+        QVERIFY(!log->findChild<QWidget *>(u"onlyFolders"_s)->isHidden());
+        act(here());
+        log->findChild<QLineEdit *>()->clear();
+        log->showOnly(log->repo(), QString(), false);
+        QTRY_VERIFY(there()->findChild<LogPanel *>()->findChild<QWidget *>(u"onlyFolders"_s)->isHidden());
+        QCOMPARE(there()->findChild<LogPanel *>()->findChild<QLineEdit *>()->text(), QString());
+        act(there());
         there()->showList(Workspace::Changes);
         QTRY_COMPARE(here()->list(), Workspace::Changes);
     }
@@ -212,6 +229,8 @@ private slots:
         QStringList files;
         QList<Commit> commits;
         QList<Branch> branches;
+        QList<FileChange> commitFiles;
+        Log log, same;
         FoundRepos found;
         bool ok = false;
         std::atomic_bool done = false;
@@ -219,6 +238,9 @@ private slots:
             files = source->files(path, true, ok, nullptr);
             commits = source->commits(path, QString(), 10, QString(), nullptr);
             branches = source->branches(path, nullptr);
+            log = source->log(path, {LogRequest::All}, {}, nullptr);
+            same = source->log(path, {LogRequest::All}, log.key, nullptr);
+            commitFiles = source->commitFiles(path, commits.value(0).hash, QString(), nullptr);
             found = source->find({QFileInfo(path).path(), mSecond->path}, false, nullptr);
             done = true;
         });
@@ -232,6 +254,11 @@ private slots:
         QCOMPARE(commits.size(), 2);
         QCOMPARE(commits[0].subject, u"Newer"_s);
         QCOMPARE(branches.size(), local.branches(path, nullptr).size());
+        const Log localLog = local.log(path, {LogRequest::All}, {}, nullptr);
+        QCOMPARE(log.entries, localLog.entries);
+        QVERIFY(log.entries.size() >= 2 && log.key == localLog.key && log.isAll && same.isSame);
+        QVERIFY(!commitFiles.isEmpty());
+        QCOMPARE(commitFiles, local.commitFiles(path, commits[0].hash, QString(), nullptr));
         QCOMPARE(found.repos, QStringList{mSecond->path});
         QCOMPARE(found.inside.size(), 1);
         QCOMPARE(found.inside[0].path, path);

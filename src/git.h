@@ -144,6 +144,42 @@ struct Commit {
 // Those since another commit, or just the latest ones without it. The newest is first. With a folder only those that
 // change something in it, with only those files.
 QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder = {}, const CancelFlag &cancel = {});
+QList<FileChange> listCommitFiles(const QString &path, const QString &commit, const QString &folder = {}, const CancelFlag &cancel = {});
+
+// The history of a repository, or of a file or folder in it
+struct LogRequest {
+    enum Branches : quint8 { CheckedOut, All, One };
+    Branches branches = CheckedOut;
+    QString branch = {}; // When it is one of them
+    QString only = {}; // A file or a folder. The names that a file had before are followed.
+    bool isFile = false;
+
+    bool operator==(const LogRequest &) const = default;
+};
+
+struct Log {
+    struct Entry {
+        QString hash; // Short, as those of the parents
+        QString subject;
+        QString author;
+        qint64 time = 0; // As in FileChange
+        QStringList parents = {};
+        QStringList branches = {}; // That end here
+        QStringList remotes = {}; // The same, for those of a remote
+        QStringList tags = {};
+        QList<FileChange> files = {}; // Only in the log of a file, which can have another name there
+
+        bool operator==(const Entry &) const = default;
+    };
+    QByteArray key; // Another one when a branch, a tag or what is checked out changed
+    bool isSame = false; // As the one that is known, so there is nothing else in this
+    bool isAll = true; // Or else the oldest ones are left out
+    QString error;
+    QList<Entry> entries; // The newest is first
+
+    static constexpr int most = 20000;
+};
+Log readLog(const QString &path, const LogRequest &request, const QByteArray &known = {}, const CancelFlag &cancel = {}, int most = Log::most);
 
 // All of them that git does not ignore, or only those that it tracks. ok is false when git could not do it.
 QStringList listFiles(const QString &path, const CancelFlag &cancel = {}, bool untracked = true, bool *ok = nullptr);

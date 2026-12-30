@@ -18,47 +18,64 @@
     */
 
 #include "listbar.h"
+#include "symbols.h"
 #include <QEvent>
 #include <QLayout>
 #include <QPushButton>
 
-ListBar::ListBar(const QList<QPushButton *> &buttons, QWidget *parent) : QWidget(parent), mButtons(buttons)
+ListBar::ListBar(const QList<QPushButton *> &first, const QList<Button> &last, QWidget *parent) : QWidget(parent), mLast(last)
 {
-    for (const QPushButton *button : mButtons) {
-        mTexts.append(button->text());
+    for (QPushButton *button : first) {
+        mFirst.append({button, QString(), button->text()});
+    }
+    for (Button &button : mLast) {
+        button.text = button.button->text();
+        button.button->setAccessibleName(button.text);
     }
 }
 
 QSize ListBar::minimumSizeHint() const
 {
-    return {fullWidth() - textWidth(), layout()->minimumSize().height()};
+    return {widthWith(None), layout()->minimumSize().height()};
+}
+
+int ListBar::widthWith(Texts texts) const
+{
+    int width = layout()->minimumSize().width();
+    const auto add = [&](const QList<Button> &buttons, Texts from) {
+        for (const Button &button : buttons) {
+            const int more = button.button->fontMetrics().size(Qt::TextShowMnemonic, button.text).width()
+                             - (button.symbol.isEmpty() ? 0 : button.button->iconSize().width() + 4); // As QPushButton does
+            width += (int(texts >= from) - int(mTexts >= from)) * more;
+        }
+    };
+    add(mFirst, All);
+    add(mLast, Last);
+    return width;
 }
 
 bool ListBar::event(QEvent *event)
 {
     const bool done = QWidget::event(event);
     if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
-        const bool fits = width() >= fullWidth();
-        if (fits != mHasTexts) {
-            mHasTexts = fits;
-            for (int i = 0; i < mButtons.size(); i++) {
-                mButtons[i]->setText(fits ? mTexts[i] : QString());
+        const Texts texts = width() >= widthWith(All) ? All : width() >= widthWith(Last) ? Last : None;
+        if (texts != mTexts) {
+            mTexts = texts;
+            for (const Button &button : std::as_const(mFirst)) {
+                button.button->setText(texts == All ? button.text : QString());
             }
+            for (const Button &button : std::as_const(mLast)) {
+                button.button->setText(texts == None ? QString() : button.text);
+            }
+            updateSymbols();
         }
     }
     return done;
 }
 
-int ListBar::textWidth() const
+void ListBar::updateSymbols()
 {
-    int width = 0;
-    for (int i = 0; i < mButtons.size(); i++) {
-        width += mButtons[i]->fontMetrics().size(Qt::TextShowMnemonic, mTexts[i]).width();
+    for (const Button &button : std::as_const(mLast)) {
+        button.button->setIcon(mTexts == None ? symbolIcon(button.symbol) : QIcon());
     }
-    return width;
-}
-
-int ListBar::fullWidth() const
-{
-    return layout()->minimumSize().width() + (mHasTexts ? 0 : textWidth());
 }

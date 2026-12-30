@@ -26,6 +26,7 @@
 #include "config.h"
 #include "workspace.h"
 #include "temprepo.h"
+#include "theme.h"
 #include <QLabel>
 #include <QSettings>
 #include <QClipboard>
@@ -84,6 +85,7 @@ private:
 private slots:
     void initTestCase()
     {
+        applyTheme(false); // The sizes of the buttons come from it
         qputenv("XDG_RUNTIME_DIR", mDir.path().toUtf8());
         qputenv("XDG_CONFIG_HOME", mDir.path().toUtf8());
         mRepo = std::make_unique<TempRepo>(u"with space"_s);

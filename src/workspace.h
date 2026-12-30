@@ -39,6 +39,8 @@ class QMenu;
 class PageTab;
 class PlacesPanel;
 class QStackedWidget;
+class ListBar;
+class LogPanel;
 class ReviewPanel;
 class ChatPanel;
 class TerminalPanel;
@@ -102,7 +104,8 @@ public:
     enum List {
         Changes, // The files that are different
         Files, // All of them, in their folders
-        Review // The commits and their description
+        Review, // The commits and their description
+        History // All commits, of any branch or of one file
     };
     void showList(List list); // At the left
     List list() const { return mList; }
@@ -145,6 +148,7 @@ private:
     void selectInTree(Repo *repo, const QString &path, bool scroll);
     void selectCurrent(); // What the viewer shows
     void showContextMenu(const QPoint &pos);
+    void addLogAction(QMenu *menu, Repo *repo, const QString &path, bool isFile);
     void openInProgram(const Repo *repo, const QString &file);
     void showFileMenu(Repo *repo, const QString &path, const QPoint &pos);
     void addShowInFiles(QMenu *menu, Repo *repo, const QString &file);
@@ -197,7 +201,9 @@ private:
     List mList = Changes;
     QButtonGroup *mLists;
     FilesPanel *mFiles;
+    ListBar *mListBar;
     ReviewPanel *mReview;
+    LogPanel *mLog;
     QWidget *mFolders;
     QStackedWidget *mRight; // The viewer or the description
     PageTab *mDescription = nullptr;

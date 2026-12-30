@@ -514,6 +514,9 @@ private slots:
         QVERIFY(text(readDiff(request)).contains(u"+a"_s));
         QCOMPARE(listCommits(repo.path, QString(), 10).size(), 1);
         QCOMPARE(listSubjects(repo.path).size(), 1);
+        QCOMPARE(readLog(repo.path, {LogRequest::All}).entries.size(), 1);
+        QCOMPARE(readLog(repo.path, {LogRequest::CheckedOut, QString(), u"a.txt"_s, true}).entries.value(0).files.size(), 1);
+        QCOMPARE(listCommitFiles(repo.path, QString::fromLatin1(commit)).size(), 2);
         QVERIFY(commit.startsWith(listSubjects(repo.path)[0].hash.toUtf8()));
         const QList<SearchHit> hits = searchLines(repo.path, parseQuery(u"filter"_s), false, {});
         QCOMPARE(hits.size(), 1);
@@ -612,6 +615,9 @@ private slots:
         listBranches(repo.path);
         listFiles(repo.path);
         listCommits(repo.path, QString(), 10);
+        const Log log = readLog(repo.path, {LogRequest::All});
+        readLog(repo.path, {LogRequest::CheckedOut, QString(), u"a.txt"_s, true});
+        listCommitFiles(repo.path, log.entries.value(0).hash);
         listSubjects(repo.path);
         searchLines(repo.path, parseQuery(u"text"_s), true, {});
         QCOMPARE(snapshot(), before);

@@ -45,6 +45,16 @@ QList<Commit> RepoSource::commits(const QString &path, const QString &since, int
     return listCommits(path, since, most, folder, cancel);
 }
 
+QList<FileChange> RepoSource::commitFiles(const QString &path, const QString &commit, const QString &folder, const CancelFlag &cancel)
+{
+    return listCommitFiles(path, commit, folder, cancel);
+}
+
+Log RepoSource::log(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel)
+{
+    return readLog(path, request, known, cancel);
+}
+
 QStringList RepoSource::files(const QString &path, bool untracked, bool &ok, const CancelFlag &cancel)
 {
     return listFiles(path, cancel, untracked, &ok);

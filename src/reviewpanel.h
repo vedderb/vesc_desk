@@ -26,10 +26,10 @@
 #include <QThreadPool>
 #include <QWidget>
 
-class QComboBox;
 class QLabel;
 class QStandardItem;
 class QStandardItemModel;
+class RepoBox;
 class RepoModel;
 class RepoTree;
 
@@ -65,7 +65,7 @@ private:
 
     const RepoModel *mModel;
     QPointer<Repo> mRepo;
-    QComboBox *mRepos;
+    RepoBox *mRepos;
     QLabel *mSummary;
     RepoTree *mTree;
     QStandardItemModel *mItems;

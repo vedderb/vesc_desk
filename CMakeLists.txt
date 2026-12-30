@@ -93,6 +93,9 @@ add_library(core STATIC
     src/location.cpp src/location.h
     src/listbar.cpp src/listbar.h
     src/fileprogram.cpp src/fileprogram.h
+    src/logmodel.cpp src/logmodel.h
+    src/logpanel.cpp src/logpanel.h
+    src/repobox.cpp src/repobox.h
     src/offerdialog.cpp src/offerdialog.h
     src/placespanel.cpp src/placespanel.h
     src/comments.cpp src/comments.h
@@ -147,7 +150,7 @@ if(BUILD_TESTING)
     enable_testing()
     file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/run) # The windows of the tests are not those of the user
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    set(tests git highlight actionlog search reposet live window page agents)
+    set(tests git log highlight actionlog search reposet live window page agents)
     if(UNIX)
         list(APPEND tests terminal chat remote remoterepos remotechat remotepage remotetabs update)
     endif()
@@ -155,7 +158,7 @@ if(BUILD_TESTING)
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
         target_link_libraries(test_${test} PRIVATE core Qt6::Test)
         set(names ${test})
-        if(test MATCHES "live|window") # They wait a lot, so their functions run at the same time
+        if(test MATCHES "live|^log$|window") # They wait a lot, so their functions run at the same time
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/test_${test}.cpp) # New ones run too
             file(STRINGS tests/test_${test}.cpp lines REGEX "^    void [a-zA-Z]+\\(\\)$")
             list(FILTER lines EXCLUDE REGEX initTestCase) # Runs before each of them

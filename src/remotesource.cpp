@@ -152,6 +152,41 @@ static QDataStream &operator>>(QDataStream &stream, Commit &commit)
     return stream >> commit.hash >> commit.subject >> commit.body >> commit.author >> commit.time >> commit.files;
 }
 
+static QDataStream &operator<<(QDataStream &stream, const LogRequest &request)
+{
+    return stream << quint8(request.branches) << request.branch << request.only << request.isFile;
+}
+
+static QDataStream &operator>>(QDataStream &stream, LogRequest &request)
+{
+    quint8 branches = 0;
+    stream >> branches >> request.branch >> request.only >> request.isFile;
+    request.branches = LogRequest::Branches(branches);
+    return stream;
+}
+
+static QDataStream &operator<<(QDataStream &stream, const Log::Entry &entry)
+{
+    return stream << entry.hash << entry.subject << entry.author << entry.time << entry.parents << entry.branches << entry.remotes << entry.tags
+                  << entry.files;
+}
+
+static QDataStream &operator>>(QDataStream &stream, Log::Entry &entry)
+{
+    return stream >> entry.hash >> entry.subject >> entry.author >> entry.time >> entry.parents >> entry.branches >> entry.remotes >> entry.tags
+                  >> entry.files;
+}
+
+static QDataStream &operator<<(QDataStream &stream, const Log &log)
+{
+    return stream << log.key << log.isSame << log.isAll << log.error << log.entries;
+}
+
+static QDataStream &operator>>(QDataStream &stream, Log &log)
+{
+    return stream >> log.key >> log.isSame >> log.isAll >> log.error >> log.entries;
+}
+
 static QDataStream &operator<<(QDataStream &stream, const CommitInfo &commit)
 {
     return stream << commit.hash << commit.subject << commit.time;
@@ -366,6 +401,16 @@ QList<Commit> RemoteSource::commits(const QString &path, const QString &since, i
     return ask<QList<Commit>>(cancel, AskCommits, path, since, qint32(most), folder);
 }
 
+QList<FileChange> RemoteSource::commitFiles(const QString &path, const QString &commit, const QString &folder, const CancelFlag &cancel)
+{
+    return ask<QList<FileChange>>(cancel, AskCommitFiles, path, commit, folder);
+}
+
+Log RemoteSource::log(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel)
+{
+    return ask<Log>(cancel, AskLog, path, request, known);
+}
+
 QStringList RemoteSource::files(const QString &path, bool untracked, bool &ok, const CancelFlag &cancel)
 {
     const Files files = ask<Files>(cancel, AskFiles, path, untracked);
@@ -454,6 +499,17 @@ QByteArray RemoteSource::answer(const QByteArray &question, const CancelFlag &ca
         QDateTime known;
         stream >> path >> known;
         return packMessage(source.picture(path, known, cancel));
+    }
+    case AskCommitFiles: {
+        QString commit, folder;
+        stream >> path >> commit >> folder;
+        return packMessage(source.commitFiles(path, commit, folder, cancel));
+    }
+    case AskLog: {
+        LogRequest request;
+        QByteArray known;
+        stream >> path >> request >> known;
+        return packMessage(source.log(path, request, known, cancel));
     }
     default:
         return QByteArray();

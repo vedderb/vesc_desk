@@ -20,28 +20,32 @@
 #ifndef LISTBAR_H
 #define LISTBAR_H
 
-#include <QStringList>
 #include <QWidget>
 
 class QPushButton;
 
-// The buttons above the list. Those that also have a symbol show only that when the list is narrow.
+// The buttons above the list. When it is narrow some of them only have their symbol, and when it is very narrow the others too.
 class ListBar : public QWidget
 {
 public:
-    explicit ListBar(const QList<QPushButton *> &buttons, QWidget *parent = nullptr);
+    struct Button {
+        QPushButton *button;
+        QString symbol = {}; // Only for those that have it instead of their text
+        QString text = {};
+    };
+    ListBar(const QList<QPushButton *> &first, const QList<Button> &last, QWidget *parent = nullptr);
     QSize minimumSizeHint() const override;
+    void updateSymbols(); // After the colors changed
 
 protected:
     bool event(QEvent *event) override;
 
 private:
-    int textWidth() const;
-    int fullWidth() const;
+    enum Texts { None, Last, All };
+    int widthWith(Texts texts) const;
 
-    QList<QPushButton *> mButtons;
-    QStringList mTexts;
-    bool mHasTexts = true;
+    QList<Button> mFirst, mLast;
+    Texts mTexts = All;
 };
 
 #endif // LISTBAR_H

@@ -29,6 +29,7 @@
 #include "fileprogram.h"
 #include "filespanel.h"
 #include "listbar.h"
+#include "logpanel.h"
 #include "menus.h"
 #include "offerdialog.h"
 #include "pagetab.h"
@@ -90,14 +91,14 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent, const std::share
     mAddPool.setExpiryTimeout(5000);
 
     mViewer = new Viewer;
-    mSplitter = new SideSplitter(390);
+    mSplitter = new SideSplitter(420);
     mSplitter->addWidget(makeLeft());
     makeCommands(); // Some are switches, which show how the buttons are
     mRight = new QStackedWidget;
     mRight->addWidget(mViewer);
     mSplitter->addWidget(mRight);
     mSplitter->setStretchFactor(1, 1);
-    mSplitter->setSizes({390, 810});
+    mSplitter->setSizes({420, 780});
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -193,13 +194,17 @@ QWidget *Workspace::makeLeft()
     listsLayout->setContentsMargins(0, 0, 0, 0);
     listsLayout->setSpacing(0);
     mLists = new QButtonGroup(this);
-    const QList<std::pair<QString, QString>> names{
-        {tr("Changes"), tr("The files that are different, and what changed in them")},
-        {tr("Files"), tr("All files in their folders, also those that did not change (Ctrl+O)")},
-        {tr("Review"), tr("The commits of a branch and what each one changed, with a description for the pull request (Ctrl+R)")}};
+    const QList<std::array<QString, 3>> names{
+        {tr("Changes"), u"edit"_s, tr("The files that are different, and what changed in them")},
+        {tr("Files"), u"file"_s, tr("All files in their folders, also those that did not change (Ctrl+O)")},
+        {tr("Review"), u"commits"_s, tr("The commits of a branch and what each one changed, with a description for the pull request (Ctrl+R)")},
+        {tr("Log"), u"log"_s, tr("All commits of the repository, of any branch or of one file, with a filter (Ctrl+G)")}};
+    QList<ListBar::Button> listButtons;
     for (int i = 0; i < names.size(); i++) {
-        auto *button = new QPushButton(names[i].first);
-        button->setToolTip(names[i].second);
+        const auto &[text, symbol, tip] = names[i];
+        auto *button = new QPushButton(text);
+        listButtons.append({button, symbol});
+        button->setToolTip(tr("%1: %2").arg(text, tip));
         button->setCheckable(true);
         button->setChecked(i == mList);
         mLists->addButton(button, i);
@@ -241,9 +246,9 @@ QWidget *Workspace::makeLeft()
 
     auto *left = new QWidget;
     auto *leftLayout = new QVBoxLayout(left);
-    auto *listBar = new ListBar({mFollow, mAllowAgents});
-    listBar->setObjectName(u"listBar"_s);
-    auto *leftBar = new QHBoxLayout(listBar);
+    mListBar = new ListBar({mFollow, mAllowAgents}, listButtons);
+    mListBar->setObjectName(u"listBar"_s);
+    auto *leftBar = new QHBoxLayout(mListBar);
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(0);
     leftBar->setContentsMargins(4, 2, 4, 2);
@@ -258,7 +263,7 @@ QWidget *Workspace::makeLeft()
     QSizePolicy policy = mFollow->sizePolicy();
     policy.setRetainSizeWhenHidden(true); // It is not for all lists, but the others stay where they are
     mFollow->setSizePolicy(policy);
-    leftLayout->addWidget(listBar);
+    leftLayout->addWidget(mListBar);
     mFolders = new QWidget;
     mFolders->setObjectName(u"onlyFolders"_s);
     mFolders->setAttribute(Qt::WA_StyledBackground);
@@ -273,6 +278,9 @@ QWidget *Workspace::makeLeft()
     mReview = new ReviewPanel(&mModel);
     mReview->hide();
     leftLayout->addWidget(mReview, 3);
+    mLog = new LogPanel(&mModel);
+    mLog->hide();
+    leftLayout->addWidget(mLog, 3);
     mPlaces = new PlacesPanel;
     leftLayout->addWidget(mPlaces, 1);
     mCommentPanel = new CommentPanel;
@@ -414,8 +422,23 @@ void Workspace::connectParts()
             addShowInFiles(menu, mReview->repo(), path);
             menu->addSeparator();
         }
+        addLogAction(menu, mReview->repo(), path, true);
         addFolderActions(menu, mReview->repo(), path);
         menu->popup(pos);
+    });
+    connect(mLog, &LogPanel::menuWanted, this, [this](const QString &hash, const QString &path, const QPoint &pos) {
+        auto *menu = makeMenu(this);
+        if (!path.isEmpty()) {
+            addShowInFiles(menu, mLog->repo(), path);
+            addLogAction(menu, mLog->repo(), path, true);
+        }
+        menu->addAction(tr("Copy Hash"), this, [hash]() { QGuiApplication::clipboard()->setText(hash); });
+        menu->popup(pos);
+    });
+    connect(mLog, &LogPanel::changed, this, &Workspace::saveSoon);
+    connect(mLog, &LogPanel::opened, this, [this](const Location &location, bool keep) {
+        userMoved();
+        mViewer->open(location, keep ? Viewer::Keep : Viewer::Preview);
     });
 
     mSaveTimer.setSingleShot(true);
@@ -531,6 +554,7 @@ void Workspace::makeCommands()
     menu.add(u"agent"_s, tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
     menu.add(u"tabs"_s, tr("All Files"), Qt::CTRL | Qt::Key_O, [this]() { showList(mList == Files ? Changes : Files); });
     menu.add(u"commits"_s, tr("Review Commits"), Qt::CTRL | Qt::Key_R, [this]() { showList(mList == Review ? Changes : Review); });
+    menu.add(u"log"_s, tr("Log"), Qt::CTRL | Qt::Key_G, [this]() { showList(mList == History ? Changes : History); });
 #ifdef HAS_TERMINAL
     menu.add(u"terminal"_s, tr("Terminal"), Qt::Key_F12, [this]() { mTerminals ? mTerminals->toggle() : emit terminalWanted(QString()); });
     menu.add(u"comment"_s, tr("Chat with an Agent"), Qt::SHIFT | Qt::Key_F12, [this]() { toggleChat(); });
@@ -653,7 +677,7 @@ void Workspace::showList(List list)
         return;
     }
     const List before = std::exchange(mList, list);
-    const QList<QWidget *> widgets{mTree, mFiles, mReview};
+    const QList<QWidget *> widgets{mTree, mFiles, mReview, mLog};
     const QWidget *focus = QApplication::focusWidget();
     const bool wasInList = focus && (focus == widgets[before] || widgets[before]->isAncestorOf(focus));
     widgets[before]->hide();
@@ -678,6 +702,12 @@ void Workspace::showList(List list)
     } else {
         mDescriptionWanted = false;
         hideDescription();
+    }
+    if (list == History) {
+        if (!mLog->repo() && mViewer->current().repo) {
+            mLog->setRepo(mViewer->current().repo);
+        }
+        mLog->updateRepos();
     }
     selectCurrent();
     saveSoon();
@@ -906,6 +936,7 @@ void Workspace::loadChoices()
 
 void Workspace::loadList()
 {
+    mLog->load(mSettings);
     if (mSettings.value("reviewing"_L1).toBool()) {
         const QString path = mSettings.value("reviewed"_L1).toString();
         for (Repo *repo : mModel.repos()) {
@@ -914,6 +945,8 @@ void Workspace::loadList()
             }
         }
         showList(Review);
+    } else if (mSettings.value("log/shown"_L1).toBool()) {
+        showList(History);
     } else {
         showList(mSettings.value("files"_L1).toBool() ? Files : Changes);
     }
@@ -954,7 +987,7 @@ void Workspace::loadRepos()
 bool Workspace::isShared(const QString &key)
 {
     static const QSet<QString> groups{u"agents"_s, u"before"_s, u"chats"_s, u"comments"_s, u"currentTab"_s, u"drafts"_s, u"files"_s, u"find"_s, u"findOpen"_s, u"folders"_s, u"follow"_s,
-        u"followBefore"_s, u"history"_s, u"historyIndex"_s, u"markdownSides"_s, u"olderHours"_s, u"pictures"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s,
+        u"followBefore"_s, u"history"_s, u"historyIndex"_s, u"log"_s, u"markdownSides"_s, u"olderHours"_s, u"pictures"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s,
         u"repositories"_s, u"reviewed"_s, u"reviewing"_s, u"search"_s, u"sides"_s, u"sortByName"_s, u"tabs"_s, u"untracked"_s, u"wish"_s};
     return groups.contains(key.section(u'/', 0, 0)) && !(key.startsWith("chats/"_L1) && key.endsWith("/session"_L1));
 }
@@ -1031,7 +1064,7 @@ void Workspace::setShared(const QVariantMap &state)
             hideDescription();
         }
         loadSession(isWanted);
-        if (isWanted({u"reviewing"_s, u"files"_s, u"reviewed"_s})) {
+        if (isWanted({u"reviewing"_s, u"files"_s, u"reviewed"_s, u"log"_s})) {
             loadList();
         }
         mUpdatingTree = true;
@@ -1187,6 +1220,8 @@ void Workspace::saveSession()
     mSettings.setValue("sides"_L1, int(mViewer->sidesOf(false)));
     mSettings.setValue("markdownSides"_L1, int(mViewer->sidesOf(true)));
     mFiles->save(mSettings);
+    mLog->save(mSettings);
+    mSettings.setValue("log/shown"_L1, mList == History);
     mSettings.setValue("reviewed"_L1, mReview->repo() ? mReview->repo()->path() : QString());
     mSettings.setValue("describing"_L1, mRight->currentWidget() != mViewer || mDescriptionWanted);
     mSettings.setValue("search"_L1, mSearchText);
@@ -1269,6 +1304,7 @@ void Workspace::refresh()
 
 void Workspace::updateSymbols()
 {
+    mListBar->updateSymbols();
     mView->setIcon(symbolIcon(u"sliders"_s));
     mFollow->setIcon(symbolIcon(u"eye"_s));
     mAllowAgents->setIcon(symbolIcon(u"agent"_s));
@@ -1442,6 +1478,8 @@ Repo *Workspace::addRepo(const QString &path, const Compare &compare, bool expan
     mModel.addRepo(repo);
     if (mList == Review) {
         mReview->updateRepos();
+    } else if (mList == History) {
+        mLog->updateRepos();
     }
     mTree->setExpanded(mModel.find(repo), expanded);
 #ifdef HAS_TERMINAL
@@ -1513,6 +1551,7 @@ void Workspace::removeRepo(Repo *repo)
         hideDescription();
     }
     mReview->updateRepos();
+    mLog->updateRepos();
     updateFolders();
     selectCurrent();
     delete repo;
@@ -1541,6 +1580,7 @@ void Workspace::repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const
     }
 
     mFiles->repoUpdated(repo);
+    mLog->repoUpdated(repo);
     if (mList == Review) {
         mReview->repoUpdated(repo);
         if (repo == mReview->repo()) {
@@ -1569,6 +1609,7 @@ void Workspace::selectCurrent()
     if (mList == Review && mRight->currentWidget() == mViewer) {
         mReview->setCurrent(location);
     }
+    mLog->setCurrent(location);
 }
 
 void Workspace::selectInTree(Repo *repo, const QString &path, bool scroll)
@@ -1757,7 +1798,7 @@ void Workspace::addAges(QMenu *menu)
 // The one that the settings in the window are about
 Repo *Workspace::shownRepo() const
 {
-    Repo *repo = mList == Review && mReview->repo() ? mReview->repo() : mViewer->current().repo.data();
+    Repo *repo = mList == Review && mReview->repo() ? mReview->repo() : mList == History && mLog->repo() ? mLog->repo() : mViewer->current().repo.data();
     return repo || mModel.repos().isEmpty() ? repo : mModel.repos().first();
 }
 
@@ -1777,7 +1818,7 @@ void Workspace::showListMenu(Repo *repo, const QList<Branch> &branches)
         menu->addActions(orders->actions());
         addAges(menu);
     }
-    if (mList != Review) {
+    if (mList == Changes || mList == Files) {
         addMenuTitle(menu, tr("Files"));
         QAction *untracked = menu->addAction(tr("Also Those That Git Does Not Track"));
         untracked->setToolTip(tr("New files that were never added to git. Those that git ignores are never listed."));
@@ -1824,6 +1865,7 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
     if (mList != Files) {
         addShowInFiles(menu, repo, file);
     }
+    addLogAction(menu, repo, file, true);
     if (isLocal()) {
         const QString program = programFor(file).name;
         QAction *open = menu->addAction(program.isEmpty() ? tr("Open File") : tr("Open in %1").arg(QString(program).replace(u'&', "&&"_L1)), this,
@@ -1835,6 +1877,20 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
     menu->addSeparator();
     addFolderActions(menu, repo, file);
     menu->popup(pos);
+}
+
+void Workspace::addLogAction(QMenu *menu, Repo *repo, const QString &path, bool isFile)
+{
+    if (path.isEmpty()) {
+        return;
+    }
+    QAction *action = menu->addAction(isFile ? tr("Log of This File") : tr("Log of This Folder"), this, [this, path, isFile, guarded = QPointer<Repo>(repo)]() {
+        if (guarded) {
+            mLog->showOnly(guarded, path, isFile);
+            showList(History);
+        }
+    });
+    action->setToolTip(tr("The commits that changed it"));
 }
 
 void Workspace::addShowInFiles(QMenu *menu, Repo *repo, const QString &file)
@@ -1855,6 +1911,7 @@ void Workspace::showFolderMenu(Repo *repo, const QString &folder, const QPoint &
         menu->addAction(tr("Open Folder"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
     }
     menu->addAction(tr("Copy Path"), this, [path]() { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
+    addLogAction(menu, repo, folder, false);
     menu->addSeparator();
     addFolderActions(menu, repo, folder + u'/');
     menu->popup(pos);

@@ -381,8 +381,8 @@ void RemoteHost::update()
             continue;
         }
         const QList<TerminalPanel::Shared> terminals = tab->terminals()->shared();
-        for (const TerminalPanel::Shared &one : terminals) {
-            mList.append({idOf(one.terminal, tab->terminals()), id, one.name, one.program, one.writtenBy});
+        for (const TerminalPanel::Shared &shared : terminals) {
+            mList.append({idOf(shared.terminal, tab->terminals()), id, shared.name, shared.program, shared.writtenBy});
         }
     }
     constexpr int most = 10;
@@ -522,8 +522,8 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
     } else if (type == MessageLink::Reset) {
         terminal->reset();
     } else if (type == MessageLink::Close) {
-        if (QString program; readMessage(bytes, id, program)) {
-            panel->closeShared(terminal, program);
+        if (QString running; readMessage(bytes, id, running)) {
+            panel->closeShared(terminal, running);
             update();
         }
     } else if (type == MessageLink::Link) {
@@ -666,10 +666,10 @@ void RemoteHost::shareChats(Client *client, Workspace *tab)
     }
     Agents::State state = tab->agentsState();
     const QList<TerminalPanel::Program> programs = tab->terminals()->programs();
-    for (const TerminalPanel::Program &program : programs) {
-        if (program.isAgent) {
-            state.waiting.append({nullptr, tr("%1 in the terminal %2").arg(program.name, program.place), QString(),
-                                  quint64(idOf(program.terminal, tab->terminals())), true});
+    for (const TerminalPanel::Program &running : programs) {
+        if (running.isAgent) {
+            state.waiting.append({nullptr, tr("%1 in the terminal %2").arg(running.name, running.place), QString(),
+                                  quint64(idOf(running.terminal, tab->terminals())), true});
         }
     }
     if (const QByteArray bytes = packMessage(id, state); client->agents.value(id) != bytes) {

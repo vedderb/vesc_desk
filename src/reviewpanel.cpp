@@ -21,9 +21,9 @@
 #include "agentclient.h"
 #include "dialogs.h"
 #include "repo.h"
+#include "repobox.h"
 #include "repomodel.h"
 #include "theme.h"
-#include <QComboBox>
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -67,11 +67,8 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
 {
     mPool.setMaxThreadCount(1);
     mPool.setExpiryTimeout(5000);
-    mRepos = new QComboBox;
-    mRepos->setIconSize(QSize(10, 10));
-    mRepos->setFocusPolicy(Qt::TabFocus); // Or the wheel and the arrows would choose another one
+    mRepos = new RepoBox(mModel, true);
     mRepos->setToolTip(tr("The repository to review, with its branch"));
-    mRepos->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     mSummary = new QLabel;
     mSummary->setObjectName(u"hint"_s);
     mSummary->setTextFormat(Qt::PlainText);
@@ -106,8 +103,8 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
             emit menuWanted(mTree->indexAt(pos).data(FileRole).toString(), mTree->viewport()->mapToGlobal(pos));
         }
     });
-    connect(mRepos, &QComboBox::activated, this, [this](int index) {
-        setRepo(mModel->repos().value(index));
+    connect(mRepos, &RepoBox::chosen, this, [this](Repo *repo) {
+        setRepo(repo);
         emit opened({mRepo});
     });
     connect(mTree->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this](const QItemSelection &selected) {
@@ -133,16 +130,10 @@ ReviewPanel::~ReviewPanel()
 void ReviewPanel::updateRepos()
 {
     const QList<Repo *> &repos = mModel->repos();
-    const QSignalBlocker blocker(mRepos);
-    mRepos->clear();
-    for (const Repo *repo : repos) {
-        mRepos->addItem(colorIcon(repo->color()), repo->name() + (repo->hasState() ? u"  ·  "_s + repo->state().branch : QString()));
-        mRepos->setItemData(mRepos->count() - 1, repo->path(), Qt::ToolTipRole);
-    }
     if (!repos.contains(mRepo)) {
         setRepo(repos.value(0));
     }
-    mRepos->setCurrentIndex(int(repos.indexOf(mRepo)));
+    mRepos->updateRepos(mRepo);
 }
 
 void ReviewPanel::setRepo(Repo *repo)
@@ -154,20 +145,14 @@ void ReviewPanel::setRepo(Repo *repo)
     mCommits.clear();
     mItems->clear();
     mSummary->clear();
-    {
-        const QSignalBlocker blocker(mRepos);
-        mRepos->setCurrentIndex(int(mModel->repos().indexOf(repo)));
-    }
+    mRepos->setRepo(repo);
     read();
     emit repoChanged();
 }
 
 void ReviewPanel::repoUpdated(const Repo *repo)
 {
-    const int index = int(mModel->repos().indexOf(repo));
-    if (index >= 0 && index < mRepos->count()) {
-        mRepos->setItemText(index, repo->name() + u"  ·  "_s + repo->state().branch);
-    }
+    mRepos->repoUpdated(repo);
     if (repo == mRepo) {
         read();
     }
