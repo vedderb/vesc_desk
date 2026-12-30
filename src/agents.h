@@ -41,7 +41,7 @@ public:
         QString name; // Such as "Claude in vesc_tool"
         QString folder;
     };
-    const QList<Waiting> &waiting() const { return mWaiting; }
+    QList<Waiting> waiting() const { return mAllowed ? mWaiting : QList<Waiting>(); }
     bool send(const Waiting &to, const QString &text); // False when it is not there any more
 
     bool allowed() const { return mAllowed; }

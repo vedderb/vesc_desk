@@ -297,7 +297,21 @@ private slots:
         QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
         QCOMPARE(waiting.state(), QProcess::Running);
 
+        // While the access is off it gets nothing, and then it is there again
+        AskDialog other(mWindow->agents(), nullptr, mWindow->viewer(), {}, QString(), nullptr);
+        other.setAttribute(Qt::WA_DeleteOnClose, false);
         mWindow->agents()->setAllowed(false);
+        QVERIFY(mWindow->agents()->waiting().isEmpty());
+        QVERIFY(other.findChild<QLabel *>(u"askHint"_s)->text().contains(u"off"_s));
+        QTest::qWait(100);
+        QCOMPARE(waiting.state(), QProcess::Running);
+        mWindow->agents()->setAllowed(true);
+        QCOMPARE(mWindow->agents()->waiting().size(), 1);
+        QCOMPARE(other.findChild<QComboBox *>()->count(), 1);
+
+        // A restart ends it when it is off
+        mWindow->agents()->setAllowed(false);
+        mWindow->agents()->sayRestart();
         QTRY_COMPARE(waiting.state(), QProcess::NotRunning);
         QCOMPARE(waiting.exitCode(), 1);
         mWindow->agents()->setAllowed(true);

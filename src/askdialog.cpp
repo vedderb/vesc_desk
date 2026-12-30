@@ -181,6 +181,10 @@ void AskDialog::updateWaiting()
         mHint->setText(tr("An agent is connected now."));
         mHint->setToolTip(QString());
     }
+    if (!mCopied) {
+        mHint->setText(mAgents && !mAgents->allowed() ? tr("Agents is off in this tab. Turn it on, or copy this and paste it into an agent.")
+                       : tr("No agent is connected. Copy this and paste it into Claude Code, Codex or another one."));
+    }
     const bool any = mTo->count() > 0 && !mCopied;
     mHint->setVisible(!any);
     mTo->setVisible(any);
@@ -229,7 +233,6 @@ void AskDialog::setCopied(bool copied)
         mCopy->setText(tr("Close"));
         mCopy->setToolTip(QString());
     } else {
-        mHint->setText(tr("No agent is connected. Copy this and paste it into Claude Code, Codex or another one."));
         mHint->setToolTip(tr("What you paste tells it what you want and how to connect. When it has done that,\n"
                              "it is listed here and you can send to it without copying."));
         mCopy->setText(tr("Copy for an Agent"));

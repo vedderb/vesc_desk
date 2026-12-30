@@ -151,22 +151,18 @@ void Agents::setAllowed(bool allowed)
     if (allowed == mAllowed) {
         return;
     }
-    mAllowed = allowed;
-    if (!allowed) {
-        const auto waiting = mWaiting;
-        mWaiting.clear();
-        for (const Waiting &one : waiting) {
-            answer(one.socket, false, u"The user turned off the access for agents"_s);
-        }
-    }
+    mAllowed = allowed; // Those that wait get nothing while it is off, and are there again when it is on
     emit changed();
 }
 
 void Agents::sayRestart()
 {
-    const auto waiting = mWaiting;
-    mWaiting.clear();
+    const auto waiting = std::exchange(mWaiting, {});
     for (const Waiting &one : waiting) {
+        if (!mAllowed) { // Or it would come back and ask for access
+            answer(one.socket, false, u"The user turned off the access for agents"_s);
+            continue;
+        }
         one.socket->write("{\"restart\":true}\n");
         one.socket->flush();
         one.socket->disconnectFromServer();
@@ -175,6 +171,9 @@ void Agents::sayRestart()
 
 bool Agents::send(const Waiting &to, const QString &text)
 {
+    if (!mAllowed) {
+        return false;
+    }
     for (qsizetype i = 0; i < mWaiting.size(); i++) {
         if (mWaiting[i].socket == to.socket) {
             const Waiting waiting = mWaiting.takeAt(i);
