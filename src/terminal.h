@@ -93,7 +93,7 @@ private:
         bool operator==(const Cell &) const = default;
     };
     struct Line {
-        QList<Cell> cells; // Without empty ones at the end
+        QList<Cell> cells; // Without empty ones at the end, unless it goes on
         bool goesOn = false; // In the next line, as it was too long
         bool operator==(const Line &) const = default;
     };
@@ -113,6 +113,7 @@ private:
     void propertyChanged(VTermProp property, const VTermValue &value);
     void pushLine(const VTermScreenCell *cells, int count);
     bool popLine(VTermScreenCell *cells, int count);
+    qsizetype wrapHistory(qsizetype top); // For the number of columns. Returns where the line at the top is then
     void clearHistory();
     void answerColor(int command, const VTermStringFragment &part);
     bool changeKeyMode(char leader, int first, int second);
@@ -158,6 +159,8 @@ private:
     QList<QString> mClusters; // Characters that are made of several
     QHash<QString, char32_t> mClusterNumbers;
     int mPushed = -1; // While the size changes: how many lines went to the history
+    int mNewColumns = 0; // The number of them after it
+    QList<bool> mPopped; // The lines that came back from there meanwhile, the last one first, and whether they go on
     int mDirtyFrom = 0; // Rows of the screen
     int mDirtyTo = 0;
 

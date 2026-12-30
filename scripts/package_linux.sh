@@ -57,5 +57,6 @@ done
 mkdir -p dist
 chmod +x "$APPIMAGETOOL"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream --runtime-file "$APPIMAGE_RUNTIME" "$APP" \
-    dist/RepoWatch-x86_64.AppImage
-APPIMAGE_EXTRACT_AND_RUN=1 dist/RepoWatch-x86_64.AppImage --version
+    dist/new.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 dist/new.AppImage --version
+mv dist/new.AppImage dist/RepoWatch-x86_64.AppImage # The old one can be running, which goes on when its file is replaced

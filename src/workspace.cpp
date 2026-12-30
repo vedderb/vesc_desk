@@ -31,7 +31,6 @@
 #ifdef HAS_TERMINAL
 #include "terminalpanel.h"
 #endif
-#include "markdownedit.h"
 #include "pagetab.h"
 #include "reviewpanel.h"
 #include "theme.h"
@@ -623,18 +622,23 @@ void Workspace::setReviewing(bool on)
 }
 
 // It is a file beside the state of the tabs, so that agents can write it and nothing gets into the repository
-void Workspace::showDescription()
+static QString descriptionFile(const Repo *repo)
 {
-    Repo *repo = mReview->repo();
-    if (!repo || !repo->hasState()) {
-        return;
-    }
     static const QRegularExpression notInNames(u"[^\\w.-]+"_s);
     // Readable, and with a part that differs when only the folder does
     const QByteArray id = QCryptographicHash::hash((repo->path() + u'\n' + repo->state().branch).toUtf8(), QCryptographicHash::Sha1);
     const QString name = (repo->name() + u'-' + repo->state().branch).replace(notInNames, u"-"_s).left(100) + u'-'
                          + QString::fromLatin1(id.toHex().left(6));
-    const QString file = u"%1/descriptions/%2.md"_s.arg(configFolder(), name);
+    return configFolder() + u"/descriptions/"_s + name + u".md"_s;
+}
+
+void Workspace::showDescription()
+{
+    const Repo *repo = mReview->repo();
+    if (!repo || !repo->hasState()) {
+        return;
+    }
+    const QString file = descriptionFile(repo);
     if (!mDescription || mDescription->path() != file) {
         QDir().mkpath(QFileInfo(file).path());
         QFile page(file);
@@ -670,7 +674,6 @@ void Workspace::showDescription()
         }
     }
     mReview->setDescriptionCurrent();
-    mDescription->edit()->setFocus();
     saveSoon();
 }
 
@@ -1281,9 +1284,11 @@ void Workspace::repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const
 
     if (isReviewing()) {
         mReview->repoUpdated(repo);
-        const bool isOther = mDescription && mRight->currentWidget() == mDescription && repo == mReview->repo();
-        if (repo == mReview->repo() && (std::exchange(mDescriptionWanted, false) || isOther)) {
-            showDescription(); // The branch can be another one now
+        if (repo == mReview->repo()) {
+            const bool isOther = mRight->currentWidget() != mViewer && mDescription->path() != descriptionFile(repo);
+            if (std::exchange(mDescriptionWanted, false) || isOther) { // isOther is when the branch was changed
+                showDescription();
+            }
         }
     }
     mViewer->repoUpdated(repo);

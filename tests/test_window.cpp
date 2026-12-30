@@ -785,6 +785,22 @@ private slots:
             tree->setCurrentIndex(model->index(0, 0));
             QVERIFY(page->isVisible());
 
+            // The keyboard stays where it is when something changes, and another branch has its own description
+            window.activateWindow();
+            tree->setFocus();
+            QTRY_VERIFY(tree->hasFocus());
+            repo.write(u"c.txt"_s, "c\nc\n");
+            repo.commit("More c");
+            QTRY_COMPARE(model->rowCount(), 6);
+            QVERIFY(tree->hasFocus());
+            QCOMPARE(window.description(), page);
+            repo.git({"checkout", "-q", "-b", "other"});
+            QTRY_VERIFY(window.description()->path() != file);
+            QCOMPARE(window.description()->edit()->text(), QString());
+            repo.git({"checkout", "-q", "faster"});
+            QTRY_COMPARE(window.description()->path(), file);
+            QCOMPARE(window.description()->edit()->text(), u"Makes it faster"_s);
+
             // What an agent is told
             QTimer::singleShot(0, &window, [&]() { window.ask(); });
             QTRY_VERIFY(window.findChild<AskDialog *>());

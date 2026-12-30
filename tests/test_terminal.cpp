@@ -140,9 +140,63 @@ private slots:
             screen.terminal.resize(random.bounded(150, 1200), random.bounded(60, 700));
             QTRY_VERIFY(screen.terminal.cells() != before);
             const QString text = screen.terminal.text();
+            QCOMPARE(text.count(u'x'), 11 * 20 * 36); // Those that have 0 to 8 times 20 of them, and the last one has none
             for (int j = 0; j < 100; j++) {
                 QVERIFY2(text.count(u"<%1>"_s.arg(j)) == 1, qPrintable(u"line %1 after size %2"_s.arg(j).arg(i)));
             }
+        }
+    }
+
+    // The same with a line that starts above the screen, and numbers that are too large
+    void longLine()
+    {
+        Screen screen;
+        screen.receive("\x1b[99999999999999999999;99999999999999999999H\x1b]99999999999999999999;x\x07\x1b[H" + QByteArray(6000, 'y'));
+        for (const QSize size : {QSize(500, 200), QSize(900, 400), QSize(300, 150), QSize(1100, 100), QSize(600, 300)}) {
+            const QSize before = screen.terminal.cells();
+            screen.terminal.resize(size);
+            QTRY_VERIFY(screen.terminal.cells() != before);
+            QCOMPARE(screen.terminal.text().count(u'y'), 6000);
+        }
+
+        // The history is wrapped for the width that there is, and what the user reads stays there
+        const int columns = screen.terminal.cells().width();
+        screen.receive("\r\n" + QByteArray("end\r\n").repeated(50));
+        const QStringList rows = screen.terminal.text().split(u'\n');
+        QCOMPARE(rows[0].size(), 6000); // One line, not one for each row
+        QScrollBar *bar = screen.terminal.verticalScrollBar();
+        QTRY_COMPARE(bar->maximum(), bar->value());
+        const int wrapped = (6000 + columns - 1) / columns;
+        bar->setValue(wrapped); // The first "end"
+        screen.terminal.resize(300, 200);
+        QTRY_VERIFY(screen.terminal.cells().width() < columns);
+        const int narrow = screen.terminal.cells().width();
+        QCOMPARE(bar->value(), (6000 + narrow - 1) / narrow);
+        QCOMPARE(screen.terminal.text().count(u'y'), 6000);
+
+        // Also while a program uses the whole screen, which is not what goes to the history
+        screen.receive("\x1b[?1049h\x1b[Hzzzz");
+        for (const QSize size : {QSize(300, 100), QSize(900, 400), QSize(200, 80)}) {
+            const QSize before = screen.terminal.cells();
+            screen.terminal.resize(size);
+            QTRY_VERIFY(screen.terminal.cells() != before);
+        }
+        screen.receive("\x1b[?1049l");
+        QCOMPARE(screen.terminal.text().count(u'y'), 6000);
+        QCOMPARE(screen.terminal.text().count(u'z'), 0);
+    }
+
+    // The cursor that a program saved and the lines that it scrolls can be outside of a smaller terminal
+    void smaller()
+    {
+        for (const QByteArray &before : {QByteArray("\x1b[14;60H\x1b[?1049h"), QByteArray("\x1b[12;14r\x1b[?6h")}) {
+            Screen screen;
+            screen.receive(before);
+            const QSize size = screen.terminal.cells();
+            screen.terminal.resize(200, 60);
+            QTRY_VERIFY(screen.terminal.cells() != size);
+            screen.receive("\x1b[?1049l\x1b[Hhere");
+            QVERIFY(screen.terminal.text().contains(u"here"_s));
         }
     }
 

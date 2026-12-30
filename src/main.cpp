@@ -56,7 +56,12 @@ int main(int argc, char *argv[])
 
     // The commands do not need a display
     if (argc > 1) {
-        const QString first = QString::fromLocal8Bit(argv[1]);
+        // The options can also be before the command
+        int command = 1;
+        while (command + 2 < argc && (qstrcmp(argv[command], "--name") == 0 || qstrcmp(argv[command], "--tab") == 0)) {
+            command += 2;
+        }
+        const QString first = QString::fromLocal8Bit(argv[command]);
         const bool help = first == "help"_L1 || first == "--help"_L1 || first == "-h"_L1;
 #ifdef Q_OS_WIN
         useConsole();
@@ -70,7 +75,8 @@ int main(int argc, char *argv[])
                 printf("%s %s\n", APP_NAME, buildVersion());
                 return 0;
             }
-            return runAgentCommand(QCoreApplication::arguments().mid(1));
+            const QStringList arguments = QCoreApplication::arguments();
+            return runAgentCommand(arguments.mid(command) + arguments.mid(1, command - 1));
         }
     }
 

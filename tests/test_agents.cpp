@@ -254,7 +254,7 @@ private slots:
         waiting.kill();
         QTRY_VERIFY(mWindow->agents()->waiting().isEmpty());
         waiting.waitForFinished();
-        waiting.start(QStringLiteral(PROGRAM), {u"wait"_s, u"--tab"_s, tabIdFor(mSettings)});
+        waiting.start(QStringLiteral(PROGRAM), {u"--tab"_s, tabIdFor(mSettings), u"--name"_s, u"Tester"_s, u"wait"_s}); // Any order
         QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
 
         // It comes back when the window was started again

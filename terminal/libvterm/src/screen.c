@@ -538,7 +538,8 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
   while(old_row >= 0) {
     int old_row_end = old_row;
     /* TODO: Stop if dwl or dhl */
-    while(REFLOW && old_lineinfo && old_row >= 0 && old_lineinfo[old_row].continuation)
+    /* RepoWatch: this was >= 0, and went to row -1 when the start of the line in row 0 was scrolled away */
+    while(REFLOW && old_lineinfo && old_row > 0 && old_lineinfo[old_row].continuation)
       old_row--;
     int old_row_start = old_row;
 
@@ -599,14 +600,19 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
         new_row_start, new_row_end, old_row_start, old_row_end, width);
 #endif
 
-    if(new_row_start < 0) {
-      if(old_row_start <= old_cursor.row && old_cursor.row < old_row_end) {
-        new_cursor.row = 0;
-        new_cursor.col = old_cursor.col;
-        if(new_cursor.col >= new_cols)
-          new_cursor.col = new_cols-1;
+    /* RepoWatch: a line that does not fit was removed except for its first row. Now as many rows as needed go to the
+     * scrollback buffer, and the rest of it stays */
+    int is_last = new_row_start < 0;
+    if(is_last) {
+      int skip_rows = (-new_row_start * new_cols + old_cols - 1) / old_cols;
+      if(!REFLOW || skip_rows * old_cols >= width) {
+        old_row = old_row_end;
+        break;
       }
-      break;
+      old_row_start += skip_rows;
+      old_row = old_row_start;
+      width -= skip_rows * old_cols;
+      new_row_start = new_row_end - (width + new_cols - 1) / new_cols + 1;
     }
 
     for(new_row = new_row_start, old_row = old_row_start; new_row <= new_row_end; new_row++) {
@@ -653,6 +659,8 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
 
     old_row = old_row_start - 1;
     new_row = new_row_start - 1;
+    if(is_last)
+      break;
   }
 
   if(old_cursor.row <= old_row) {
@@ -672,9 +680,13 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
 
   if(old_row >= 0 && bufidx == BUFIDX_PRIMARY) {
     /* Push spare lines to scrollback buffer */
-    if(screen->callbacks && screen->callbacks->sb_pushline)
+    if(screen->callbacks && screen->callbacks->sb_pushline) {
+      ScreenCell *shown = screen->buffer;
+      screen->buffer = old_buffer; /* RepoWatch: the altscreen can be the one that is shown */
       for(int row = 0; row <= old_row; row++)
         sb_pushline_from_row(screen, row);
+      screen->buffer = shown;
+    }
     if(active)
       statefields->pos.row -= (old_row + 1);
   }

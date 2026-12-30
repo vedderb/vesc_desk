@@ -393,12 +393,15 @@ void Terminal::pushLine(const VTermScreenCell *cells, int count)
     for (int i = 0; i < count; i++) {
         line.cells.append(fromScreen(cells[i]));
     }
-    removeEmptyEnd(line.cells);
-    line.cells.squeeze();
     // While it scrolls the line after it is the first one already, and while the size changes all of them are still there
     const int next = mPushed < 0 ? 0 : ++mPushed;
-    const VTermLineInfo *info = next < mRows ? vterm_state_get_lineinfo(vterm_obtain_state(mTerm), next) : nullptr;
+    const bool isKnown = next < mRows && !(mPushed >= 0 && mAlternate); // Those are of the other screen
+    const VTermLineInfo *info = isKnown ? vterm_state_get_lineinfo(vterm_obtain_state(mTerm), next) : nullptr;
     line.goesOn = info && info->continuation;
+    if (!line.goesOn) {
+        removeEmptyEnd(line.cells);
+        line.cells.squeeze();
+    }
     mHistory.append(line);
     if (mHistory.size() > maxHistory) {
         mHistory.removeFirst();
@@ -415,7 +418,15 @@ bool Terminal::popLine(VTermScreenCell *cells, int count)
     if (mHistory.isEmpty()) {
         return false;
     }
+    // What was wrapped only comes back when it fits as it is. Otherwise it is wrapped again in the history.
+    const Line &last = mHistory.last();
+    const bool isWrapped = last.goesOn || (mHistory.size() > 1 && mHistory[mHistory.size() - 2].goesOn);
+    if (last.cells.size() > mNewColumns || (isWrapped && (mAlternate || mNewColumns != mColumns))
+        || (last.goesOn && last.cells.size() != count)) {
+        return false;
+    }
     const Line line = mHistory.takeLast();
+    mPopped.append(line.goesOn);
     for (int i = 0; i < count; i++) {
         toScreen(line.cells.value(i), cells[i]);
     }
@@ -425,6 +436,43 @@ bool Terminal::popLine(VTermScreenCell *cells, int count)
         }
     }
     return true;
+}
+
+qsizetype Terminal::wrapHistory(qsizetype top)
+{
+    QList<Line> lines;
+    lines.reserve(mHistory.size());
+    qsizetype newTop = 0;
+    for (qsizetype first = 0; first < mHistory.size();) {
+        // All of a line that was wrapped
+        qsizetype end = first;
+        QList<Cell> cells;
+        qsizetype topCell = -1;
+        bool goesOn = true;
+        while (end < mHistory.size() && goesOn) {
+            topCell = end == top ? cells.size() : topCell;
+            goesOn = mHistory[end].goesOn;
+            cells += mHistory[end++].cells;
+        }
+        qsizetype from = 0;
+        do {
+            qsizetype size = qMin<qsizetype>(mColumns, cells.size() - from);
+            if (from + size < cells.size() && size > 1 && cells[from + size].width == 0) {
+                size--; // Not between the halves of a wide one
+            }
+            if (topCell >= from) {
+                newTop = lines.size();
+            }
+            lines.append({cells.mid(from, size), goesOn || from + size < cells.size()});
+            from += size;
+        } while (from < cells.size());
+        first = end;
+    }
+    const qsizetype tooMany = qMax<qsizetype>(0, lines.size() - maxHistory);
+    lines.remove(0, tooMany);
+    mRemoved += tooMany;
+    mHistory = lines;
+    return qMax<qsizetype>(0, newTop - tooMany);
 }
 
 void Terminal::clearHistory()
@@ -557,17 +605,34 @@ void Terminal::updateCells()
     const QSize wanted(qBound(2, room.width() / mCellWidth, 1000), qBound(2, room.height() / mCellHeight, 1000));
     if (wanted != cells()) {
         clearSelection();
+        const QScrollBar *bar = verticalScrollBar();
+        qsizetype top = bar->value() < bar->maximum() ? bar->value() : -1; // The user reads something there
         mPushed = 0;
+        mNewColumns = wanted.width();
+        mPopped.clear();
         vterm_set_size(mTerm, wanted.height(), wanted.width());
         mPushed = -1;
+        const bool isOtherWidth = wanted.width() != mColumns;
         mColumns = wanted.width();
         mRows = wanted.height();
+        for (qsizetype i = 0; i < mPopped.size(); i++) { // They are at the top now, and libvterm does not know what belongs together
+            if (const int next = int(mPopped.size() - i); mPopped[i] && next < mRows) {
+                const_cast<VTermLineInfo *>(vterm_state_get_lineinfo(vterm_obtain_state(mTerm), next))->continuation = 1;
+            }
+        }
+        if (isOtherWidth) {
+            const qsizetype place = wrapHistory(top);
+            top = top < 0 ? top : place;
+        }
         vterm_state_get_cursorpos(vterm_obtain_state(mTerm), &mCursor);
         vterm_screen_flush_damage(mTermScreen);
         mDirtyFrom = 0;
         mDirtyTo = mRows;
         updateScreen();
-        updateScrollBar(true);
+        updateScrollBar(top < 0);
+        if (top >= 0) {
+            verticalScrollBar()->setValue(int(top));
+        }
         emit cellsChanged(cells());
     }
 }
