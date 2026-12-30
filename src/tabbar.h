@@ -33,6 +33,8 @@ class TabBar : public QTabBar
 public:
     using QTabBar::QTabBar;
 
+    // The one of Qt has room for its arrows, also when there is only one tab
+    QSize minimumSizeHint() const override { return QTabBar::minimumSizeHint().boundedTo(sizeHint()); }
     void rename(int index, const QString &name, const QString &hint); // The hint is shown when it is empty
 
 signals:

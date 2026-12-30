@@ -852,6 +852,10 @@ private slots:
         repo.commit();
         MainWindow main;
         main.show();
+        auto *bar = main.findChild<TabBar *>();
+        QCOMPARE(bar->count(), 1);
+        QTRY_COMPARE(bar->width(), bar->tabRect(0).right() + 1); // The + is right after the only tab
+        main.show();
         main.open({repo.path + u"/dist"_s});
         QCOMPARE(main.current()->title(), QFileInfo(repo.path).fileName());
         const QString above = QFileInfo(repo.path).path();

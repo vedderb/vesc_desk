@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Network Svg Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Network Svg Widgets)
 
 # The commit and its date can change without a change of the files here, so they are looked up in each build
 add_custom_target(buildversion

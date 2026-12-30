@@ -20,6 +20,7 @@
 #include "startpage.h"
 #include "actionlog.h"
 #include "agentclient.h"
+#include "placelabel.h"
 #include "repomodel.h"
 #include "theme.h"
 #include <QEvent>
@@ -81,7 +82,7 @@ public:
         QFont bold = option.font;
         bold.setWeight(QFont::Medium);
         draw(bold, c.title, set.title, Qt::AlignLeft);
-        draw(option.font, c.muted, QDir::toNativeSeparators(set.where), Qt::AlignLeft);
+        draw(option.font, c.muted, shortPath(set.where), Qt::AlignLeft);
         painter->restore();
     }
 
@@ -243,7 +244,7 @@ void StartPage::show(const QList<RepoSetFile> &sets)
         auto *item = new QListWidgetItem(set.title, mList);
         item->setToolTip(tr("Opens in its own tab, as it was the last time"));
     }
-    const QString folder = QDir::toNativeSeparators(mFolder);
+    const QString folder = shortPath(mFolder);
     mList->setVisible(!sets.isEmpty());
     mText->setText(sets.isEmpty()
         ? tr("Repositories that belong together can be opened at once with a Markdown file. None was found around %1.\n\n"

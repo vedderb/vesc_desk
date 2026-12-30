@@ -59,6 +59,7 @@ int main(int argc, char *argv[])
     applyTheme(argc > 2 && qstrcmp(argv[2], "light") == 0);
 
     TempRepo kettle(u"kettle"_s);
+    qputenv("HOME", QFileInfo(kettle.path).path().toUtf8()); // So that the folders are as those of a user
     kettle.write(u"src/kettle.cpp"_s, source(false));
     kettle.write(u"src/kettle.h"_s, "class Kettle\n{\n    void setOn(bool on);\n};\n");
     kettle.write(u"src/oldtimer.cpp"_s, QByteArray(24, '\n'));
@@ -82,10 +83,14 @@ int main(int argc, char *argv[])
     writeTree(u"src/whistle.cpp"_s, numbered(1, 58));
     writeTree(u"src/kettle.h"_s, "class Whistle;\n\nclass Kettle\n{\n    void setOn(bool on);\n    Whistle *mWhistle;\n};\n");
 
-    QTemporaryDir dir;
     const QString to = QString::fromLocal8Bit(argc > 1 ? argv[1] : ".") + u'/';
     kettle.write(u"../kettle.md"_s, "# The Kettle\n\n- [kettle](kettle): What runs in it\n- [kettle-whistle](kettle-whistle): With a whistle\n");
-    qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+    kettle.write(u"../garden/README.md"_s, "# The Garden\n\n- [pump](pump): Waters it\n- [sensors](sensors): How dry it is\n- [site](site): Shows it\n");
+    kettle.write(u"../garden/robot.md"_s, "# The Mowing Robot\n\n- [robot](robot): What runs in it\n- [map](map): Where the grass is\n");
+    for (const QString &name : {u"pump"_s, u"sensors"_s, u"site"_s, u"robot"_s, u"map"_s}) {
+        kettle.write(u"../garden/%1/.git/HEAD"_s.arg(name), "ref: refs/heads/main\n");
+    }
+    qputenv("XDG_CONFIG_HOME", qgetenv("HOME") + "/.config");
     QDir::setCurrent(QFileInfo(kettle.path).path());
     MainWindow main;
     main.resize(1100, 620);
@@ -167,7 +172,6 @@ int main(int argc, char *argv[])
     // A terminal in each repository
     if (QToolButton *button = window.findChild<QToolButton *>(u"terminalButton"_s)) {
         kettle.write(u"../.bashrc"_s, "PS1='\\[\\e[1;32m\\]\\W\\[\\e[0m\\]$ '\n");
-        qputenv("HOME", QFileInfo(kettle.path).path().toUtf8());
         qputenv("SHELL", "/bin/bash");
         kettle.write(u"../.hushlogin"_s, QByteArray());
         button->click();
