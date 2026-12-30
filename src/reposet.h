@@ -39,6 +39,8 @@ struct RepoSet {
 };
 
 bool isMarkdown(const QString &file); // By its name
+// Windows connects to the computer in it as soon as anything asks for such a file, so those from pages are left alone
+bool isNetworkPath(const QString &path);
 RepoSet readRepoSet(const QString &file);
 
 // Adds the repositories that are not in the file yet, and makes it when it is not there. The rest of it stays as it is.

@@ -121,7 +121,8 @@ void FolderWatcher::readEvents()
             }
             const QString name = event->len ? QFile::decodeName(event->name) : QString();
             if (folder == mGitDir) {
-                any = any || !name.endsWith(".lock"_L1);
+                // git status also writes the second one, which would start another git status
+                any = any || !(name.endsWith(".lock"_L1) || name.startsWith("sharedindex."_L1));
                 continue;
             }
             any = true;

@@ -197,14 +197,19 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
     mSplitter->restore(mSettings.value("splitter"_L1).toByteArray());
     mOutlineButton->setChecked(mSettings.value("outline"_L1, true).toBool());
     load(mSettings.value("page"_L1).toString());
-    if (mSettings.contains("text"_L1) && mCannotEdit.isEmpty()) {
-        // It was not saved, and the file can be another one by now
+    if (mSettings.contains("text"_L1)) {
+        // It was not saved, and the file can be another one by now or not be there any more
         const QByteArray disk = mDisk;
+        mCannotEdit.clear();
+        mEdit->setReadOnly(false);
+        mChangedBar->hide();
         mDisk = mSettings.value("before"_L1).toByteArray();
         mEdit->changeText(mSettings.value("text"_L1).toString());
         mEdit->document()->setModified(true);
         render();
-        if (disk != mDisk) {
+        if (mMissing) {
+            showMissing();
+        } else if (disk != mDisk) {
             check();
         }
     }
@@ -465,6 +470,10 @@ void PageTab::loaded(const QByteArray &data)
     mMissing = false;
     mEdit->changeText(text);
     mLoading = false;
+    if (encoded(mEdit->text(), data) != data) { // The editor made something else of it
+        load(mPath);
+        return;
+    }
     mEdit->document()->setModified(false);
     mChangedBar->hide();
     render();
@@ -492,23 +501,31 @@ void PageTab::check()
 {
     watch();
     QByteArray data;
-    if (!readFile(mPath, &data)) {
+    if (!QFileInfo::exists(mPath)) {
         if (!mMissing) {
             mMissing = true;
-            showBar(tr("The file is not there any more. Save writes it again."));
+            mEdit->document()->setModified(true); // The only copy is here now
+            showMissing();
             update();
+            mSaveTimer.start();
         }
         return;
     }
+    if (!readFile(mPath, &data)) {
+        showBar(tr("The file was changed, but it can not be read."));
+        return;
+    }
+    const bool isMine = isChanged() && mEdit->text() != decoded(mDisk);
     if (data == mDisk) {
         if (mMissing) {
             mMissing = false;
+            mEdit->document()->setModified(isMine);
             mChangedBar->hide();
             update();
         }
         return;
     }
-    if (!isChanged() || decoded(data) == mEdit->text()) {
+    if (!isMine || decoded(data) == mEdit->text()) {
         loaded(data);
     } else {
         showBar(tr("Another program changed this file, and you have changes that are not saved."), tr("Load the File"), tr("Keep Mine"));
@@ -521,7 +538,7 @@ bool PageTab::save()
         return true;
     }
     QByteArray now;
-    if (readFile(mPath, &now) && now != mDisk && decoded(now) != mEdit->text()) {
+    if (QFileInfo::exists(mPath) && (!readFile(mPath, &now) || (now != mDisk && decoded(now) != mEdit->text()))) {
         check(); // The user chooses first
         return false;
     }
@@ -529,7 +546,12 @@ bool PageTab::save()
     QSaveFile file(mPath);
     file.setDirectWriteFallback(true); // When only the file can be written, and not its folder
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
-        QMessageBox::warning(this, tr("Save"), tr("%1 could not be saved: %2").arg(QDir::toNativeSeparators(mPath), file.errorString()));
+        const QString text = tr("%1 could not be saved: %2").arg(QDir::toNativeSeparators(mPath), file.errorString());
+        if (mMore) {
+            showBar(text); // It is saved all the time
+        } else {
+            QMessageBox::warning(this, tr("Save"), text);
+        }
         return false;
     }
     mDisk = data;
@@ -550,6 +572,12 @@ bool PageTab::mayClose()
     const auto answer = QMessageBox::question(this, tr("Close"), tr("Save the changes in %1?").arg(QFileInfo(mPath).fileName()),
                                               QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     return answer == QMessageBox::Discard || (answer == QMessageBox::Save && save());
+}
+
+bool PageTab::mayEnd()
+{
+    saveAll();
+    return mIsKept || mayClose();
 }
 
 void PageTab::saveAll()
@@ -580,6 +608,7 @@ void PageTab::saveAll()
         mSettings.remove("before"_L1);
     }
     mSettings.sync();
+    mIsKept = mSettings.status() == QSettings::NoError;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -786,6 +815,11 @@ void PageTab::showEvent(QShowEvent *event)
     }
 }
 
+void PageTab::showMissing()
+{
+    showBar(tr("The file is not there any more. Save writes it again."));
+}
+
 void PageTab::showBar(const QString &text, const QString &load, const QString &keep)
 {
     mChangedText->setText(text);
@@ -826,9 +860,12 @@ void PageTab::follow(const QUrl &url, bool newTab)
         return;
     }
     // Other files only when they can not run, as the page can be from anybody
+    static const QStringList plain{QString(), u"txt"_s, u"log"_s, u"csv"_s}; // Scripts that Qt does not know are text too
+    const bool isFolder = info.isDir() && !info.isBundle(); // Programs are folders on macOS
     const QString type = info.isDir() ? QString() : QMimeDatabase().mimeTypeForFile(info).name();
-    const bool harmless = type.startsWith("image/"_L1) || type == "application/pdf"_L1 || type == "text/plain"_L1;
-    QDesktopServices::openUrl(QUrl::fromLocalFile(info.isDir() || harmless ? info.filePath() : info.path()));
+    const bool harmless = type.startsWith("image/"_L1) || type == "application/pdf"_L1
+                          || (type == "text/plain"_L1 && plain.contains(info.suffix().toLower()));
+    QDesktopServices::openUrl(QUrl::fromLocalFile(isFolder || harmless ? info.filePath() : info.path()));
 }
 
 void PageTab::go(const QString &path, const QString &anchor)

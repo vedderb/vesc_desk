@@ -27,8 +27,8 @@
 #include <atomic>
 #include <memory>
 
-// Everything here waits for git, so it must not be called from the thread of the user interface. Nothing here
-// changes a repository.
+// Everything here waits for git, so it is not for the thread of the user interface, apart from findRepository, which is quick.
+// Nothing here changes a repository, and no program is started that only the config of the repository asks for.
 
 using CancelFlag = std::shared_ptr<std::atomic_bool>;
 
@@ -41,6 +41,9 @@ struct GitResult {
 
 GitResult runGit(const QString &folder, const QStringList &args, const CancelFlag &cancel = {},
                  qint64 maxBytes = 64 << 20);
+
+// For commands that compare the files in the folder, which git first sends through the filters that are set for them
+GitResult runGitOnFiles(const QString &folder, const QStringList &args, const CancelFlag &cancel = {}, qint64 maxBytes = 64 << 20);
 
 struct FileChange {
     QString path; // Relative to the repository
@@ -137,9 +140,9 @@ struct Commit {
 };
 // Those since another commit, or just the latest ones without it. The newest is first. With a folder only those that
 // change something in it, with only those files.
-QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder = {});
+QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder = {}, const CancelFlag &cancel = {});
 
-QStringList listFiles(const QString &path); // All of them that git does not ignore
+QStringList listFiles(const QString &path, const CancelFlag &cancel = {}); // All of them that git does not ignore
 
 // All folders that can have files that matter. Not those that git ignores and not other repositories inside this one.
 // complete is false when there are too many.

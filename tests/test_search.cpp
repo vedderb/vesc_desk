@@ -119,7 +119,7 @@ private slots:
         QVERIFY(searchLines(repo.path, parseQuery(u"[(*"_s), true, {}).isEmpty());
         QVERIFY(searchLines(repo.path, parseQuery(u"h"_s), false, {}).isEmpty());
 
-        const QList<CommitInfo> commits = listCommits(repo.path);
+        const QList<CommitInfo> commits = listSubjects(repo.path);
         QCOMPARE(commits.size(), 1);
         QVERIFY(matchCommit(parseQuery(u"heat know"_s), commits[0]).score > 0);
         QCOMPARE(matchCommit(parseQuery(commits[0].hash), commits[0]).score, 1000);
@@ -211,6 +211,21 @@ private slots:
         QTest::qWait(400);
         QCOMPARE(dialog->rows().size(), 1);
         QCOMPARE(dialog->rows()[0].hit.kind, SearchHit::Repository);
+        // Only a kind of file or a folder
+        for (const QString &path : {u".cpp"_s, u"src/"_s}) {
+            text->setText(path);
+            QTRY_VERIFY(!dialog->rows().isEmpty());
+            QVERIFY(dialog->rows()[0].hit.kind == SearchHit::File && dialog->rows()[0].hit.file.contains(path));
+        }
+        // The same text twice is two rows, with the one at the same place in the worktree
+        one.write(u"src/twice.cpp"_s, "    return heat;\n}\n    return heat;\n");
+        QFile::copy(one.path + u"/src/twice.cpp"_s, one.path + u"/../kettle-work/src/twice.cpp"_s);
+        text->setText(u"return heat"_s);
+        QTRY_COMPARE(dialog->rows().size(), 2);
+        for (const SearchDialog::Row &row : dialog->rows()) {
+            QCOMPARE(row.places.size(), 2);
+            QCOMPARE(row.places[0].line, row.places[1].line);
+        }
         delete dialog;
         QVERIFY(ActionLog::searchReport().contains(u"“warmup”: opened number 1"_s) || ActionLog::searchReport().contains(u"first hit was opened"_s));
     }

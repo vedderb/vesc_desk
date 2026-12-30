@@ -19,6 +19,7 @@
 
 #include "pageview.h"
 #include "highlight.h"
+#include "reposet.h"
 #include "theme.h"
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
@@ -45,6 +46,7 @@ namespace {
 constexpr double textSize = 10.5;
 constexpr int widest = 840; // Longer lines are hard to read
 constexpr int margin = 16;
+constexpr double tallest = 10000; // Of pictures, as those that are only a line would take all memory at full width
 constexpr int phoneHeight = 640; // Of pictures from phones, which have many pixels
 constexpr qint64 largestPicture = 50 * 1024 * 1024;
 const QString codeFont = u"Roboto Mono"_s;
@@ -112,13 +114,16 @@ void PageView::setPage(const QString &text, const QString &folder)
     qsizetype pos = 0;
     for (auto it = pictures.globalMatchView(mPage.html); it.hasNext();) {
         const QRegularExpressionMatch match = it.next();
-        const int index = match.capturedView(1).toInt();
+        const int index = pictureIndex(QUrl(u"picture:"_s + match.capturedView(1)));
         html += QStringView(mPage.html).sliced(pos, match.capturedStart() - pos);
+        pos = match.capturedEnd();
+        if (index < 0) {
+            continue;
+        }
         const QSize size = sizeOf(index);
         const QString &alt = mPage.pictures[index].alt;
         html += size.isEmpty() ? u"<i>[%1]</i>"_s.arg((alt.isEmpty() ? mPage.pictures[index].address : alt).toHtmlEscaped())
                                : u"<img src=\"picture:%1\" width=\"%2\" height=\"%3\">"_s.arg(index).arg(size.width()).arg(size.height());
-        pos = match.capturedEnd();
     }
     html += QStringView(mPage.html).sliced(pos);
     mPage.html.clear();
@@ -137,8 +142,7 @@ void PageView::setPage(const QString &text, const QString &folder)
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const QTextCharFormat format = it.fragment().charFormat();
             if (format.isImageFormat()) {
-                const int index = QUrl(format.toImageFormat().name()).path().toInt();
-                if (index < mPicturePositions.size()) {
+                if (const int index = pictureIndex(QUrl(format.toImageFormat().name())); index >= 0) {
                     mPicturePositions[index] = it.fragment().position();
                 }
             }
@@ -241,10 +245,22 @@ std::pair<int, int> PageView::selectedLines() const
 // Pictures
 // ---------------------------------------------------------------------------------------------------------------------
 
+// HTML in the page can have such an address too, with any number
+int PageView::pictureIndex(const QUrl &url) const
+{
+    bool isNumber;
+    const int index = url.path().toInt(&isNumber);
+    return isNumber && url.scheme() == "picture"_L1 && index >= 0 && index < mPage.pictures.size() ? index : -1;
+}
+
 const PageView::Picture &PageView::picture(const QString &address)
 {
-    const QString path = QDir(mFolder).absoluteFilePath(QUrl::fromPercentEncoding(address.section(u'#', 0, 0).section(u'?', 0, 0).toUtf8()));
+    const QString name = QUrl::fromPercentEncoding(address.section(u'#', 0, 0).section(u'?', 0, 0).toUtf8());
+    const QString path = QDir(mFolder).absoluteFilePath(name);
     Picture &picture = mPictures[path];
+    if (isNetworkPath(name)) {
+        return picture;
+    }
     const QFileInfo info(path);
     if (picture.time == info.lastModified() || !info.isFile() || info.size() > largestPicture) {
         return picture;
@@ -253,7 +269,12 @@ const PageView::Picture &PageView::picture(const QString &address)
     if (info.suffix().toLower().startsWith("svg"_L1)) {
         QFile file(path);
         if (file.open(QIODevice::ReadOnly)) {
+            static const QRegularExpression network(u"href\\s*=\\s*[\"']\\s*[/\\\\]{2}"_s);
             picture.svg = file.readAll();
+            if (network.match(QString::fromUtf8(picture.svg)).hasMatch()) {
+                picture.svg.clear();
+                return picture;
+            }
             picture.size = QSvgRenderer(picture.svg).defaultSize();
         }
     } else {
@@ -278,8 +299,8 @@ QSize PageView::sizeOf(int index)
     if (wanted.width == 0 && file.svg.isEmpty() && shape > 1.5 && shape < 2.5) {
         width = qMin(width, qRound(phoneHeight / shape));
     }
-    width = qBound(1, width, qMax(50, viewport()->width() - 2 * margin));
-    return QSize(width, qMax(1, qRound(width * shape)));
+    width = qBound(1, qRound(qMin(double(width), tallest / shape)), qMax(50, viewport()->width() - 2 * margin));
+    return QSize(width, qMax(1, qRound(qMin(width * shape, tallest))));
 }
 
 QImage PageView::drawn(int index)
@@ -307,9 +328,9 @@ QImage PageView::drawn(int index)
 
 QVariant PageView::loadResource(int type, const QUrl &url)
 {
-    // Nothing else is loaded, also not what HTML in the page asks for
-    const int index = url.path().toInt();
-    return type == QTextDocument::ImageResource && url.scheme() == "picture"_L1 && index < mPage.pictures.size() ? drawn(index) : QVariant();
+    // Nothing else is loaded, also not what HTML in the page asks for. Without any answer the document opens the file itself.
+    const int index = type == QTextDocument::ImageResource ? pictureIndex(url) : -1;
+    return index >= 0 ? QVariant(drawn(index)) : QVariant(QByteArray());
 }
 
 void PageView::placeText()

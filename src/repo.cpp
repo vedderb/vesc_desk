@@ -228,7 +228,7 @@ void Repo::readDone(bool isNew, const RepoState &state)
 
     bool unwatched = !mWatchesAll || mState.gitDir.isEmpty();
     if (!mPaused) {
-        mSlowTimer.start(unwatched ? slowCheckUnwatchedMs : slowCheckMs);
+        mSlowTimer.start(unwatched ? std::max(slowCheckUnwatchedMs, 10 * mBusyMs) : slowCheckMs);
     }
     if (mAgain) {
         if (mFoldersChanged && isNew) {

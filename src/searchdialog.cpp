@@ -226,9 +226,9 @@ SearchDialog::SearchDialog(const QList<Repo *> &repos, const Repo *current, cons
 
     // What git knows about each one comes a moment later
     for (int i = 0; i < mRepos.size(); i++) {
-        mPool.start([this, i, path = repos[i]->path()]() {
-            const QStringList files = listFiles(path);
-            const QList<CommitInfo> commits = listCommits(path);
+        mPool.start([this, i, path = repos[i]->path(), closed = mClosed]() {
+            const QStringList files = listFiles(path, closed);
+            const QList<CommitInfo> commits = listSubjects(path, closed);
             // This waits for the pool before it is gone
             QMetaObject::invokeMethod(this, [this, i, files, commits]() {
                 Source &source = mSources[i];
@@ -238,7 +238,7 @@ SearchDialog::SearchDialog(const QList<Repo *> &repos, const Repo *current, cons
                     }
                 }
                 source.commits = commits;
-                searchNames(false);
+                searchNames(i, false);
                 update();
             }, Qt::QueuedConnection);
         });
@@ -247,9 +247,11 @@ SearchDialog::SearchDialog(const QList<Repo *> &repos, const Repo *current, cons
 
 SearchDialog::~SearchDialog()
 {
+    *mClosed = true;
     if (mCancel) {
         *mCancel = true;
     }
+    mPool.clear(); // It waits for those that run
 }
 
 // Of a location or a hit, for the log
@@ -321,47 +323,55 @@ SearchQuery SearchDialog::queryFor(int index) const
 
 void SearchDialog::searchNames(bool allowMistake)
 {
-    const bool nothing = parseQuery(mText->text()).isEmpty();
     for (int i = 0; i < mSources.size(); i++) {
-        Source &source = mSources[i];
-        source.named.clear();
-        const Repo *repo = mRepos[i];
-        if (!repo) {
-            continue;
+        searchNames(i, allowMistake);
+    }
+}
+
+void SearchDialog::searchNames(int index, bool allowMistake)
+{
+    Source &source = mSources[index];
+    source.named.clear();
+    const Repo *repo = mRepos[index];
+    if (!repo) {
+        return;
+    }
+    const SearchQuery all = parseQuery(mText->text());
+    const bool nothing = all.isEmpty();
+    const SearchQuery query = queryFor(index);
+    QList<SearchHit> files, commits;
+    for (const QString &file : std::as_const(source.files)) {
+        const qint64 changed = source.changed.value(file);
+        if (nothing && changed == 0) {
+            continue; // Only what has changes
         }
-        const SearchQuery query = queryFor(i);
-        QList<SearchHit> files, commits;
-        for (const QString &file : std::as_const(source.files)) {
-            const qint64 changed = source.changed.value(file);
-            if (nothing && changed == 0) {
-                continue; // Only what has changes
-            }
-            SearchHit hit = matchFile(query, file, changed, allowMistake);
-            if (hit.score >= 0) {
-                files.append(hit);
-            }
+        SearchHit hit = matchFile(query, file, changed, allowMistake);
+        if (hit.score >= 0) {
+            files.append(hit);
         }
-        for (const CommitInfo &commit : std::as_const(source.commits)) {
-            SearchHit hit = matchCommit(query, commit);
-            if (hit.score >= 0) {
-                commits.append(hit);
-            }
+    }
+    for (const CommitInfo &commit : std::as_const(source.commits)) {
+        SearchHit hit = matchCommit(query, commit);
+        if (hit.score >= 0) {
+            commits.append(hit);
         }
-        for (QList<SearchHit> *hits : {&files, &commits}) {
-            const qsizetype count = std::min<qsizetype>(hits->size(), maxPerKind);
-            std::partial_sort(hits->begin(), hits->begin() + count, hits->end(), [](const SearchHit &a, const SearchHit &b) {
-                return a.score != b.score ? a.score > b.score : a.time > b.time;
-            });
-            source.named += hits->first(count);
-        }
-        const QStringList words = parseQuery(mText->text()).words;
-        const QString place = repo->name() + u' ' + repo->state().branch;
-        if (std::all_of(words.cbegin(), words.cend(), [&](const QString &word) { return place.contains(word, Qt::CaseInsensitive); })) {
-            SearchHit all{SearchHit::Repository};
-            all.text = tr("All changes in %1").arg(repo->name());
-            all.score = nothing || repo->name().startsWith(words[0], Qt::CaseInsensitive) ? 10000 : 50;
-            source.named.append(all);
-        }
+    }
+    for (QList<SearchHit> *hits : {&files, &commits}) {
+        const qsizetype count = std::min<qsizetype>(hits->size(), maxPerKind);
+        std::partial_sort(hits->begin(), hits->begin() + count, hits->end(), [](const SearchHit &a, const SearchHit &b) {
+            return a.score != b.score ? a.score > b.score : a.time > b.time;
+        });
+        source.named += hits->first(count);
+    }
+    const QStringList &words = all.words;
+    const QString place = repo->name() + u' ' + repo->state().branch;
+    if (all.paths.isEmpty() && std::all_of(words.cbegin(), words.cend(), [&](const QString &word) {
+            return place.contains(word, Qt::CaseInsensitive);
+        })) {
+        SearchHit hit{SearchHit::Repository};
+        hit.text = tr("All changes in %1").arg(repo->name());
+        hit.score = nothing || repo->name().startsWith(words[0], Qt::CaseInsensitive) ? 10000 : 50;
+        source.named.append(hit);
     }
 }
 
@@ -397,11 +407,8 @@ void SearchDialog::searchText(bool allowMistake)
 
 void SearchDialog::update()
 {
-    auto key = [](const SearchHit &hit) {
-        return QString::number(hit.kind) + u'\n' + hit.file + u'\n' + hit.commit + u'\n' + hit.text;
-    };
     const int before = mList->currentRow();
-    const QString selected = mMoved && before >= 0 && before < mRows.size() ? key(mRows[before].hit) : QString();
+    const QString selected = mMoved && before >= 0 && before < mRows.size() ? mRows[before].key : QString();
 
     // The repository that is shown now comes first
     QList<int> order;
@@ -420,17 +427,20 @@ void SearchDialog::update()
         if ((only >= 0 && i != only) || !mRepos[i]) {
             continue;
         }
+        QHash<QString, int> same; // The same line can be there several times, and is the one with the same number elsewhere
         for (SearchHit hit : source.named + source.lines) {
             if (hit.kind == SearchHit::Line && source.changed.contains(hit.file)) {
-                hit.score += 15;
+                hit.score += changedScore;
             }
-            const auto other = hit.kind == SearchHit::Repository ? known.cend() : known.constFind(key(hit));
+            QString key = (QStringList{QString::number(hit.kind), hit.file, hit.commit, hit.text}).join(u'\n');
+            key += u'\n' + QString::number(same[key]++);
+            const auto other = hit.kind == SearchHit::Repository ? known.cend() : known.constFind(key);
             if (other != known.cend() && rows[*other].places.last().repo != i) {
                 rows[*other].places.append({i, hit.line});
                 rows[*other].hit.score = std::max(rows[*other].hit.score, hit.score);
             } else {
-                known.insert(key(hit), rows.size());
-                rows.append({hit, {{i, hit.line}}});
+                known.insert(key, rows.size());
+                rows.append({hit, {{i, hit.line}}, 0, key});
             }
         }
     }
@@ -447,7 +457,7 @@ void SearchDialog::update()
     for (qsizetype i = 0; i < mRows.size(); i++) {
         const SearchHit &hit = mRows[i].hit;
         new QListWidgetItem(hit.kind == SearchHit::Line ? u"%1:%2 %3"_s.arg(hit.file).arg(hit.line).arg(hit.text) : hit.text, mList);
-        current = !selected.isEmpty() && key(hit) == selected ? int(i) : current;
+        current = !selected.isEmpty() && mRows[i].key == selected ? int(i) : current;
     }
     mList->setCurrentRow(current);
     mSinceShown.start();

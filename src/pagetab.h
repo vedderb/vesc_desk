@@ -40,8 +40,8 @@ class SideSplitter;
 class Workspace;
 class QToolButton;
 
-// A Markdown file to read and to edit. This is the only place where the program writes a file that is not its own, and only
-// when the user saves it. What is not saved is in the state of the tab, so that it is still there after a restart.
+// A Markdown file to read and to edit. It is only written when the user saves it. What is not saved is in the state of the tab,
+// so that it is still there after a restart.
 class PageTab : public Tab
 {
     Q_OBJECT
@@ -64,6 +64,7 @@ public:
     void colorsChanged() override;
     void zoomChanged() override;
     bool mayClose() override;
+    bool mayEnd() override; // Only asks when the text could not be kept for the next time
 
     const QString &path() const { return mPath; }
     void go(const QString &path, const QString &anchor); // To another page, in the same tab
@@ -113,6 +114,7 @@ private:
     void follow(const QUrl &url, bool newTab);
     void visit(int step);
     void showBar(const QString &text, const QString &load = QString(), const QString &keep = QString());
+    void showMissing();
     void startFind();
     void find(bool backward);
     void showChanges(); // What another program changed
@@ -125,6 +127,7 @@ private:
     QByteArray mDisk; // The file when it was read or saved
     QString mCannotEdit; // Why, or nothing when it can be edited
     bool mMissing = false;
+    bool mIsKept = true; // The state could be written
     Mode mMode = Read;
     QList<Visit> mVisits;
     int mVisit = 0;

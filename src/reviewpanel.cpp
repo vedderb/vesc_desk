@@ -124,6 +124,7 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
 
 ReviewPanel::~ReviewPanel()
 {
+    *mClosed = true;
     mPool.waitForDone();
 }
 
@@ -180,8 +181,8 @@ void ReviewPanel::read()
     }
     mReading = true;
     const QString since = mRepo->state().base.isEmpty() ? QString() : mRepo->state().against;
-    mPool.start([this, repo = mRepo, path = mRepo->path(), folder = mRepo->compare().folder, since]() {
-        const QList<Commit> commits = listCommits(path, since, since.isEmpty() ? mostLatest : mostCommits, folder);
+    mPool.start([this, repo = mRepo, path = mRepo->path(), folder = mRepo->compare().folder, since, closed = mClosed]() {
+        const QList<Commit> commits = listCommits(path, since, since.isEmpty() ? mostLatest : mostCommits, folder, closed);
         QMetaObject::invokeMethod(this, [this, repo, commits]() {
             mReading = false;
             if (repo && repo == mRepo) {

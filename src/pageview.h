@@ -67,6 +67,7 @@ private:
         int position;
     };
 
+    int pictureIndex(const QUrl &url) const; // -1 when it is not one of this page
     const Picture &picture(const QString &address);
     QSize sizeOf(int index); // As it is shown
     QImage drawn(int index);

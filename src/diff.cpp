@@ -33,6 +33,7 @@ constexpr int maxLinesFileInAll = 2000; // For each file when all of them are sh
 constexpr int maxLinesAll = 30000;
 constexpr int maxLinesWholeFile = 200000;
 constexpr qint64 maxBytes = 32 << 20;
+constexpr qsizetype longestCommand = 20000; // Of the names in one, in characters
 
 DiffLine infoLine(const QString &text)
 {
@@ -244,6 +245,7 @@ Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
                        u"--date=format:%Y-%m-%d %H:%M"_s, request.file.isEmpty() ? u"--format=format:%h  %s%n%an, %ad%n%+b%x00"_s : u"--format=format:%h  %s%n%an, %ad%x00"_s,
                        u"--end-of-options"_s, request.commit, u"--"_s};
     if (!request.file.isEmpty()) {
+        args.insert(args.size() - 3, u"--follow"_s); // Or a file that was renamed is all new
         args.append(request.file);
     } else if (!request.folder.isEmpty()) {
         args.append(request.folder);
@@ -291,8 +293,9 @@ Diff readWholeFile(const DiffRequest &request, const CancelFlag &cancel)
             if (file.status == '?' || file.status == 'D' || file.binary) {
                 continue;
             }
-            const GitResult result = runGit(request.path, diffArguments(u"diff"_s)
-                                            + QStringList{u"-U0"_s, request.against, u"--"_s, file.path}, cancel, maxBytes);
+            const QStringList names = file.oldPath.isEmpty() ? QStringList{file.path} : QStringList{file.path, file.oldPath};
+            const GitResult result = runGitOnFiles(request.path, diffArguments(u"diff"_s)
+                                                   + QStringList{u"-U0"_s, request.against, u"--"_s} + names, cancel, maxBytes);
             const auto files = parseDiff(result.out, maxLinesFile);
             const auto changes = files.value(file.path);
             for (const DiffLine &change : changes) {
@@ -466,33 +469,41 @@ Diff readChanges(const DiffRequest &request, const CancelFlag &cancel)
     int maxLines = request.withHeaders ? maxLinesFileInAll : maxLinesFile;
     int total = 0;
     QSet<QString> leftOut;
-    QStringList names;
+    QList<QStringList> names; // For one git each, as Windows does not take more in one command
+    qsizetype length = longestCommand;
     for (const FileChange &file : std::as_const(files)) {
         int count = std::max(file.added, 0) + std::max(file.removed, 0);
-        if (request.withHeaders && (count > maxLines || total + count > maxLinesAll)) {
+        const bool isLarge = file.status == '?' && file.added < 0 && !file.binary; // Its lines were not counted
+        if (request.withHeaders && (isLarge || count > maxLines || total + count > maxLinesAll)) {
             leftOut.insert(file.path);
             continue;
         }
         total += count;
         if (file.status != '?') {
-            names.append(file.path);
-            if (!file.oldPath.isEmpty()) {
-                names.append(file.oldPath);
+            if (length >= longestCommand) {
+                names.append(QStringList());
+                length = 0;
             }
+            names.last().append(file.path);
+            if (!file.oldPath.isEmpty()) {
+                names.last().append(file.oldPath);
+            }
+            length += file.path.size() + file.oldPath.size() + 6; // With quotes and spaces
         }
     }
 
     QHash<QString, QList<DiffLine>> parsed;
-    if (!names.isEmpty()) {
-        GitResult result = runGit(request.path, diffArguments(u"diff"_s) + QStringList{request.against, u"--"_s} + names,
-                                  cancel, maxBytes);
+    bool truncated = false;
+    for (const QStringList &some : std::as_const(names)) {
+        const GitResult result = runGitOnFiles(request.path, diffArguments(u"diff"_s) + QStringList{request.against, u"--"_s} + some,
+                                               cancel, maxBytes);
         if (!result.ok) {
             diff.error = result.error;
             return diff;
         }
         // The headers of the hunks count too
-        parsed = parseDiff(result.out, request.withHeaders ? 2 * maxLines : maxLines);
-        result = GitResult();
+        parsed.insert(parseDiff(result.out, request.withHeaders ? 2 * maxLines : maxLines));
+        truncated = truncated || result.truncated;
     }
 
     for (const FileChange &file : std::as_const(files)) {
@@ -500,14 +511,19 @@ Diff readChanges(const DiffRequest &request, const CancelFlag &cancel)
             break;
         }
         QList<DiffLine> lines;
-        if (leftOut.contains(file.path)) {
-            lines.append(infoLine(u"%1 changed lines. Select the file to see them."_s
-                                  .arg(QLocale().toString(std::max(file.added, 0) + std::max(file.removed, 0)))));
+        if (file.path.contains(QChar::ReplacementCharacter)) {
+            lines.append(infoLine(u"The name of this file is not UTF-8, so its changes can not be shown"_s));
+        } else if (leftOut.contains(file.path)) {
+            const QString count = QLocale().toString(std::max(file.added, 0) + std::max(file.removed, 0));
+            lines.append(infoLine(file.added < 0 ? u"A large file. Select it to see it."_s
+                                                 : u"%1 changed lines. Select the file to see them."_s.arg(count)));
         } else if (file.status == '?') {
             lines = readFile(request.path + u'/' + file.path, DiffLine::Added, maxLines);
         } else {
             lines = parsed.take(file.path);
-            if (lines.isEmpty() && file.status == 'A') {
+            if (lines.isEmpty() && truncated) {
+                lines.append(infoLine(u"Not shown, as there are very many changes. Select the file to see them."_s));
+            } else if (lines.isEmpty() && file.status == 'A') {
                 lines.append(infoLine(u"Empty file"_s));
             }
         }

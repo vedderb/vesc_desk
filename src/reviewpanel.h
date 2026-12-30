@@ -70,6 +70,7 @@ private:
     QStandardItemModel *mItems;
     QList<Commit> mCommits;
     QThreadPool mPool;
+    CancelFlag mClosed = std::make_shared<std::atomic_bool>(false);
     bool mReading = false;
     bool mAgain = false;
     bool mUpdating = false; // What is selected does not come from the user

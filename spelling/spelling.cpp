@@ -104,27 +104,31 @@ static void addNames(QSet<QString> *names, const QString &code)
 static QVector<Spelling::Text> markdownTexts(const QString &doc, QSet<QString> *names)
 {
     // Code, images, links, addresses and tags in a line
-    static const QRegularExpression partRx("(`+)(.+?)\\1|!\\[[^\\]]*\\]\\([^)]*\\)|\\[([^\\]]*)\\]\\([^)]*\\)|https?://\\S+|<[^>]+>|\\*+");
-    static const QRegularExpression fenceRx("^\\s*(```|~~~)");
+    static const QRegularExpression partRx("(`+)(.+?)\\1|!\\[[^\\]]*\\]\\([^)]*\\)|\\[([^\\]]*)\\](?:\\([^)]*\\)|\\[[^\\]]*\\])|https?://\\S+|<[^>]+>|\\*+");
+    static const QRegularExpression fenceRx("^\\s*(`{3,}|~{3,})(.*)$");
     static const QRegularExpression startRx("^\\s*(#+|[-*+]|\\d+[.)]|[|>])\\s");
     QVector<Spelling::Text> res(1);
-    bool fence = false, list = false;
+    QString fence; // What the code that the line is in started with
+    bool list = false;
     int start = 0;
     for (const auto &line: doc.split('\n')) {
         const int lineStart = start;
         start += line.size() + 1;
-        const bool isFence = fenceRx.match(line).hasMatch();
+        // Only as many marks as at the start of the code end it, or more, with nothing after them
+        const auto marks = fenceRx.match(line);
+        const bool isFence = marks.hasMatch() && (!fence.isEmpty() ? marks.captured(1).startsWith(fence) && marks.captured(2).trimmed().isEmpty()
+                                                                   : !line.trimmed().startsWith('`') || !marks.captured(2).contains('`'));
         const auto first = startRx.match(line);
         const bool isEmpty = line.trimmed().isEmpty();
         // Four spaces are code after an empty line, but not in a list
-        const bool isCode = fence || (res.last().text.isEmpty() && !list && !first.hasMatch() && line.startsWith("    "));
+        const bool isCode = !fence.isEmpty() || (res.last().text.isEmpty() && !list && !first.hasMatch() && (line.startsWith("    ") || line.startsWith('\t')));
         if (isFence || isCode || isEmpty || first.hasMatch()) {
             if (!res.last().text.isEmpty()) {
                 res.append(Spelling::Text());
             }
         }
         if (isFence) {
-            fence = !fence;
+            fence = fence.isEmpty() ? marks.captured(1) : QString();
         }
         if (isFence || isCode || isEmpty) {
             addNames(names, line);
@@ -133,12 +137,18 @@ static QVector<Spelling::Text> markdownTexts(const QString &doc, QSet<QString> *
         list = first.hasMatch() || (list && line.startsWith(' '));
 
         newLine(res.last());
-        int from = first.hasMatch() ? first.capturedEnd() : line.size() - line.trimmed().size() - (line.endsWith(' ') ? 1 : 0);
-        from = qBound(0, from, int(line.size()));
+        int from = first.capturedEnd();
+        if (!first.hasMatch()) {
+            for (from = 0; line[from].isSpace(); from++) {}
+        }
         for (auto it = partRx.globalMatch(line, from); it.hasNext();) {
             const auto m = it.next();
             append(res.last(), doc, lineStart + from, lineStart + m.capturedStart());
-            if (m.hasCaptured(3)) {
+            const QString link = m.captured(3);
+            if (link.startsWith('`') && link.endsWith('`')) {
+                append(res.last(), doc, lineStart + m.capturedStart(3), lineStart + m.capturedEnd(3), true);
+                addNames(names, link);
+            } else if (m.hasCaptured(3)) {
                 append(res.last(), doc, lineStart + m.capturedStart(3), lineStart + m.capturedEnd(3));
             } else if (m.hasCaptured(1) || m.captured().startsWith("http")) {
                 append(res.last(), doc, lineStart + m.capturedStart(), lineStart + m.capturedEnd(), true);

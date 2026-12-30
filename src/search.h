@@ -55,13 +55,14 @@ struct SearchQuery {
 SearchQuery parseQuery(const QString &text);
 
 // All of the words have to be there. The score of what does not fit is -1.
+constexpr int changedScore = 15; // More for files that have changes
 SearchHit matchFile(const SearchQuery &query, const QString &file, qint64 changed, bool allowMistake = false);
 
 struct CommitInfo {
     QString hash, subject;
     qint64 time;
 };
-QList<CommitInfo> listCommits(const QString &path); // The most recent ones first
+QList<CommitInfo> listSubjects(const QString &path, const CancelFlag &cancel = {}); // Of the commits. The most recent ones first
 SearchHit matchCommit(const SearchQuery &query, const CommitInfo &commit);
 
 // Lines in all files that git does not ignore, with the best ones first. Waits for git.

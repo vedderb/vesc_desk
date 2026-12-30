@@ -26,6 +26,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+constexpr int deepest = 8; // Tables in each other, as the time that Qt needs doubles with each one
 constexpr int sizesOfHeadings[] = {180, 145, 120, 108, 100, 100}; // In percent of the text
 
 // What an attribute has in it, already escaped for HTML
@@ -89,6 +90,7 @@ private:
     bool mWantsLine = false; // The next text is the first one of a block
 
     QList<qsizetype> mQuotes; // Where the content of each one starts
+    int mTables = 0; // In each other, for quotes and from HTML
     int mLists = 0; // In each other
     qsizetype mParagraph = 0;
     bool mHasText = false; // And not only pictures
@@ -126,8 +128,13 @@ private:
         switch (type) {
         case MD_BLOCK_QUOTE:
             // Qt has borders only for the cells of tables
-            add("<table class=\"quote\" width=\"100%\"><tr><td class=\"quote\">"_L1);
-            mQuotes.append(mPage.html.size());
+            if (mTables < deepest) {
+                mTables++;
+                add("<table class=\"quote\" width=\"100%\"><tr><td class=\"quote\">"_L1);
+                mQuotes.append(mPage.html.size());
+            } else {
+                mQuotes.append(-1);
+            }
             break;
         case MD_BLOCK_UL: add(mLists++ > 0 ? "<ul class=\"inner\">"_L1 : "<ul>"_L1); break;
         case MD_BLOCK_OL: 
@@ -180,8 +187,11 @@ private:
         mWantsLine = false;
         switch (type) {
         case MD_BLOCK_QUOTE:
-            finishQuote(mQuotes.takeLast());
-            add("</td></tr></table>"_L1);
+            if (const qsizetype start = mQuotes.takeLast(); start >= 0) {
+                finishQuote(start);
+                add("</td></tr></table>"_L1);
+                mTables--;
+            }
             break;
         case MD_BLOCK_UL: add("</ul>"_L1); mLists--; break;
         case MD_BLOCK_OL: add("</ol>"_L1); mLists--; break;
@@ -296,6 +306,22 @@ private:
         }
     }
 
+    QString withoutDeepTables(const QString &html)
+    {
+        static const QRegularExpression table(u"<(/?)table\\b[^>]*>?"_s, QRegularExpression::CaseInsensitiveOption);
+        QString result;
+        qsizetype pos = 0;
+        for (auto it = table.globalMatchView(html); it.hasNext();) {
+            const QRegularExpressionMatch match = it.next();
+            const bool ends = match.hasCaptured(1) && !match.capturedView(1).isEmpty();
+            const bool stays = ends || mTables < deepest;
+            mTables = ends ? qMax(int(mQuotes.size()), mTables - 1) : qMin(deepest, mTables + 1);
+            result += QStringView(html).sliced(pos, (stays ? match.capturedEnd() : match.capturedStart()) - pos);
+            pos = match.capturedEnd();
+        }
+        return pos == 0 ? html : result + QStringView(html).sliced(pos);
+    }
+
     // HTML in the text stays as it is, apart from its pictures and what is not for reading
     void addHtml(QString html)
     {
@@ -305,6 +331,7 @@ private:
         static const QRegularExpression value(u"\\b(src|alt|width)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))"_s,
                                               QRegularExpression::CaseInsensitiveOption);
         html.remove(hidden);
+        html = withoutDeepTables(html);
         qsizetype pos = 0;
         for (auto it = picture.globalMatch(html); it.hasNext();) {
             const QRegularExpressionMatch match = it.next();

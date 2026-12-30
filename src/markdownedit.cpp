@@ -35,8 +35,11 @@ using namespace Qt::StringLiterals;
 namespace {
 constexpr int widest = 900;
 constexpr int margin = 12;
-// The state of a line in a code block: this, its language, and the state of that
+// The state of a line in a code block: this, how many of which mark started it, its language, and the state of that
 constexpr int inCode = 0x10000;
+constexpr int inTildes = 0x20000;
+constexpr int marksShift = 18;
+constexpr int mostMarks = 63;
 } // namespace
 
 class MarkdownEdit::Highlighter : public QSyntaxHighlighter
@@ -48,14 +51,24 @@ protected:
     void highlightBlock(const QString &text) override
     {
         const int before = qMax(0, previousBlockState());
+        // Only as many marks as at the start of the code end it, or more, with nothing after them
         const QStringView trimmed = QStringView(text).trimmed();
-        const bool isFence = trimmed.startsWith(u"```") || trimmed.startsWith(u"~~~");
+        const QChar mark = trimmed.isEmpty() ? QChar() : trimmed.at(0);
+        qsizetype marks = 0;
+        while ((mark == u'`' || mark == u'~') && marks < trimmed.size() && trimmed.at(marks) == mark) {
+            marks++;
+        }
+        const int length = int(qMin<qsizetype>(marks, mostMarks));
+        const bool isFence = marks < 3 ? false
+                             : before & inCode ? bool(before & inTildes) == (mark == u'~') && length >= ((before >> marksShift) & mostMarks)
+                                                 && marks == trimmed.size()
+                                               : mark == u'~' || !trimmed.sliced(marks).contains(u'`');
         Language language = Language::Markdown;
         quint8 state = 0;
         int next = 0;
         if (isFence) {
-            const QString name = trimmed.sliced(3).trimmed().toString();
-            next = before & inCode ? 0 : inCode | int(languageOf(name)) << 8;
+            const QString name = trimmed.sliced(marks).trimmed().toString();
+            next = before & inCode ? 0 : inCode | int(languageOf(name)) << 8 | length << marksShift | (mark == u'~' ? inTildes : 0);
         } else if (before & inCode) {
             language = Language((before >> 8) & 0xff);
             state = quint8(before);
@@ -120,6 +133,7 @@ void MarkdownEdit::start()
 {
     if (!mHighlighter) {
         mHighlighter = new Highlighter(document());
+        mHighlighter->rehighlight(); // Now, as it is a change of the document that the user did not make
         mSpelling = new SpellCheck(this, Spelling::Markdown);
         connect(mSpelling, &SpellCheck::markersChanged, this, &MarkdownEdit::updateMarks);
     }
@@ -272,6 +286,11 @@ void MarkdownEdit::keyPressEvent(QKeyEvent *event)
         }
         if (event->key() == Qt::Key_Backtab || (event->key() == Qt::Key_Tab && (textCursor().hasSelection() || inList))) {
             indent(event->key() == Qt::Key_Tab);
+            return;
+        }
+        if (event->matches(QKeySequence::InsertLineSeparator)) {
+            textCursor().insertBlock(); // And not the character for it, which only looks like a new line here
+            ensureCursorVisible();
             return;
         }
         if (event->key() == Qt::Key_Tab) {

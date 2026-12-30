@@ -24,6 +24,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QSet>
 #include <algorithm>
 
@@ -40,12 +41,14 @@ QProcessEnvironment gitEnvironment()
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     // These point git to another repository, and are set when this is started from a git hook
     for (const QString &name : {u"GIT_DIR"_s, u"GIT_WORK_TREE"_s, u"GIT_INDEX_FILE"_s, u"GIT_COMMON_DIR"_s,
-                                u"GIT_PREFIX"_s, u"GIT_OBJECT_DIRECTORY"_s, u"GIT_EXTERNAL_DIFF"_s, u"GIT_DIFF_OPTS"_s}) {
+                                u"GIT_PREFIX"_s, u"GIT_OBJECT_DIRECTORY"_s, u"GIT_EXTERNAL_DIFF"_s, u"GIT_DIFF_OPTS"_s,
+                                u"GIT_GLOB_PATHSPECS"_s, u"GIT_NOGLOB_PATHSPECS"_s, u"GIT_ICASE_PATHSPECS"_s, u"LANGUAGE"_s}) {
         env.remove(name);
     }
     env.insert(u"GIT_OPTIONAL_LOCKS"_s, u"0"_s); // Do not write the index and do not lock it
     env.insert(u"GIT_LITERAL_PATHSPECS"_s, u"1"_s);
     env.insert(u"GIT_NO_LAZY_FETCH"_s, u"1"_s);
+    env.insert(u"GIT_ALLOW_PROTOCOL"_s, u"none"_s); // The same for older versions of git
     env.insert(u"GIT_TERMINAL_PROMPT"_s, u"0"_s);
     env.insert(u"LC_ALL"_s, u"C.UTF-8"_s);
     return env;
@@ -137,28 +140,101 @@ void readTimes(const QString &path, FileChange &file)
 {
     QFileInfo info(path + u'/' + file.path);
     if (info.exists() || info.isSymLink()) {
-        // The second one is also set when a file is moved to its place, and when only its mode changes
-        qint64 changed = info.lastModified().toMSecsSinceEpoch();
-        changed = std::max(changed, info.metadataChangeTime().toMSecsSinceEpoch());
-        file.changed = std::min(changed, QDateTime::currentMSecsSinceEpoch());
+        // The second one is also set when a file is moved to its place, and when only its mode changes. The first one can be
+        // in the future when the file comes from somewhere else, and would then be new each time.
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const qint64 written = info.lastModified().toMSecsSinceEpoch();
+        const qint64 moved = info.metadataChangeTime().toMSecsSinceEpoch();
+        file.changed = std::min(written > now && moved > 0 ? moved : std::max(written, moved), now);
         file.size = info.size();
     }
 }
 
-} // namespace
+// What git status tells
+struct Status {
+    QString head, branch;
+    QSet<QString> conflicts, uncommitted;
+    QStringList untracked;
+    QByteArray signature; // It is another one when something changed
+};
 
-GitResult runGit(const QString &folder, const QStringList &args, const CancelFlag &cancel, qint64 maxBytes)
+Status parseStatus(const QByteArray &data, const QString &path)
 {
-    static const QProcessEnvironment env = gitEnvironment();
+    Status status;
+    status.signature = data;
+    for (qsizetype pos = 0; pos < data.size();) {
+        const QByteArray field = takeField(data, pos);
+        if (field.startsWith("# branch.oid ")) {
+            status.head = text(field.mid(13));
+        } else if (field.startsWith("# branch.head ")) {
+            status.branch = text(field.mid(14));
+        }
+        // The path comes after a number of fields that depends on the type
+        int fields = field.startsWith("1 ") ? 8 : field.startsWith("u ") ? 10 : field.startsWith("? ") ? 1 : 0;
+        if (fields == 0) {
+            continue;
+        }
+        qsizetype start = 0;
+        for (int i = 0; i < fields; i++) {
+            start = field.indexOf(' ', start) + 1;
+        }
+        FileChange file;
+        file.path = text(field.mid(start));
+        if (field.startsWith('u')) {
+            status.conflicts.insert(file.path);
+        } else if (field.startsWith('?')) {
+            if (file.path.endsWith(u'/')) {
+                continue; // Another repository or worktree inside this one
+            }
+            status.untracked.append(file.path);
+        }
+        status.uncommitted.insert(file.path);
+        readTimes(path, file); // So that it is noticed when a file that is changed already changes again
+        status.signature += QByteArray::number(file.changed) + ' ' + QByteArray::number(file.size) + '\n';
+    }
+    return status;
+}
+
+// The newest first, and those outside of the folder in a list of their own
+void sortFiles(RepoState &state, const QString &folder)
+{
+    std::sort(state.files.begin(), state.files.end(), [](const FileChange &a, const FileChange &b) {
+        return a.changed != b.changed ? a.changed > b.changed : a.path < b.path;
+    });
+    if (!folder.isEmpty()) {
+        const QString start = folder + u'/';
+        const auto outside = std::stable_partition(state.files.begin(), state.files.end(), [&](const FileChange &file) {
+            return file.path.startsWith(start) || file.oldPath.startsWith(start) || file.path == folder; // Or a submodule
+        });
+        state.others = QList<FileChange>(outside, state.files.end());
+        state.files.erase(outside, state.files.end());
+    }
+    state.fileCount = int(state.files.size());
+    for (QList<FileChange> *list : {&state.files, &state.others}) {
+        if (list->size() > RepoState::maxFiles) {
+            list->resize(RepoState::maxFiles);
+        }
+    }
+}
+
+GitResult run(const QString &folder, const QStringList &args, const CancelFlag &cancel, qint64 maxBytes, const QProcessEnvironment &env)
+{
+    // Not left to Windows, which looks in the current folder first
+    static const QString program = QStandardPaths::findExecutable(u"git"_s);
     GitResult result;
+    if (program.isEmpty()) {
+        result.error = u"git is not installed"_s;
+        return result;
+    }
     QProcess process;
     process.setProcessEnvironment(env);
     process.setWorkingDirectory(folder);
     process.setStandardInputFile(QProcess::nullDevice());
-    // The file system monitor of git is a program that git would start. git diff normally locks and writes the index when
-    // files were touched, also with GIT_OPTIONAL_LOCKS=0.
-    process.start(u"git"_s, QStringList{u"-c"_s, u"core.fsmonitor=false"_s, u"-c"_s, u"diff.autoRefreshIndex=false"_s,
-                                        u"-c"_s, u"core.quotePath=false"_s} + args, QIODevice::ReadOnly);
+    // git would start programs for the first two. git diff normally locks and writes the index when files were touched, also
+    // with GIT_OPTIONAL_LOCKS=0.
+    process.start(program, QStringList{u"-c"_s, u"core.fsmonitor=false"_s, u"-c"_s, u"log.showSignature=false"_s,
+                                       u"-c"_s, u"diff.autoRefreshIndex=false"_s, u"-c"_s, u"core.quotePath=false"_s} + args,
+                  QIODevice::ReadOnly);
     if (!process.waitForStarted()) {
         result.error = QFileInfo::exists(folder) ? u"git could not be started"_s : u"The folder is gone"_s;
         return result;
@@ -193,9 +269,49 @@ GitResult runGit(const QString &folder, const QStringList &args, const CancelFla
         }
         if (result.error.isEmpty()) {
             result.error = u"git failed"_s;
+        } else if (result.error.startsWith("unable to read "_L1) || result.error.contains("promisor"_L1)) {
+            result.error = u"This is a partial clone, and git has not downloaded what is needed for this"_s;
         }
     }
     return result;
+}
+
+} // namespace
+
+GitResult runGit(const QString &folder, const QStringList &args, const CancelFlag &cancel, qint64 maxBytes)
+{
+    static const QProcessEnvironment env = gitEnvironment();
+    return run(folder, args, cancel, maxBytes, env);
+}
+
+GitResult runGitOnFiles(const QString &folder, const QStringList &args, const CancelFlag &cancel, qint64 maxBytes)
+{
+    // Those that the user has set up for all repositories stay, and git-lfs when it is only set up for this one
+    static const QStringList known{u"clean\ngit-lfs clean -- %f"_s, u"process\ngit-lfs filter-process"_s};
+    const QByteArray config = runGit(folder, {u"config"_s, u"--show-scope"_s, u"--includes"_s, u"-z"_s, u"--get-regexp"_s,
+                                              u"^filter\\..*\\.(clean|process)$"_s}, cancel).out;
+    QStringList names;
+    for (qsizetype pos = 0; pos < config.size();) {
+        const QByteArray scope = takeField(config, pos);
+        const QString entry = text(takeField(config, pos)); // filter.<name>.clean and its value in the next line
+        const qsizetype dot = entry.lastIndexOf(u'.', entry.indexOf(u'\n'));
+        if ((scope == "local" || scope == "worktree") && dot > 0 && !known.contains(entry.sliced(dot + 1))) {
+            names.append(entry.first(dot));
+        }
+    }
+    static const QProcessEnvironment normal = gitEnvironment();
+    QProcessEnvironment env = normal;
+    int count = 0;
+    for (const QString &name : std::as_const(names)) {
+        for (const auto &[key, value] : {std::pair(u".clean"_s, QString()), {u".process"_s, QString()}, {u".required"_s, u"false"_s}}) {
+            env.insert(u"GIT_CONFIG_KEY_%1"_s.arg(count), name + key);
+            env.insert(u"GIT_CONFIG_VALUE_%1"_s.arg(count++), value);
+        }
+    }
+    if (count > 0) {
+        env.insert(u"GIT_CONFIG_COUNT"_s, QString::number(count));
+    }
+    return run(folder, args, cancel, maxBytes, env);
 }
 
 // Finds the commit where the branch left its base. Without a wanted one that is the closest of main and master here and
@@ -339,46 +455,16 @@ bool StateReader::read(const QString &path, const Compare &compare, RepoState &s
         }
     }
 
-    GitResult status = runGit(path, {u"status"_s, u"--porcelain=v2"_s, u"-z"_s, u"--branch"_s, u"--no-ahead-behind"_s,
+    GitResult status = runGitOnFiles(path, {u"status"_s, u"--porcelain=v2"_s, u"-z"_s, u"--branch"_s, u"--no-ahead-behind"_s,
                                      compare.untracked ? u"--untracked-files=all"_s : u"--untracked-files=no"_s, u"--no-renames"_s}, cancel);
     if (!status.ok || status.truncated) {
         return fail(status.ok ? u"There are too many changed files"_s : status.error);
     }
 
-    QString head;
-    QSet<QString> conflicts, uncommitted;
-    QStringList untracked;
-    QByteArray signature = status.out;
-    for (qsizetype pos = 0; pos < status.out.size();) {
-        const QByteArray field = takeField(status.out, pos);
-        if (field.startsWith("# branch.oid ")) {
-            head = text(field.mid(13));
-        } else if (field.startsWith("# branch.head ")) {
-            state.branch = text(field.mid(14));
-        }
-        // The path comes after a number of fields that depends on the type
-        int fields = field.startsWith("1 ") ? 8 : field.startsWith("u ") ? 10 : field.startsWith("? ") ? 1 : 0;
-        if (fields == 0) {
-            continue;
-        }
-        qsizetype start = 0;
-        for (int i = 0; i < fields; i++) {
-            start = field.indexOf(' ', start) + 1;
-        }
-        FileChange file;
-        file.path = text(field.mid(start));
-        if (field.startsWith('u')) {
-            conflicts.insert(file.path);
-        } else if (field.startsWith('?')) {
-            if (file.path.endsWith(u'/')) {
-                continue; // Another repository or worktree inside this one
-            }
-            untracked.append(file.path);
-        }
-        uncommitted.insert(file.path);
-        readTimes(path, file); // So that it is noticed when a file that is changed already changes again
-        signature += QByteArray::number(file.changed) + ' ' + QByteArray::number(file.size) + '\n';
-    }
+    Status now = parseStatus(status.out, path);
+    const QString &head = now.head;
+    QByteArray &signature = now.signature;
+    state.branch = now.branch;
 
     bool hasCommits = head != "(initial)"_L1;
     state.project = mProject;
@@ -407,7 +493,7 @@ bool StateReader::read(const QString &path, const Compare &compare, RepoState &s
         return false;
     }
 
-    GitResult diff = runGit(path, {u"diff"_s, u"--raw"_s, u"--numstat"_s, u"-z"_s, u"-M"_s, u"--no-ext-diff"_s,
+    GitResult diff = runGitOnFiles(path, {u"diff"_s, u"--raw"_s, u"--numstat"_s, u"-z"_s, u"-M"_s, u"--no-ext-diff"_s,
                                    u"--no-textconv"_s, state.against, u"--"_s}, cancel);
     if (!diff.ok || diff.truncated) {
         return fail(diff.ok ? u"There are too many changed files"_s : diff.error);
@@ -418,7 +504,7 @@ bool StateReader::read(const QString &path, const Compare &compare, RepoState &s
     for (qsizetype pos = 0; pos < diff.out.size();) {
         const QByteArray field = takeField(diff.out, pos);
         if (const FileChange *file = takeChange(diff.out, field, pos, files); file && file->status == 'M'
-            && field.startsWith(':') && field.mid(1, 6) == field.mid(8, 6) && !uncommitted.contains(file->path)) {
+            && field.startsWith(':') && field.mid(1, 6) == field.mid(8, 6) && !now.uncommitted.contains(file->path)) {
             maybeSame.insert(file->path);
         }
     }
@@ -429,7 +515,7 @@ bool StateReader::read(const QString &path, const Compare &compare, RepoState &s
             files.remove(name);
         }
     }
-    for (const QString &name : std::as_const(untracked)) {
+    for (const QString &name : std::as_const(now.untracked)) {
         FileChange file;
         file.path = name;
         file.status = '?';
@@ -438,7 +524,7 @@ bool StateReader::read(const QString &path, const Compare &compare, RepoState &s
 
     QHash<QString, qint64> removed;
     for (FileChange &file : files) {
-        if (conflicts.contains(file.path)) {
+        if (now.conflicts.contains(file.path)) {
             file.status = 'U';
         }
         readTimes(path, file);
@@ -450,23 +536,7 @@ bool StateReader::read(const QString &path, const Compare &compare, RepoState &s
     }
     mRemoved = removed;
 
-    std::sort(state.files.begin(), state.files.end(), [](const FileChange &a, const FileChange &b) {
-        return a.changed != b.changed ? a.changed > b.changed : a.path < b.path;
-    });
-    if (!compare.folder.isEmpty()) {
-        const QString start = compare.folder + u'/';
-        const auto outside = std::stable_partition(state.files.begin(), state.files.end(), [&](const FileChange &file) {
-            return file.path.startsWith(start) || file.oldPath.startsWith(start) || file.path == compare.folder; // Or a submodule
-        });
-        state.others = QList<FileChange>(outside, state.files.end());
-        state.files.erase(outside, state.files.end());
-    }
-    state.fileCount = int(state.files.size());
-    for (QList<FileChange> *list : {&state.files, &state.others}) {
-        if (list->size() > RepoState::maxFiles) {
-            list->resize(RepoState::maxFiles);
-        }
-    }
+    sortFiles(state, compare.folder);
 
     QSet<QString> counted;
     for (FileChange &file : state.files) {
@@ -530,13 +600,13 @@ QList<Branch> listBranches(const QString &path)
     return branches;
 }
 
-QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder)
+QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder, const CancelFlag &cancel)
 {
     const QByteArray start("\x01");
     const GitResult result = runGit(path, QStringList{u"log"_s, u"-n%1"_s.arg(most), u"--raw"_s, u"--numstat"_s, u"-z"_s, u"-M"_s, u"--no-ext-diff"_s,
                                            u"--no-textconv"_s, u"--diff-merges=first-parent"_s, u"--format=format:%x01%h%x00%an%x00%ct%x00%B%x00"_s,
                                            since.isEmpty() ? u"HEAD"_s : since + u"..HEAD"_s, u"--"_s}
-                                    + (folder.isEmpty() ? QStringList() : QStringList{folder}));
+                                    + (folder.isEmpty() ? QStringList() : QStringList{folder}), cancel);
     QList<Commit> commits;
     QHash<QString, FileChange> files;
     auto finish = [&]() {
@@ -570,9 +640,9 @@ QList<Commit> listCommits(const QString &path, const QString &since, int most, c
     return commits;
 }
 
-QStringList listFiles(const QString &path)
+QStringList listFiles(const QString &path, const CancelFlag &cancel)
 {
-    const GitResult result = runGit(path, {u"ls-files"_s, u"-z"_s, u"--cached"_s, u"--others"_s, u"--exclude-standard"_s});
+    const GitResult result = runGit(path, {u"ls-files"_s, u"-z"_s, u"--cached"_s, u"--others"_s, u"--exclude-standard"_s}, cancel);
     QStringList files;
     for (qsizetype pos = 0; pos < result.out.size();) {
         const QString name = text(takeField(result.out, pos));

@@ -473,6 +473,102 @@ private slots:
         QVERIFY(!reader.read(repo.path, Compare{false}, state));
     }
 
+    // The config of a repository can be from anybody, such as from an archive, and git would start the programs in it
+    void startsNothing()
+    {
+        TempRepo repo;
+        const QString ran = repo.path + u"/../ran"_s;
+        repo.write(u"../run.sh"_s, "#!/bin/sh\necho x >> " + ran.toUtf8() + "\ncat\n");
+        QFile::setPermissions(repo.path + u"/../run.sh"_s, QFile::Permissions(0x7755));
+        const QByteArray program = repo.path.toUtf8() + "/../run.sh";
+        repo.write(u".gitattributes"_s, "*.txt filter=own=x diff=own\n");
+        repo.write(u"a.txt"_s, "a\n");
+        repo.commit();
+        repo.write(u"commit"_s, repo.git({"cat-file", "commit", "HEAD"}).replace("\n\n",
+                   "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\n"));
+        const QByteArray commit = repo.git({"hash-object", "-t", "commit", "-w", "commit"}).trimmed();
+        repo.git({"reset", "-q", "--soft", commit});
+        for (const char *key : {"filter.own=x.clean", "gpg.program", "core.fsmonitor", "diff.own.command", "diff.own.textconv", "core.pager"}) {
+            repo.git({"config", key, program});
+        }
+        repo.git({"config", "log.showSignature", "true"});
+        repo.git({"config", "grep.column", "true"});
+        QTest::qWait(20);
+        repo.write(u"a.txt"_s, "b\n"); // With the same size it has to be read
+        QFile::remove(ran);
+        QFile::remove(repo.path + u"/../ran"_s);
+        repo.git({"-c", "core.fsmonitor=false", "status"});
+        QVERIFY(QFile::exists(ran)); // The test is right
+        QFile::remove(ran);
+
+        const RepoState state = read(repo);
+        QVERIFY2(state.error.isEmpty(), qPrintable(state.error));
+        QCOMPARE(text(diff(repo, state, u"a.txt"_s)), QStringList({u"@@@ -1 +1 @@"_s, u"-a"_s, u"+b"_s}));
+        DiffRequest request{repo.path, state.against, {file(state, u"a.txt"_s)}, false};
+        request.file = u"a.txt"_s;
+        request.wholeFile = true;
+        QVERIFY(readDiff(request).error.isEmpty());
+        request.wholeFile = false;
+        request.commit = QString::fromLatin1(commit);
+        QVERIFY(text(readDiff(request)).contains(u"+a"_s));
+        QCOMPARE(listCommits(repo.path, QString(), 10).size(), 1);
+        QCOMPARE(listSubjects(repo.path).size(), 1);
+        QVERIFY(commit.startsWith(listSubjects(repo.path)[0].hash.toUtf8()));
+        const QList<SearchHit> hits = searchLines(repo.path, parseQuery(u"filter"_s), false, {});
+        QCOMPARE(hits.size(), 1);
+        QVERIFY(hits[0].text.startsWith("*.txt filter"_L1));
+        QVERIFY(!QFile::exists(ran));
+    }
+
+    void renamed()
+    {
+        TempRepo repo;
+        repo.write(u"old.txt"_s, numbered(1, 50));
+        repo.commit();
+        repo.git({"mv", "old.txt", "new.txt"});
+        repo.write(u"new.txt"_s, numbered(1, 50) + "one more\n");
+        auto check = [&](DiffRequest request, int added) {
+            const QStringList lines = text(readDiff(request));
+            QCOMPARE(lines.filter(QRegularExpression(u"^\\+"_s)).size(), added);
+            QVERIFY(lines.contains(u"iRenamed from old.txt"_s));
+        };
+        const RepoState state = read(repo);
+        DiffRequest request{repo.path, state.against, {file(state, u"new.txt"_s)}, false};
+        request.file = u"new.txt"_s;
+        check(request, 1);
+        request.wholeFile = true;
+        const Diff whole = readDiff(request);
+        QCOMPARE(std::count_if(whole.lines.cbegin(), whole.lines.cend(), [](const DiffLine &line) { return line.changed; }), 1);
+        request.wholeFile = false;
+        repo.commit();
+        request.commit = u"HEAD"_s;
+        check(request, 1);
+    }
+
+    // Names that are not UTF-8, and times that are not here yet
+    void strangeFiles()
+    {
+        TempRepo repo;
+        repo.write(u"a.txt"_s, "a\n");
+        repo.commit();
+        repo.write(u"a.txt"_s, "ab\n");
+        QFile file(repo.path + u"/a.txt"_s);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(QDateTime::currentDateTime().addYears(3), QFileDevice::FileModificationTime));
+        file.close();
+        QProcess::execute(u"sh"_s, {u"-c"_s, u"cd \"$1\" && echo x > \"$(printf 'caf\\351.txt')\""_s, u"sh"_s, repo.path});
+        StateReader reader;
+        RepoState state;
+        QVERIFY(reader.read(repo.path, Compare{false}, state));
+        QCOMPARE(state.fileCount, 2);
+        QTest::qWait(20);
+        QVERIFY(!reader.read(repo.path, Compare{false}, state));
+        reader.read(repo.path, Compare{true}, state);
+        const Diff diff = readDiff({repo.path, state.against, state.files, true});
+        QVERIFY(!text(diff).filter(u"not UTF-8"_s).isEmpty());
+        QVERIFY(text(diff).contains(u"+ab"_s));
+    }
+
     // Nothing in the repository may be written, not even the index to refresh it
     void onlyReads()
     {
@@ -506,7 +602,8 @@ private slots:
         listFolders(repo.path, complete);
         listWorktrees(repo.path);
         listBranches(repo.path);
-        listCommits(repo.path);
+        listCommits(repo.path, QString(), 10);
+        listSubjects(repo.path);
         searchLines(repo.path, parseQuery(u"text"_s), true, {});
         QCOMPARE(snapshot(), before);
     }

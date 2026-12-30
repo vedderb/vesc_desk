@@ -24,10 +24,12 @@
 #include "markdownedit.h"
 #include "pagetab.h"
 #include "pageview.h"
+#include "reposet.h"
 #include "placelabel.h"
 #include "temprepo.h"
 #include "theme.h"
 #include "workspace.h"
+#include <QElapsedTimer>
 #include <QDir>
 #include <QMenu>
 #include <QMessageBox>
@@ -118,6 +120,47 @@ private slots:
         // What is not a title stays
         QVERIFY(renderMarkdown(u"---\nIt is a line.\n---\n"_s, look).html.contains("It is a line."_L1));
         renderMarkdown(QString(), look);
+    }
+
+    // Pages can be from anybody
+    void strangePages()
+    {
+        TempHome home;
+        const QTemporaryDir dir;
+        QImage image(4, 4, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        const QString red = dir.path() + u"/red.png"_s;
+        QVERIFY(image.save(red));
+        QImage tall(1, 3000, QImage::Format_ARGB32);
+        tall.fill(Qt::red);
+        QVERIFY(tall.save(dir.path() + u"/tall.png"_s));
+        PageView view;
+        view.resize(900, 300);
+        view.show();
+        QElapsedTimer timer;
+        timer.start();
+        view.setPage(QString(40, u'>') + u" Deep\n\n"_s, dir.path()); // Each one is a table in the one before
+        QVERIFY(view.toPlainText().contains("Deep"_L1));
+        view.setPage(u"<table><tr><td>"_s.repeated(40) + u"Deep\n\nText\n"_s, dir.path());
+        QVERIFY(view.toPlainText().contains("Deep"_L1));
+        QVERIFY2(timer.elapsed() < 5000, qPrintable(QString::number(timer.elapsed())));
+
+        // Pictures that are not there, and nothing else that HTML asks for
+        view.setPage(u"<table background=\"picture:-1\"><tr><td>One</td></tr></table>\n\n<div><img src=\"picture:-1\"\n\nTwo ![](red.png)\n"_s, dir.path());
+        view.setPage(u"<table background=\"picture:7\"><tr><td>One</td></tr></table>\n"_s, dir.path());
+        view.setPage(u"<table width=\"300\"><tr><td background=\"%1\">One<br>Two</td></tr></table>\n"_s.arg(red), dir.path());
+        const QImage shown = view.grab().toImage();
+        for (int y = 0; y < shown.height(); y++) {
+            for (int x = 0; x < shown.width(); x++) {
+                QVERIFY(shown.pixelColor(x, y) != QColor(Qt::red));
+            }
+        }
+        view.setPage(u"<img src=\"tall.png\" width=\"800\">\n"_s, dir.path());
+        QVERIFY(view.document()->size().height() < 11000);
+        for (const QString &path : {u"//host/share/a.png"_s, u"\\\\host\\a"_s, u"file://host/a"_s}) {
+            QVERIFY2(isNetworkPath(path), qPrintable(path));
+        }
+        QVERIFY(!isNetworkPath(u"file:///home/a"_s) && !isNetworkPath(u"/home/a"_s) && !isNetworkPath(u"a//b"_s));
     }
 
     void view()
@@ -330,6 +373,42 @@ private slots:
         QCOMPARE(read(path), "# Other\n");
     }
 
+    // The text here can be the only copy of it
+    void fileIsGone()
+    {
+        TempHome home;
+        const QString path = home.dir.path() + u"/page.md"_s;
+        write(path, "One\n");
+        const QString state = PageTab::newState(path);
+        {
+            PageTab page(state);
+            page.setMode(PageTab::Both);
+            QFile::remove(path);
+            QTRY_VERIFY(page.isChanged());
+            write(path, "One\n"); // As when another branch is checked out and this one again
+            QTRY_VERIFY(!page.isChanged());
+            QFile::remove(path);
+            QTRY_VERIFY(page.isChanged());
+            write(path, "Two\n");
+            QTRY_COMPARE(page.edit()->text(), u"Two\n"_s);
+            QVERIFY(!page.isChanged());
+            page.edit()->moveCursor(QTextCursor::Start);
+            QTest::keyClicks(page.edit(), u"New "_s);
+            page.saveAll();
+        }
+        QFile::remove(path);
+        for (int i = 0; i < 2; i++) {
+            PageTab page(state);
+            page.show();
+            QCOMPARE(page.edit()->text(), u"New Two\n"_s);
+            QVERIFY(page.isChanged() && !page.edit()->isReadOnly());
+            page.saveAll();
+        }
+        PageTab page(state);
+        QVERIFY(page.save());
+        QCOMPARE(read(path), "New Two\n");
+    }
+
 #ifdef Q_OS_LINUX
     // The entry in the menu makes it the program for Markdown, all in a folder that is not the one of the user
     void joinsDesktop()
@@ -494,6 +573,11 @@ private slots:
         edit.makeLink();
         QCOMPARE(edit.text(), u"a [word]() here"_s);
 
+        edit.setPlainText(u"One"_s);
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClick(&edit, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(edit.text(), u"One\n"_s); // And not the character that only looks like it
+
         // Only what is different is changed
         edit.setPlainText(u"one\ntwo\nthree"_s);
         cursor.setPosition(9);
@@ -516,6 +600,9 @@ private slots:
         QTRY_VERIFY(isColored(2, u"define"_s));
         QVERIFY(!isColored(0, u"define"_s));
         QVERIFY(!isColored(4, u"define"_s));
+        edit.setPlainText(u"````clj\n```\n(define a 1)\n````\n```a``` text\n(define a 1)"_s);
+        QTRY_VERIFY(isColored(2, u"define"_s));
+        QVERIFY(!isColored(5, u"define"_s));
     }
 
     void spelling()
@@ -541,6 +628,22 @@ private slots:
         action(u"Replace with \"battery\""_s)->trigger();
         QVERIFY(edit.text().startsWith("The battery is"_L1));
         QCOMPARE(edit.spelling()->markers().size(), 1);
+
+        const std::pair<QString, QStringList> texts[] = {
+            {u"Important text that goes on in the next line,  \nwhere more of it is found.   "_s, {}},
+            {u"The code of [`conected`](x.md) and [a batery](x.md) and [this one][vesion] is there."_s, {u"batery"_s}},
+            {u"````\n```\nThe code of the batery is here.\n```\nThe code of the batery is here.\n````\nThe text of the vesion is here."_s, {u"vesion"_s}},
+            {u"```a``` is how the code of it is written.\nThe text of the vesion is here."_s, {u"vesion"_s}},
+            {u"Text of the page.\n\n\tThe code of the batery is here."_s, {}}};
+        for (const auto &[text, wrong] : texts) {
+            edit.setPlainText(text);
+            edit.spelling()->startSilent();
+            QStringList found;
+            for (const auto &marker : edit.spelling()->markers()) {
+                found.append(marker.cursor.selectedText());
+            }
+            QCOMPARE(found, wrong);
+        }
     }
 
     void changedWords()
@@ -569,6 +672,16 @@ private slots:
             text += "Paragraph " + QByteArray::number(i) + " is here.\n\n";
         }
         const QString path = home.dir.path() + u"/page.md"_s;
+        {
+            write(path, "One\n");
+            PageTab page(PageTab::newState(path));
+            page.show();
+            write(path, "One\n\nTwo\n");
+            QTRY_COMPARE(page.edit()->extraSelections().size(), 1);
+            page.setMode(PageTab::Both); // Only gives it colors
+            QTest::qWait(300);
+            QCOMPARE(page.edit()->extraSelections().size(), 1);
+        }
         write(path, text);
         PageTab page(PageTab::newState(path));
         page.resize(900, 500);

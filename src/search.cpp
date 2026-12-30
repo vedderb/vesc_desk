@@ -39,7 +39,6 @@ constexpr int mistakeCost = 60;
 // Of a hit
 constexpr int nameScore = 40; // In the name of a file and not in its folders
 constexpr int definitionScore = 60;
-constexpr int changedScore = 15;
 
 constexpr int maxLineLength = 400; // Longer ones are mostly not written by hand
 constexpr int maxCommits = 5000;
@@ -269,9 +268,9 @@ SearchHit matchFile(const SearchQuery &query, const QString &file, qint64 change
     return hit;
 }
 
-QList<CommitInfo> listCommits(const QString &path)
+QList<CommitInfo> listSubjects(const QString &path, const CancelFlag &cancel)
 {
-    const GitResult result = runGit(path, {u"log"_s, u"-n%1"_s.arg(maxCommits), u"--format=%h%x00%ct%x00%s"_s});
+    const GitResult result = runGit(path, {u"log"_s, u"-n%1"_s.arg(maxCommits), u"--format=%h%x00%ct%x00%s"_s}, cancel);
     QList<CommitInfo> commits;
     const QStringList lines = QString::fromUtf8(result.out).split(u'\n', Qt::SkipEmptyParts);
     for (const QString &line : lines) {
@@ -314,7 +313,7 @@ QList<SearchHit> searchLines(const QString &path, const SearchQuery &query, bool
     // git finds the lines, and their order is made here
     auto search = [&](const QStringList &patterns, bool fuzzy) {
         hits.clear();
-        QStringList arguments{u"grep"_s, u"--no-color"_s, u"-z"_s, u"-n"_s, u"-p"_s, u"-I"_s, u"-i"_s, u"--untracked"_s,
+        QStringList arguments{u"grep"_s, u"--no-color"_s, u"--no-column"_s, u"-z"_s, u"-n"_s, u"-p"_s, u"-I"_s, u"-i"_s, u"--untracked"_s,
                               fuzzy ? u"-E"_s : u"-F"_s};
         for (const QString &one : patterns) {
             arguments += arguments.last() == (fuzzy ? "-E"_L1 : "-F"_L1) ? QStringList() : QStringList(u"--and"_s);

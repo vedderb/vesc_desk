@@ -18,6 +18,7 @@
     */
 
 #include "reposet.h"
+#include <QCoreApplication>
 #include "config.h"
 #include <QDir>
 #include <QElapsedTimer>
@@ -55,6 +56,12 @@ QString toPath(const QString &link, const QDir &folder)
 
 } // namespace
 
+bool isNetworkPath(const QString &path)
+{
+    const QString local = QDir::fromNativeSeparators(path.startsWith("file:"_L1) ? QUrl(path).toLocalFile() : path);
+    return local.startsWith("//"_L1) || local.startsWith("\\\\"_L1);
+}
+
 bool isMarkdown(const QString &file)
 {
     return file.endsWith(".md"_L1, Qt::CaseInsensitive) || file.endsWith(".markdown"_L1, Qt::CaseInsensitive);
@@ -88,7 +95,7 @@ RepoSet readRepoSet(const QString &fileName)
             const QString link = match.captured(1) + match.captured(2) + match.captured(3);
             const QString path = toPath(link, folder);
             // Links to other files and to web pages are not repositories. A folder that is missing is shown as an error.
-            inItem = !address.match(link).hasMatch() && !QFileInfo(path).isFile()
+            inItem = !address.match(link).hasMatch() && !isNetworkPath(QUrl::fromPercentEncoding(link.toUtf8())) && !QFileInfo(path).isFile()
                      && (match.capturedLength(3) == 0 || QFileInfo(path).isDir());
             if (inItem) {
                 set.repos.append({path, match.captured(4).trimmed()});
@@ -113,10 +120,11 @@ bool addToRepoSet(const QString &fileName, const QList<RepoSet::Entry> &repos, Q
     QFile before(fileName);
     if (info.exists()) {
         if (!before.open(QIODevice::ReadOnly) || before.size() > maxSize) {
-            *error = before.errorString();
+            *error = before.isOpen() ? QCoreApplication::translate("RepoSet", "The file is too large") : before.errorString();
             return false;
         }
         text = before.readAll();
+        before.close(); // Windows does not replace it otherwise
         text += text.isEmpty() || text.endsWith('\n') ? "" : "\n";
     } else {
         text = u"# %1\n\nThese repositories belong together. RepoWatch opens them from this file. The text after a link says "
@@ -130,7 +138,8 @@ bool addToRepoSet(const QString &fileName, const QList<RepoSet::Entry> &repos, Q
         const QString path = info.absoluteDir().relativeFilePath(repo.path);
         static const QRegularExpression special(u"[\\s()%]"_s);
         const QString link = path.contains(special) ? u'<' + QString(path).replace(u'%', "%25"_L1) + u'>' : path;
-        text += u"- [%1](%2)%3\n"_s.arg(repo.path.section(u'/', -1), link,
+        static const QRegularExpression brackets(u"[\\[\\]]"_s);
+        text += u"- [%1](%2)%3\n"_s.arg(repo.path.section(u'/', -1).remove(brackets), link,
                                          repo.about.isEmpty() ? QString() : u": "_s + repo.about).toUtf8();
     }
     QSaveFile file(fileName);

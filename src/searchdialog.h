@@ -50,6 +50,7 @@ public:
         SearchHit hit;
         QList<Place> places; // The first one is opened
         int chosen = 0;
+        QString key; // The same for the same row after another search
     };
     const QList<Row> &rows() const { return mRows; }
     const QList<QPointer<Repo>> &repos() const { return mRepos; }
@@ -71,7 +72,8 @@ private:
     };
 
     void start(); // The text is another one
-    void searchNames(bool allowMistake);
+    void searchNames(bool allowMistake); // In the lists of files and commits of all repositories
+    void searchNames(int source, bool allowMistake);
     void searchText(bool allowMistake);
     void update();
     void showDetails();
@@ -93,7 +95,8 @@ private:
     QPushButton *mAsList;
 
     QThreadPool mPool;
-    CancelFlag mCancel;
+    CancelFlag mCancel; // Of the search for the text that is there now
+    CancelFlag mClosed = std::make_shared<std::atomic_bool>(false);
     int mSearch = 0; // Counts up with each one
     int mRunning = 0;
     QElapsedTimer mSinceShown; // Of the hits for this text

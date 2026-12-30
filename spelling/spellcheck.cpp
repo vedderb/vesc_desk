@@ -205,6 +205,9 @@ void SpellCheck::answered(int first, int num, const QVector<Spelling::Suggestion
         });
     }
     for (const auto &s: found) {
+        if (mFound.size() >= kMaxFound) {
+            break;
+        }
         const auto &p = mPlaces[s.text];
         if (p.cursor.selectedText() != p.before) {
             continue; // It was changed since the start
