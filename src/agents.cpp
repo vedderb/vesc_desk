@@ -32,6 +32,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
+#include <QPointer>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -214,6 +215,8 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
         emit changed();
     } else if (command == "screenshot"_L1) {
         sendPicture(socket, name);
+    } else if (command == "type"_L1) {
+        writeCommand(socket, name, request);
     } else if (command == "clear"_L1) {
         mWorkspace->clearPlaces();
         answer(socket, true, u"The places were removed"_s);
@@ -233,6 +236,32 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
     } else {
         answer(socket, false, u"%1 is not known"_s.arg(command));
     }
+}
+
+// Only written at the prompt. The user is the one who runs it.
+void Agents::writeCommand(QLocalSocket *socket, const QString &name, const QJsonObject &request)
+{
+    const QString folder = request.value("folder"_L1).toString();
+    const QString agent = request.value("name"_L1).toString().simplified().left(40);
+    mWorkspace->writeCommand(request.value("text"_L1).toString(), folder, agent.isEmpty() ? tr("An agent") : agent,
+                             [guarded = QPointer<Agents>(this), socket = QPointer<QLocalSocket>(socket), name, folder](const QString &error) {
+        if (!guarded) {
+            return;
+        }
+        const bool ok = error.isEmpty();
+        guarded->mLastAction = ok ? tr("%1 wrote a command in a terminal. Read it before you press Enter").arg(name)
+                                  : tr("%1 could not write a command in a terminal").arg(name);
+        if (socket) {
+            answer(socket, ok, !ok ? error : u"The command is at the prompt of a terminal in %1, and only the user can run it. Tell them what it does. "
+                                             "You do not see what it writes."_s.arg(folder)
+                                             + (guarded->mWorkspace->isVisible() ? QString()
+                                                : u"\nThe user is in another tab, so tell them that it is in %1."_s.arg(guarded->mWorkspace->title())));
+        }
+        emit guarded->changed();
+        if (ok) {
+            emit guarded->mWorkspace->attention(false);
+        }
+    });
 }
 
 // All windows of this program with their dialogs and menus as they are, and nothing else of the screen

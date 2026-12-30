@@ -25,6 +25,7 @@
 #include "temprepo.h"
 #include "terminal.h"
 #include "terminalpanel.h"
+#include <QPlainTextEdit>
 #include <QClipboard>
 #include <QRandomGenerator>
 #include <QScrollBar>
@@ -455,6 +456,96 @@ private slots:
         QCOMPARE(resumeCommand({u"claude"_s, id + u"; ls"_s}), u"claude --continue"_s); // Nothing else is ever run
         QCOMPARE(resumeCommand({u"claude"_s, id + u'\n'}), u"claude --continue"_s);
         QCOMPARE(resumeCommand({u"ls"_s, id}), QString());
+    }
+
+    // Agents write commands, and only the user runs them
+    void writeCommand()
+    {
+        qputenv("SHELL", "/bin/sh");
+        TempRepo one;
+        QDir(one.path).mkdir(u"sub"_s);
+        QThreadPool pool;
+        Repo repo(one.path, {}, &pool);
+        RepoModel model;
+        model.addRepo(&repo);
+        QWidget window;
+        auto *splitter = new QSplitter(Qt::Vertical, &window);
+        auto *edit = new QPlainTextEdit;
+        splitter->addWidget(edit);
+        auto *panel = new TerminalPanel(&model);
+        panel->setSplitter(splitter);
+        splitter->addWidget(panel);
+        splitter->resize(800, 600);
+        window.resize(800, 600);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        edit->setFocus();
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath(u"state"_s), QSettings::IniFormat);
+        panel->load(settings);
+        const auto *tabs = panel->findChild<TabBar *>();
+        auto terminal = [&]() { return qobject_cast<Terminal *>(panel->findChild<QStackedWidget *>()->currentWidget()); };
+        auto write = [&](const QString &command, const QString &folder) {
+            QString result = u"waiting"_s;
+            panel->writeCommand(command, folder, u"Tester"_s, [&result](const QString &error) { result = error; });
+            [&]() { QTRY_VERIFY(result != "waiting"_L1); }();
+            return result;
+        };
+        const QString file = one.path + u"/made"_s;
+
+        // Nothing that could run by itself, or that is not what is seen
+        for (const QString &wrong : {QString(), u"  "_s, u"touch made\n"_s, u"touch made\r"_s, u"a\tb"_s, u"\x1b[201~\r"_s, u"a\x03"_s, u"a\u0085"_s,
+                                     u"a \u202e b"_s, u"a\u200bb"_s, u"a\u2028b"_s, QString(1001, u'a')}) {
+            QVERIFY2(!write(wrong, one.path).isEmpty(), qPrintable(wrong));
+        }
+        QVERIFY(!write(u"ls"_s, one.path + u"/nothing"_s).isEmpty());
+        QVERIFY(!panel->isOpen());
+
+        // It is there, and the user goes on where they were
+        QCOMPARE(write(u"touch made; echo d\u00e5ne"_s, one.path), QString());
+        QVERIFY(panel->isOpen());
+        QCOMPARE(tabs->count(), 1);
+        QCOMPARE(QApplication::focusWidget(), edit);
+        QTRY_VERIFY(terminal()->text().contains(u"touch made; echo d\u00e5ne"_s));
+        QVERIFY(tabs->tabText(0).contains(u"from Tester"_s));
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        QTest::qWait(300);
+        QVERIFY(!QFile::exists(file));
+
+        // One at a time
+        QVERIFY(write(u"ls"_s, one.path).contains(u"already"_s));
+        terminal()->setFocus();
+        QTest::keyClick(terminal(), Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists(file));
+        QVERIFY(!tabs->tabText(0).contains(u"Tester"_s));
+
+        // The user types in that one, so the next is in another that does not come in front of it
+        Terminal *first = terminal();
+        QTest::keyClicks(first, u"half"_s);
+        QCOMPARE(write(u"echo two"_s, one.path), QString());
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(terminal(), first);
+        QCOMPARE(QApplication::focusWidget(), first);
+        QVERIFY(!first->text().contains(u"two"_s));
+        QVERIFY(tabs->tabText(1).contains(u"from Tester"_s));
+
+        // When theirs ends the keyboard does not go to the one with the command
+        QTest::keyClick(first, Qt::Key_U, Qt::ControlModifier);
+        QTest::keyClicks(first, u"exit\r"_s);
+        QTRY_COMPARE(tabs->count(), 1);
+        QVERIFY(QApplication::focusWidget() != terminal());
+        QTRY_VERIFY(terminal()->text().contains(u"echo two"_s));
+
+        // In the folder that the agent is in, and not where the user is about to type
+        terminal()->setFocus();
+        QTest::keyClick(terminal(), Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(write(u"pwd > here"_s, one.path + u"/sub"_s), QString());
+        QCOMPARE(tabs->count(), 2);
+        panel->findChild<TabBar *>()->setCurrentIndex(1);
+        QTest::keyClick(terminal(), Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists(one.path + u"/sub/here"_s));
+        delete panel;
+        model.removeRepo(&repo);
     }
 
     // An agent that ran when the program was closed goes on with its session

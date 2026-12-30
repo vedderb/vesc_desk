@@ -22,9 +22,11 @@
 
 #include "codingagents.h"
 #include <QDeadlineTimer>
+#include <QPointer>
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QWidget>
+#include <functional>
 
 class QLabel;
 class QSettings;
@@ -57,7 +59,7 @@ public:
     void reset(); // One for each repository
 
     bool isOpen() const { return mOpen; }
-    void setOpen(bool open);
+    void setOpen(bool open, bool takeFocus = true);
     void toggle(); // With the keyboard: also goes to the terminal when it is open already
     void openAt(const Repo *repo);
     void colorsChanged();
@@ -70,6 +72,9 @@ public:
     };
     QList<Program> programs() const; // That run in the shells
     bool paste(Terminal *terminal, const QString &text); // Into a program, where the user presses Enter. False when it is gone.
+    // For agents: writes it at the prompt of a shell in this folder that nobody used yet, or in a new one. Only the user can run
+    // it, so nothing here sends Enter, and the keyboard never goes there by itself. Done gets what went wrong, or nothing.
+    void writeCommand(const QString &command, const QString &folder, const QString &from, const std::function<void(const QString &error)> &done);
     bool mayEnd(const QString &question); // Asks the user when programs run
 
 signals:
@@ -87,6 +92,8 @@ private:
         QString program;
         AgentSession session = {}; // Of the agent that runs in it, or that goes on when it is started
         QDeadlineTimer resuming = QDeadlineTimer(0); // Until then the session stays, also when no agent is seen
+        bool isUsed = false; // Something was typed in it, so it is not known what is at the prompt
+        QString writtenBy = {}; // The agent that wrote what is at the prompt, until the user does something with it
     };
 
     void add(const QString &repo, const QString &folder, int at = -1);
@@ -98,6 +105,7 @@ private:
     QString updateSession(Page &page); // The agent that runs in it now
     void openLink(const Terminal *terminal, const QString &link);
     int find(const Terminal *terminal) const;
+    bool isUntouched(const Page &page) const; // The user did not type in it and can not be about to
     int barHeight() const;
 
     const RepoModel *mModel;
@@ -111,6 +119,7 @@ private:
     QList<Page> mPages; // As the tabs
     QVariantAnimation mSlide;
     QTimer mTimer; // For the names of the programs
+    QPointer<QTimer> mWriting; // While a command is written
     bool mOpen = false;
     int mHeight = 0; // When it is open
 };

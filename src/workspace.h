@@ -28,6 +28,7 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QWidget>
+#include <functional>
 
 class CommentPanel;
 class QLabel;
@@ -66,6 +67,8 @@ public:
     // Places from an agent or a search, in a list that the user can step through
     void showPlaces(const QString &title, const QList<Location> &places);
     void clearPlaces();
+    // For agents, see TerminalPanel. Only the user can run it.
+    void writeCommand(const QString &command, const QString &folder, const QString &from, const std::function<void(const QString &error)> &done);
 
     QString file() const override { return mSettings.fileName(); }
     QString title() const override;

@@ -177,6 +177,10 @@ int main(int argc, char *argv[])
             QTest::qWait(400);
         }
         main.grab().save(to + u"terminal.png"_s);
+        window.viewer()->view()->setFocus();
+        window.writeCommand(u"make test"_s, window.model()->repos()[0]->path(), u"Claude"_s, [](const QString &) {});
+        QTest::qWait(1500);
+        main.grab().save(to + u"command.png"_s);
         button->click();
         QTest::qWait(300);
     }

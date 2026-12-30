@@ -657,6 +657,16 @@ void Workspace::ask()
     dialog->show();
 }
 
+void Workspace::writeCommand([[maybe_unused]] const QString &command, [[maybe_unused]] const QString &folder, [[maybe_unused]] const QString &from,
+                             const std::function<void(const QString &error)> &done)
+{
+#ifdef HAS_TERMINAL
+    mTerminals->writeCommand(command, folder, from, done);
+#else
+    done(u"There are no terminals on this system"_s);
+#endif
+}
+
 bool Workspace::hasAgents() const
 {
 #ifdef HAS_TERMINAL

@@ -1021,6 +1021,7 @@ void Terminal::send(const QByteArray &bytes)
 {
     verticalScrollBar()->setValue(verticalScrollBar()->maximum());
     clearSelection();
+    emit used();
     emit typed(bytes);
 }
 
@@ -1072,6 +1073,7 @@ void Terminal::keyPressEvent(QKeyEvent *event)
     } else if (const VTermKey special = toKey(key)) {
         bar->setValue(bar->maximum());
         clearSelection();
+        emit used();
         vterm_keyboard_key(mTerm, special, toModifier(event->modifiers()));
     } else if (control && controlCode(key) >= 0) {
         send(start + char(controlCode(key)));

@@ -56,7 +56,8 @@ public:
     void setIsInShell(const std::function<bool()> &isInShell) { mIsInShell = isInShell; }
 
 signals:
-    void typed(const QByteArray &bytes); // For the program
+    void typed(const QByteArray &bytes); // For the program, also what it asked the terminal for
+    void used(); // The user typed, pasted or dropped something
     void cellsChanged(QSize cells);
     void bell();
     void linkClicked(const QString &link); // With Ctrl. An address, or a file with or without a line

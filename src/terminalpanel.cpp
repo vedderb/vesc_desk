@@ -51,6 +51,36 @@ constexpr double normalPart = 0.4; // Of the tab
 
 constexpr int agentStartMs = 30000;
 constexpr int agentGoneMs = 3000;
+constexpr int quietMs = 200;
+constexpr int shellStartMs = 1000;
+constexpr int longestCommand = 1000;
+
+// What the user reads has to be what runs, and nothing can press a key
+QString problemWith(const QString &command)
+{
+    const QList<uint> characters = command.toUcs4();
+    if (command.trimmed().isEmpty()) {
+        return u"There is no command"_s;
+    } else if (characters.size() > longestCommand) {
+        return u"The command is longer than %1 characters. Write a script that the user can read, and give the command for it."_s.arg(longestCommand);
+    }
+    for (const uint character : characters) {
+        switch (QChar::category(character)) {
+        case QChar::Other_Control: // Also new lines and tabs
+        case QChar::Other_Format: // Such as those that change the order of what is seen
+        case QChar::Other_Surrogate:
+        case QChar::Other_PrivateUse:
+        case QChar::Other_NotAssigned:
+        case QChar::Separator_Line:
+        case QChar::Separator_Paragraph:
+            return u"The command has the character U+%1, which is not allowed. It has to be one line of visible text."_s
+                .arg(QString::number(character, 16).toUpper(), 4, QChar(u'0'));
+        default:
+            break;
+        }
+    }
+    return QString();
+}
 
 } // namespace
 
@@ -184,6 +214,14 @@ void TerminalPanel::add(const QString &repo, const QString &folder, int at)
     connect(terminal, &Terminal::nextWanted, this, [this](int step) {
         mTabs->setCurrentIndex((mTabs->currentIndex() + step + mTabs->count()) % mTabs->count());
     });
+    connect(terminal, &Terminal::used, this, [this, terminal]() {
+        Page &page = mPages[find(terminal)];
+        page.isUsed = true;
+        if (!page.writtenBy.isEmpty()) {
+            page.writtenBy.clear();
+            updatePages();
+        }
+    });
     // Agents use it when they are done or want something
     connect(terminal, &Terminal::bell, this, [this, terminal]() {
         if (!mOpen) {
@@ -230,7 +268,9 @@ void TerminalPanel::remove(int index)
         setOpen(false);
     } else {
         currentChanged();
-        if (hadFocus) {
+        if (hadFocus && !mPages[mTabs->currentIndex()].writtenBy.isEmpty()) {
+            emit closed(); // The next Enter must not run what an agent wrote
+        } else if (hadFocus) {
             mStack->currentWidget()->setFocus();
         }
     }
@@ -300,6 +340,7 @@ void TerminalPanel::start(int index)
     } else if (isNew && !resumeCommand(page.session).isEmpty()) {
         // As if the user wrote it, when the shell is there
         page.resuming.setRemainingTime(agentStartMs);
+        page.isUsed = true;
         connect(page.shell, &Shell::received, page.shell, [shell = page.shell, command = resumeCommand(page.session)]() {
             QTimer::singleShot(50, shell, [shell, command]() { shell->write(command.toUtf8() + '\r'); });
         }, Qt::SingleShotConnection);
@@ -364,6 +405,7 @@ void TerminalPanel::updatePages()
             }
         }
         const QString shown = isWaiting ? page.session.agent : program;
+        name += page.writtenBy.isEmpty() ? QString() : u" · "_s + tr("from %1").arg(page.writtenBy);
         const QString text = (shown.isEmpty() ? name : name + u" · "_s + shown).replace(u'&', "&&"_L1);
         if (mTabs->tabText(i) != text) {
             mTabs->setTabText(i, text);
@@ -378,8 +420,10 @@ void TerminalPanel::updatePages()
             summary.append(tr("%1 in %2").arg(program, name));
         }
     }
-    mSummary->setText(summary.join(u",  "_s));
-    mSummary->setVisible(!mOpen && !summary.isEmpty());
+    const QString writtenBy = mOpen ? mPages.value(mTabs->currentIndex()).writtenBy : QString();
+    mSummary->setText(!writtenBy.isEmpty() ? tr("%1 wrote this command. It runs when you press Enter.").arg(writtenBy)
+                      : mOpen ? QString() : summary.join(u",  "_s));
+    mSummary->setVisible(!mSummary->text().isEmpty());
     mTabs->setVisible(mOpen);
     mAdd->setVisible(mOpen);
     mReset->setVisible(mOpen);
@@ -390,7 +434,7 @@ void TerminalPanel::updatePages()
 
 // ---- Up and down ----
 
-void TerminalPanel::setOpen(bool open)
+void TerminalPanel::setOpen(bool open, bool takeFocus)
 {
     if (open == mOpen) {
         return;
@@ -425,7 +469,7 @@ void TerminalPanel::setOpen(bool open)
     mSlide.start();
     if (open) {
         currentChanged();
-        if (isVisible() && mStack->currentWidget()) {
+        if (takeFocus && isVisible() && mStack->currentWidget()) {
             mStack->currentWidget()->setFocus();
         }
     } else {
@@ -478,6 +522,7 @@ void TerminalPanel::load(QSettings &settings)
             if (const KeptTerminal kept = takeKeptTerminal(settings.fileName(), i); kept.file >= 0) { // From before a restart
                 mPages.last().terminal->restore(kept.screen);
                 mPages.last().shell->takeOver(kept);
+                mPages.last().isUsed = true;
                 mTimer.start();
             }
         }
@@ -558,6 +603,74 @@ bool TerminalPanel::paste(Terminal *terminal, const QString &text)
     terminal->paste(text);
     terminal->setFocus();
     return true;
+}
+
+bool TerminalPanel::isUntouched(const Page &page) const
+{
+    return !page.isUsed && page.session.agent.isEmpty() && window()->focusWidget() != page.terminal
+           && (!page.shell->isStarted() || page.shell->isInFront());
+}
+
+void TerminalPanel::writeCommand(const QString &command, const QString &folder, const QString &from,
+                                 const std::function<void(const QString &error)> &done)
+{
+    if (const QString problem = problemWith(command); !problem.isEmpty()) {
+        done(problem);
+        return;
+    } else if (!QFileInfo(folder).isDir()) {
+        done(u"The folder %1 does not exist"_s.arg(folder));
+        return;
+    } else if (mWriting || std::any_of(mPages.cbegin(), mPages.cend(), [](const Page &page) { return !page.writtenBy.isEmpty(); })) {
+        done(u"There is a command already that the user did not run or remove yet. Only one can wait for them."_s);
+        return;
+    }
+
+    int index = 0;
+    while (index < mPages.size() && (mPages[index].folder != folder || !isUntouched(mPages[index]))) {
+        index++;
+    }
+    if (index == mPages.size()) {
+        QString repo;
+        for (const Repo *one : mModel->repos()) {
+            if ((folder == one->path() || folder.startsWith(one->path() + u'/')) && one->path().size() > repo.size()) {
+                repo = one->path();
+            }
+        }
+        add(repo, folder);
+    }
+    Terminal *terminal = mPages[index].terminal;
+    const bool isNew = !mPages[index].shell->isStarted();
+    if (mStack->isAncestorOf(window()->focusWidget())) {
+        mTabs->setTabTextColor(index, colors().accentText); // The user types in another one, which stays in front
+        start(index);
+    } else {
+        mTabs->setCurrentIndex(index);
+        setOpen(true, false);
+    }
+
+    // When the shell has written its prompt
+    mWriting = new QTimer(terminal);
+    mWriting->setSingleShot(true);
+    connect(mPages[index].shell, &Shell::received, mWriting, [timer = mWriting.data()]() { timer->start(quietMs); });
+    connect(mWriting, &QTimer::timeout, this, [this, terminal, command, from, done, timer = mWriting.data()]() {
+        timer->deleteLater();
+        mWriting = nullptr;
+        const int now = find(terminal);
+        if (now < 0) {
+            done(u"The terminal was closed"_s);
+            return;
+        }
+        Page &page = mPages[now];
+        if (!isUntouched(page) || !page.shell->isStarted()) {
+            done(u"The user or a program uses the terminal now, so nothing was written. Try again."_s);
+            return;
+        }
+        terminal->paste(command.trimmed());
+        page.writtenBy = from;
+        updatePages();
+        done(QString());
+    });
+    mWriting->start(isNew ? shellStartMs : quietMs);
 }
 
 bool TerminalPanel::mayEnd(const QString &question)

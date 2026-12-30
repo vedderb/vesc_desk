@@ -80,7 +80,7 @@ written before **Save** (Ctrl+S), but what is not saved is still there after a r
 is loaded again, and you are asked first when you changed it too.
 
 To open Markdown from the file manager, choose **Add to the Application Menu** in the menu on Linux and answer yes to the question
-about it. On Windows choose RepoWatch with **Open with** for a `.md` file.
+about it. The same place takes it out again. On Windows choose RepoWatch with **Open with** for a `.md` file.
 
 ![A page and its text](doc/page.png)
 
@@ -124,7 +124,8 @@ each in its own terminal. They start when you see that terminal, so that many of
 session it was, the latest one of the folder is used.
 
 They run what other Linux terminals do, also Claude Code, Codex and editors such as vim. **Ask** can send to an agent that runs in
-one: the text is written there, and you press Enter.
+one: the text is written there, and you press Enter. Agents can write a command in a terminal too when **Agents** is on. It says who
+wrote it, and it only runs when you press Enter, so read it first.
 
 ![A terminal below the changes](doc/terminal.png)
 
@@ -189,6 +190,7 @@ repowatch status                 What the user sees: file, lines, selection and 
 repowatch show src/net.cpp:120-134 --note "The retry is here" src/net.h:20 --note "The limit"
 repowatch show src               The changes in this folder, and only those. With . all of the repository again
 repowatch screenshot             A picture of the window, when the user means something that they see
+repowatch type "make test"       Writes a command in a terminal, in the folder that you are in. The user reads it and presses Enter
 repowatch wait                   Ends when the user sends something, and prints it
 ```
 
@@ -201,7 +203,8 @@ repowatch wait                   Ends when the user sends something, and prints 
 To improve the search of RepoWatch itself, start with `repowatch log`.
 
 The commands talk to the window over a local socket that only the same user can open. They can change what the window shows, but
-not files or repositories, and they can not run anything. `repowatch page.md` opens a page for the user to read.
+not files or repositories, and they can not run anything. A command from `type` is only written at the prompt of a terminal that nobody
+used yet, and RepoWatch refuses one with more than a line or with characters that can not be seen. `repowatch page.md` opens a page for the user to read.
 
 ## Build it
 

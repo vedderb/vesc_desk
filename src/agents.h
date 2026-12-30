@@ -67,6 +67,7 @@ signals:
 private:
     void show(QLocalSocket *socket, const QString &name, const QJsonArray &places, bool onlyAdd);
     QString status() const;
+    void writeCommand(QLocalSocket *socket, const QString &name, const QJsonObject &request);
     void sendPicture(QLocalSocket *socket, const QString &name);
     QString command(const QString &name) const; // The whole command line
 

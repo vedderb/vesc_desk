@@ -126,7 +126,7 @@ QString socketPath()
 
 bool isAgentCommand(const QString &name)
 {
-    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"screenshot"_s, u"check"_s, u"log"_s}.contains(name);
+    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"screenshot"_s, u"type"_s, u"check"_s, u"log"_s}.contains(name);
 }
 
 QString helpText(const QString &program)
@@ -151,7 +151,7 @@ relative to the file. The text after it says what the repository is, for the use
   %1 log                Where the logs of what the user did are, and the searches that did not find the right thing at
                                once. For who improves this program. The user can turn it off on the Home tab.
 
-Commands for agents. They change what the window shows, never a file or a repository. They go to the tab that has the
+Commands for agents. They change what the window shows, never a file or a repository, and they can not run anything. They go to the tab that has the
 repository that you are in, and the user has to allow them there with Agents.
 
   %1 show <place>...    Show one or more places, with notes that the user can step through.
@@ -165,6 +165,8 @@ repository that you are in, and the user has to allow them there with Agents.
   %1 screenshot         Take a picture of the window with its dialogs and menus, and print the name of the file. For when
                                the user means something that they see. They have to allow it with Pictures. Remove the file
                                when it is not needed any more.
+  %1 type "<command>"   Write a command in a terminal of the window, in the folder that you are in. It is not run: the user
+                               reads it and presses Enter, and you do not see what it writes. One line, and one at a time.
   %1 add <folder>...    Add repositories or worktrees to the list
   %1 clear              Remove the places that were shown
   %1 wait               Wait until the user sends something from the window, print it and end. Run it in the
@@ -233,6 +235,7 @@ int runAgentCommand(const QStringList &arguments)
     QString tab;
     QString name = qEnvironmentVariableIsSet("CLAUDECODE") ? u"Claude"_s : u"An agent"_s;
     QJsonArray places;
+    QString toType;
 
     // file, file:12 or file:12-34
     static const QRegularExpression range(u"^(.*?):(\\d+)(?:[-:](\\d+))?$"_s);
@@ -261,6 +264,11 @@ int runAgentCommand(const QStringList &arguments)
             }
         } else if (command == "attach"_L1) {
             tab = argument;
+        } else if (command == "type"_L1) {
+            if (!toType.isEmpty()) {
+                return fail(u"The whole command has to be one argument, in quotes"_s);
+            }
+            toType = argument;
         } else {
             QString path = argument;
             QJsonObject place;
@@ -278,6 +286,10 @@ int runAgentCommand(const QStringList &arguments)
         return fail(u"%1 needs a file or a folder. See --help."_s.arg(command));
     }
 
+    if (command == "type"_L1 && toType.isEmpty()) {
+        return fail(u"type needs a command. See --help."_s);
+    }
+
     QLocalSocket socket;
     QJsonObject answer;
     QElapsedTimer sinceRestart;
@@ -291,7 +303,7 @@ int runAgentCommand(const QStringList &arguments)
             return fail(connectError(socket.error()));
         }
         answer = ask(socket, {{u"command"_s, command}, {u"name"_s, name}, {u"folder"_s, folder}, {u"tab"_s, tab},
-                              {u"places"_s, places}},
+                              {u"places"_s, places}, {u"text"_s, toType}},
                      command == "wait"_L1 ? -1 : answerMs);
         if (answer.value("restart"_L1).toBool()) { // The window is there again in a moment
             sinceRestart.start();

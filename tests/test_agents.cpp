@@ -193,6 +193,30 @@ private slots:
         QTRY_VERIFY(!repo->file(u"doc/a/new.txt"_s));
     }
 
+    void typeCommand()
+    {
+        QVERIFY(shell(program(u"type"_s)).err.contains(u"needs a command"_s));
+        QVERIFY(shell(program(u"type touch made"_s)).err.contains(u"one argument"_s));
+        const Output wrong = shell(program(u"type \"$(printf 'touch made\\nls')\""_s));
+        QCOMPARE(wrong.code, 1);
+        QVERIFY(wrong.err.contains(u"U+000A"_s));
+        const Output output = shell(program(u"type 'touch made'"_s));
+#ifdef HAS_TERMINAL
+        QCOMPARE(output.err, QString());
+        QCOMPARE(output.code, 0);
+        QVERIFY(output.out.contains(u"only the user can run it"_s));
+        QVERIFY(mWindow->agents()->lastAction().contains(u"Tester"_s));
+        QTest::qWait(300);
+        QVERIFY(!QFile::exists(mRepo->path + u"/made"_s));
+        QCOMPARE(shell(program(u"type ls"_s)).code, 1); // The first one waits
+#else
+        QCOMPARE(output.code, 1);
+#endif
+        mWindow->agents()->setAllowed(false);
+        QVERIFY(shell(program(u"type ls"_s)).err.contains(u"not allowed"_s));
+        mWindow->agents()->setAllowed(true);
+    }
+
     // Only with a box of its own, and never of another tab
     void pictures()
     {
