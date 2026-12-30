@@ -41,6 +41,7 @@ const QHash<QString, QByteArray> &paths()
         {u"leave"_s, "M14 4h6v16h-6M15 12H4M8 8l-4 4l4 4"},
         {u"eye"_s, "M2 12c3-5 6.500-7 10-7s7 2 10 7c-3 5-6.500 7-10 7s-7-2-10-7zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0"},
         {u"pin"_s, "M8.500 3h7M10 3v6l-3 4.500h10L14 9V3M12 13.500V21"},
+        {u"camera"_s, "M3 7.500h4.500L9 5h6l1.500 2.500H21V19H3zM8.500 13a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0"},
         {u"close"_s, "M6 6l12 12M18 6L6 18"},
         {u"commits"_s, "M8.500 12a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0M12 2.500v6M12 15.500v6"},
         {u"terminal"_s, "M3 4.500h18v15H3zM7 9.500l3 2.500l-3 2.500M12.500 15H17"},
@@ -83,9 +84,14 @@ void drawSymbol(QPainter *painter, const QRectF &rect, const QString &name, cons
 QIcon symbolIcon(const QString &name)
 {
     constexpr int size = 64; // It is made smaller
-    QPixmap pixmap(size, size);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    drawSymbol(&painter, QRectF(0, 0, size, size), name, colors().title);
-    return QIcon(pixmap);
+    QIcon icon;
+    for (const QIcon::State state : {QIcon::Off, QIcon::On}) { // On for buttons that are checked
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        drawSymbol(&painter, QRectF(0, 0, size, size), name, state == QIcon::On ? colors().accentText : colors().title);
+        painter.end();
+        icon.addPixmap(pixmap, QIcon::Normal, state);
+    }
+    return icon;
 }

@@ -794,6 +794,29 @@ private slots:
         QTRY_COMPARE(model->rowCount(), 4);
     }
 
+    // Next to the last tab, also right after a start
+    void addButton()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"a.md"_s, "a\n");
+        repo.commit();
+        {
+            MainWindow main;
+            main.show();
+            main.open({repo.path});
+            main.open({repo.path + u"/a.md"_s});
+            QTest::qWait(100);
+        }
+        MainWindow main;
+        main.show();
+        const auto *tabs = main.findChild<QTabBar *>(u"workspaces"_s);
+        const auto *add = main.findChild<QToolButton *>(u"addTab"_s);
+        QCOMPARE(tabs->count(), 3);
+        QTRY_COMPARE(tabs->width(), tabs->sizeHint().width());
+        QVERIFY(add->x() - tabs->geometry().right() <= 6);
+    }
+
     void review()
     {
         TempHome home;

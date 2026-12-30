@@ -33,6 +33,7 @@ public:
 protected:
     void changeEvent(QEvent *event) override;
     void tabInserted(int index) override;
+    void tabLayoutChange() override { updateGeometry(); } // Or what is next to it stays where it was
 
 private:
     void sizeButton(int index);

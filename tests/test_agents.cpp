@@ -27,7 +27,6 @@
 #include "temprepo.h"
 #include <QLabel>
 #include <QSettings>
-#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDialog>
@@ -167,11 +166,11 @@ private slots:
     // Only with a box of its own, and never of another tab
     void pictures()
     {
-        QCheckBox *allow = nullptr;
-        for (QCheckBox *box : mWindow->findChildren<QCheckBox *>()) {
-            allow = box->text() == u"Pictures"_s ? box : allow;
+        QPushButton *allow = nullptr;
+        for (QPushButton *box : mWindow->findChildren<QPushButton *>()) {
+            allow = box->accessibleName() == u"Pictures"_s ? box : allow;
         }
-        QVERIFY(allow && allow->isVisible() && !allow->isChecked());
+        QVERIFY(allow && allow->isEnabled() && !allow->isChecked());
         Output output = shell(program(u"screenshot"_s));
         QCOMPARE(output.code, 1);
         QVERIFY(output.out.isEmpty() && output.err.contains(u"has not allowed pictures"_s));
@@ -205,13 +204,16 @@ private slots:
     {
         mWindow->agents()->setAllowed(false);
         mMain->activateWindow();
-        const auto boxes = mWindow->findChildren<QCheckBox *>();
-        const auto box = std::find_if(boxes.cbegin(), boxes.cend(), [](const QCheckBox *one) { return one->text() == u"Agents"_s; });
+        const auto boxes = mWindow->findChildren<QPushButton *>();
+        const auto box = std::find_if(boxes.cbegin(), boxes.cend(), [](const QPushButton *one) { return one->accessibleName() == u"Agents"_s; });
         QVERIFY(box != boxes.cend());
         QTRY_VERIFY(QApplication::focusWidget());
         QVERIFY(!qobject_cast<QAbstractButton *>(QApplication::focusWidget()));
+        const QPoint before = (*box)->pos();
         QTest::mouseClick(*box, Qt::LeftButton, {}, QPoint(8, (*box)->height() / 2));
         QVERIFY(mWindow->agents()->allowed());
+        QTest::qWait(50);
+        QCOMPARE((*box)->pos(), before); // Nothing moves away below the mouse
         QVERIFY(!(*box)->hasFocus());
         QTest::keyClick(QApplication::focusWidget(), Qt::Key_Space);
         QVERIFY(mWindow->agents()->allowed());
@@ -242,7 +244,7 @@ private slots:
         copy.findChild<QPlainTextEdit *>()->setPlainText(u"Make this faster"_s);
         button->click();
         QVERIFY(hint->text().contains(u"not sent"_s));
-        QVERIFY(mWindow->findChildren<QCheckBox *>().size() > 0);
+        QVERIFY(mWindow->findChildren<QPushButton *>().size() > 0);
         const QString text = QGuiApplication::clipboard()->text();
         QVERIFY(text.startsWith(u"Make this faster\n\n"_s));
         QVERIFY(text.contains(u"- %1/src/net.cpp lines 10-12\n  the whole file as it is now\n  repository %1, working branch main\n"_s.arg(mRepo->path)));

@@ -107,7 +107,7 @@ them to an agent, with the lines that they are about.
 the clipboard for any other one, with how it can connect. You paste it there yourself, which the dialog tells you. Both say what you look at: the repository, the branch, what it is
 compared with, the file, the lines and the text that you selected.
 
-**Pictures** beside it lets them take pictures of this window too, so that you can say "this button looks wrong". It is off until
+**Pictures**, the camera beside it, lets them take pictures of this window too, so that you can say "this button looks wrong". It is off until
 you turn it on, as a picture has everything in the window, also terminals and comments that you did not send. They only get one while this tab
 is shown, and the line at the bottom left says when it was taken.
 

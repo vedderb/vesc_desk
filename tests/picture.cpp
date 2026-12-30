@@ -119,6 +119,11 @@ int main(int argc, char *argv[])
         }
     }
 
+    window.agents()->setAllowed(true);
+    QTest::qWait(200);
+    window.grab(QRect(0, 0, 400, 60)).save(to + u"bar.png"_s);
+    window.agents()->setAllowed(false);
+
     // Only one folder, with the menu for it
     {
         QMenu menu;

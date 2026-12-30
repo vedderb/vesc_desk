@@ -30,7 +30,6 @@
 #include <QWidget>
 
 class CommentPanel;
-class QCheckBox;
 class QLabel;
 class QMenu;
 class PageTab;
@@ -111,6 +110,7 @@ private:
     void showContextMenu(const QPoint &pos);
     void showListMenu(); // What the list has, and in which order
     void addFolderActions(QMenu *menu, Repo *repo, const QString &path); // To see only the folders that a file is in
+    void updateSymbols(); // In the colors of now
     void updateFolders(); // The rows that say which repositories only show one
     void addAges(QMenu *menu); // After which files are older ones
     void setOrder(const ListOrder &order);
@@ -145,7 +145,7 @@ private:
     TerminalPanel *mTerminals = nullptr;
     QTreeView *mTree;
     QPushButton *mView;
-    QCheckBox *mFollow;
+    QPushButton *mFollow;
     QPushButton *mReviewButton;
     ReviewPanel *mReview;
     QWidget *mFolders;
@@ -155,8 +155,8 @@ private:
     Viewer *mViewer;
 
     Agents *mAgents;
-    QCheckBox *mAllowAgents;
-    QCheckBox *mAllowPictures; // Only shown when agents are allowed
+    QPushButton *mAllowAgents;
+    QPushButton *mAllowPictures; // Only for when agents are allowed
     QLabel *mAgentStatus;
     QWidget *mAskedBar; // When an agent that is not allowed yet wants something
     QLabel *mAsked;

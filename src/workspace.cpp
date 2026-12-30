@@ -41,7 +41,6 @@
 #include <QActionGroup>
 #include <QAction>
 #include <QApplication>
-#include <QCheckBox>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDateTime>
@@ -109,6 +108,50 @@ Location readLocation(const QSettings &settings, const QList<Repo *> &repos)
     location.top = settings.value("top"_L1, -1).toInt();
     return location;
 }
+
+// The buttons above the list. Those that also have a symbol show only that when the list is narrow.
+class ListBar : public QWidget
+{
+public:
+    explicit ListBar(const QList<QPushButton *> &buttons) : mButtons(buttons)
+    {
+        for (const QPushButton *button : mButtons) {
+            mTexts.append(button->text());
+        }
+    }
+    QSize minimumSizeHint() const override { return {fullWidth() - textWidth(), layout()->minimumSize().height()}; }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        const bool done = QWidget::event(event);
+        if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
+            const bool fits = width() >= fullWidth();
+            if (fits != mHasTexts) {
+                mHasTexts = fits;
+                for (int i = 0; i < mButtons.size(); i++) {
+                    mButtons[i]->setText(fits ? mTexts[i] : QString());
+                }
+            }
+        }
+        return done;
+    }
+
+private:
+    int textWidth() const
+    {
+        int width = 0;
+        for (int i = 0; i < mButtons.size(); i++) {
+            width += mButtons[i]->isHidden() ? 0 : mButtons[i]->fontMetrics().size(Qt::TextShowMnemonic, mTexts[i]).width();
+        }
+        return width;
+    }
+    int fullWidth() const { return layout()->minimumSize().width() + (mHasTexts ? 0 : textWidth()); }
+
+    QList<QPushButton *> mButtons;
+    QStringList mTexts;
+    bool mHasTexts = true;
+};
 }
 
 Workspace::Workspace(const QString &stateFile, QWidget *parent)
@@ -122,11 +165,12 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     auto *add = new QPushButton(tr("Add…"));
     add->setToolTip(tr("Add a git repository or a worktree. A folder can be dropped on the window too."));
     mView = new QPushButton;
-    mView->setIcon(symbolIcon(u"sliders"_s));
     mView->setAccessibleName(tr("View"));
     mView->setToolTip(tr("The order of the files, which ones are older, and whether those that git does not track are listed"));
-    mFollow = new QCheckBox(tr("Follow"));
-    mFollow->setToolTip(tr("Go to the file that was just changed. This turns off when you select or scroll something (Ctrl+L)."));
+    mFollow = new QPushButton(tr("Follow"));
+    mFollow->setAccessibleName(mFollow->text());
+    mFollow->setCheckable(true);
+    mFollow->setToolTip(tr("Follow: go to the file that was just changed. This turns off when you select or scroll something (Ctrl+L)."));
 
     mReviewButton = new QPushButton(tr("Review"));
     mReviewButton->setCheckable(true);
@@ -146,12 +190,16 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     mViewer = new Viewer;
     makeMenu();
 
-    mAllowAgents = new QCheckBox(tr("Agents"));
-    mAllowAgents->setToolTip(tr("Let agents on this computer see what is open here and show you places in this window"));
-    mAllowPictures = new QCheckBox(tr("Pictures"));
-    mAllowPictures->setToolTip(tr("Let agents also take pictures of this window, so that you can talk about what you see.\n"
+    mAllowAgents = new QPushButton(tr("Agents"));
+    mAllowAgents->setAccessibleName(mAllowAgents->text());
+    mAllowAgents->setCheckable(true);
+    mAllowAgents->setToolTip(tr("Agents: let those on this computer see what is open here and show you places in this window"));
+    mAllowPictures = new QPushButton;
+    mAllowPictures->setAccessibleName(tr("Pictures"));
+    mAllowPictures->setCheckable(true);
+    mAllowPictures->setEnabled(false); // Always there, so that nothing moves
+    mAllowPictures->setToolTip(tr("Pictures: let agents also take pictures of this window, so that you can talk about what you see. For this Agents has to be on.\n"
                                   "They show everything in it while this tab is open, also comments that you did not send."));
-    mAllowPictures->hide();
     mAgentStatus = new QLabel;
     mAgentStatus->setObjectName(u"agents"_s);
     mAgentStatus->setContentsMargins(6, 2, 6, 2);
@@ -177,7 +225,8 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
 
     auto *left = new QWidget;
     auto *leftLayout = new QVBoxLayout(left);
-    auto *leftBar = new QHBoxLayout;
+    auto *listBar = new ListBar({mFollow, mAllowAgents});
+    auto *leftBar = new QHBoxLayout(listBar);
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(0);
     leftBar->setContentsMargins(4, 2, 4, 2);
@@ -186,12 +235,10 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     leftBar->addWidget(mReviewButton);
     leftBar->addWidget(mView);
     leftBar->addStretch();
+    leftBar->addWidget(mFollow); // Is not there in a review, and the others stay where they are then
     leftBar->addWidget(mAllowAgents);
-    leftBar->addSpacing(6);
     leftBar->addWidget(mAllowPictures);
-    leftBar->addSpacing(6);
-    leftBar->addWidget(mFollow);
-    leftLayout->addLayout(leftBar);
+    leftLayout->addWidget(listBar);
     mFolders = new QWidget;
     mFolders->setObjectName(u"onlyFolders"_s);
     mFolders->setAttribute(Qt::WA_StyledBackground);
@@ -208,13 +255,13 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     leftLayout->addWidget(mCommentPanel, 1);
     leftLayout->addWidget(mAgentStatus);
 
-    mSplitter = new SideSplitter(380);
+    mSplitter = new SideSplitter(390);
     mSplitter->addWidget(left);
     mRight = new QStackedWidget;
     mRight->addWidget(mViewer);
     mSplitter->addWidget(mRight);
     mSplitter->setStretchFactor(1, 1);
-    mSplitter->setSizes({380, 820});
+    mSplitter->setSizes({390, 810});
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -239,7 +286,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
 
     connect(add, &QPushButton::clicked, this, &Workspace::chooseFolder);
     connect(mView, &QPushButton::clicked, this, &Workspace::showListMenu);
-    connect(mFollow, &QCheckBox::toggled, this, [this](bool on) {
+    connect(mFollow, &QPushButton::toggled, this, [this](bool on) {
         if (on) {
             goToNewest(false);
         } else {
@@ -325,16 +372,16 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     });
 
     mAgents = new Agents(tabIdFor(stateFile), this);
-    connect(mAllowPictures, &QCheckBox::toggled, this, [this](bool on) {
+    connect(mAllowPictures, &QPushButton::toggled, this, [this](bool on) {
         mAgents->setPicturesAllowed(on);
         save();
     });
-    connect(mAllowAgents, &QCheckBox::toggled, this, [this](bool on) {
+    connect(mAllowAgents, &QPushButton::toggled, this, [this](bool on) {
         if (!mLoading) {
             ActionLog::add(u"agents"_s, {{u"allowed"_s, on}});
         }
         mAgents->setAllowed(on);
-        mAllowPictures->setVisible(on);
+        mAllowPictures->setEnabled(on);
         mAskedBar->hide();
         save();
     });
@@ -396,6 +443,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         setReviewing(true);
         mDescriptionWanted = mSettings.value("describing"_L1).toBool(); // When the branch is known
     }
+    updateSymbols();
     updateFolders();
     updateAgents();
     // A click on a button does not take the keyboard, or the next space would press it again. The Tab key still goes there.
@@ -1022,6 +1070,14 @@ void Workspace::refresh()
     }
 }
 
+void Workspace::updateSymbols()
+{
+    mView->setIcon(symbolIcon(u"sliders"_s));
+    mFollow->setIcon(symbolIcon(u"eye"_s));
+    mAllowAgents->setIcon(symbolIcon(u"agent"_s));
+    mAllowPictures->setIcon(symbolIcon(u"camera"_s));
+}
+
 void Workspace::colorsChanged()
 {
     mTree->viewport()->update();
@@ -1029,7 +1085,7 @@ void Workspace::colorsChanged()
 #ifdef HAS_TERMINAL
     mTerminals->colorsChanged();
 #endif
-    mView->setIcon(symbolIcon(u"sliders"_s));
+    updateSymbols();
     updateFolders();
     if (mDescription) {
         mDescription->colorsChanged();
