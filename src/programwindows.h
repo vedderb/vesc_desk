@@ -81,6 +81,7 @@ public:
     // For a new terminal that is asked for from there. It can take a moment. What it gets is empty when the windows can not be
     // shown there, and then they open here.
     void prepare(const QString &computer, const std::function<void(const QProcessEnvironment &environment)> &start);
+    bool canShow(const QString &computer) const;
     bool has(qint64 process) const; // Whether the windows of a shell are shown by this
     void show(const QString &computer); // The user typed there. Empty for this one.
     void keep(); // Goes on in the program that replaces this one
@@ -91,6 +92,7 @@ private:
         QPointer<MessageLink> link;
         bool isKnown = false; // Whether it can
         bool canShow = false;
+        int dpi = 0; // For the text of the programs. 0 when it did not tell that.
         QPointer<WindowBridge> bridge = {};
     };
 
@@ -103,7 +105,7 @@ private:
 
     void tell(const Computer &computer); // What is missing here
     void startWaiting(); // When it is known where their windows can be
-    void startServer();
+    void startServer(int dpi);
     void end();
 
     Xpra *mXpra = nullptr; // When it was needed
@@ -123,7 +125,7 @@ class WindowClient : public QObject
     Q_OBJECT
 
 public:
-    WindowClient(MessageLink *link, const QString &computer, Xpra *xpra, QObject *parent);
+    WindowClient(MessageLink *link, const QString &computer, Xpra *xpra, int textSize, QObject *parent);
     ~WindowClient() override;
 
     bool handle(MessageLink::Type type, const QByteArray &bytes);
@@ -131,15 +133,21 @@ public:
     QString problemThere() const { return mProblemThere; }
     QString commandThere() const { return mCommandThere; }
 
+    // The size of the text in the programs, in percent. 0 is that of this computer. Many programs only look at it when they start.
+    void setTextSize(int percent);
+    static int usualTextSize();
+
 signals:
     void changed(); // What is missing
 
 private:
+    void tell();
     void show(bool shown);
 
     MessageLink *mLink;
     const Xpra *mXpra;
     QString mComputer;
+    int mTextSize;
     bool mIsKnownThere = false;
     QTemporaryDir mFolder; // Only this user can open the socket in it
     QLocalServer *mServer = nullptr;

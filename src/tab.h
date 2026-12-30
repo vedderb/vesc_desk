@@ -43,6 +43,7 @@ public:
     virtual bool mayClose() { return true; } // The user can be asked
     virtual bool mayEnd() { return true; } // The same when the program ends, where nothing that is written gets lost
     virtual const Commands &commands() const { return mCommands; }
+    virtual QList<Commands::Entry> menu() const { return commands().entries(); }
 
     // For the same tab in a window on another computer, see SharedTab
     virtual QVariantMap shared() { return {}; }

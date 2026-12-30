@@ -323,10 +323,14 @@ This is done with [Xpra](https://xpra.org), which has to be installed on both co
 button with a window beside the terminals that says where, and has the command that installs it. The package also turns on a service
 that can be reached from the network. RepoWatch does not need it, so the command turns that off first.
 
-- **It works in new terminals** that you open on the other computer. Programs in those that you opened on the work computer, or before
-  Xpra was installed, open on the work computer. The tooltip of the tab of a terminal says where they open.
+- **The terminals open programs where you are.** A small window in the tab of a terminal says that it does. When you open the terminals
+  on the other computer, those that were opened on the work computer are cleared and get a new shell in the same folder for that.
+  One where something runs, or where a command is half written, stays as it is until that is done. **One per Repository** does it at
+  once, and asks before it ends a program.
 - **The windows follow you.** They are on the computer where you typed in such a terminal last, also when you come back to the work
   computer. They all move together.
+- **Their text is as large as on this computer.** The menu in the upper left corner has other sizes, in **Text Size in Programs**.
+  Many programs only look at that when they start, so start them again after a change.
 - **The programs go on** when the connection is lost and when RepoWatch is restarted, and their windows come back after that. When
   RepoWatch is closed on the work computer they are closed with it, after a question with the titles of the windows.
 - **Some programs only run once**, such as Nautilus and most browsers. When one is open on the work computer already, the new window

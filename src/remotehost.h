@@ -40,6 +40,7 @@
 class MainWindow;
 class Repo;
 class Tab;
+class Shell;
 class Terminal;
 class TerminalPanel;
 class Workspace;
@@ -78,6 +79,7 @@ private:
     struct Watched {
         qint64 notTaken = 0; // Bytes of output that are on the way
         bool needsScreen = true;
+        QSize cells = {}; // That there is room for
         QElapsedTimer sinceScreen = {};
     };
     struct Client {
@@ -87,8 +89,10 @@ private:
         QString id; // Of its tab, also when it connects again
         QElapsedTimer sinceAlive = {};
         QMap<int, Watched> watched = {}; // The ID of the terminal
+        QSet<int> toMove = {}; // Terminals that open their windows there when nothing runs in them any more
         QList<RemoteTerminal> told = {}; // The last list that it got
         QList<RemotePlace> places = {}; // The same for the tabs
+        QStringList notOnePerRepo = {};
         QList<RemotePlace> before = {};
         QHash<QString, SharedPeer> open = {}; // The tabs that it shows
         QHash<quint32, CancelFlag> questions = {}; // That are not answered yet
@@ -111,6 +115,10 @@ private:
     int idOf(Terminal *terminal, TerminalPanel *panel);
     void setOwner(int id, const QString &owner, QSize cells);
     void moveWindows(int id, const QString &to); // Those of the programs in it are where the user types
+    void moveTerminal(const QString &client, int id, bool always); // It gets a new shell, with its windows there
+    bool isGoodFor(const QString &client, const Shell *shell) const; // As its windows open there, or can not
+    QStringList notOnePerRepo(const Client *client) const; // Tabs, also when windows of a terminal do not open there
+    void listen(int id); // To what its shell writes
     void openTerminal(Client *client, Workspace *tab, const QString &repo, const QString &agent, const QString &folder);
     Client *find(const QString &client) const;
     void sendOutput(int id, const QByteArray &bytes);

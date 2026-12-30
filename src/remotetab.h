@@ -72,6 +72,7 @@ public:
     void colorsChanged() override;
     void zoomChanged() override;
     const Commands &commands() const override;
+    QList<Commands::Entry> menu() const override;
 
     void connectNow(bool canAsk); // Without that it only works with keys
     Tab *front() const; // None until it is there
@@ -146,6 +147,10 @@ private:
     void placeChats();
     void updateWindows(); // The button that tells what is missing for windows of programs
     void showWindowsHelp();
+    void bringWindows(); // Of the terminals that are shown
+    int programTextSize() const; // In percent, 0 for that of this computer
+    void setProgramTextSize(int percent);
+    void stepProgramTextSize(int step);
     void openInProgram(const QString &path);
 
     QString mFile;
@@ -155,7 +160,13 @@ private:
     QToolButton *mAddPlace;
     TabBar *mTabs; // The terminals of the one in front
     QToolButton *mAdd;
-    QToolButton *mWindowsHelp;
+    QToolButton *mOnePerRepo;
+    QStringList mNotOnePerRepo; // Tabs where a repository has no terminal or several
+    QSet<QString> mBrought; // The tabs where that was done. Not again when a connection was lost, as the user can be at the other one then.
+    QToolButton *mWindowsHelp; // When something is missing
+    Commands mProgramCommands{this}; // For programs that have their windows here
+    QAction *mProgramText;
+    QTimer mProgramTextTimer; // The windows go away for a moment, which is only needed once for several steps
     QLabel *mState;
     QPushButton *mUpdate; // When one of the two programs is newer
     QPushButton *mConnect;

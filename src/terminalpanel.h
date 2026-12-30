@@ -90,6 +90,12 @@ public:
     void noticeUse(const Terminal *terminal); // The user typed in it, here or there
     Terminal *addShared(const Terminal *terminal, const QProcessEnvironment &environment);
     void closeShared(const Terminal *terminal, const QString &program); // Not when another program runs in it than the user knows
+    bool isOnePerRepo() const;
+    // Closes the others when the user knows what runs in them, which is the result otherwise. One that is good stays, and what runs
+    // in the one that stays is told too when it is not.
+    QString closeOthers(const QString &known, const std::function<bool(const Shell *shell)> &isGood = {});
+    bool isIdle(const Terminal *terminal) const;
+    void renew(const Terminal *terminal, const QProcessEnvironment &environment); // Empty, with a new shell in the same folder
     Terminal *sharedFor(const QString &repo, const QProcessEnvironment &environment); // Any one when it is empty
     FileLink find(const Terminal *terminal, const QString &link) const; // That the program in it wrote
     QString endQuestion(const QString &question, const QStringList &chats); // When programs run or chats work, and empty otherwise
@@ -117,6 +123,7 @@ private:
     };
 
     void add(const QString &repo, const QString &folder, int at = -1, const QProcessEnvironment &environment = {});
+    Shell *makeShell(Terminal *terminal, const QProcessEnvironment &environment);
     void point(const Terminal *terminal); // Out that it wants something, when it can not be seen
     QString folderOf(const Page &page) const; // Where it is now
     void addBeside(); // Where the current one is
@@ -131,7 +138,6 @@ private:
     bool isUntouched(const Page &page) const; // The user did not type in it and nothing runs in it
     int findUntouched(const QString &folder, const QWidget *except = nullptr) const; // That was opened there. -1 when there is none.
     QString programIn(const Page &page) const; // That runs now. Empty when the shell waits for a command.
-    bool isOnePerRepo() const;
     void updateInBackground(); // Without those that ended
 
     const RepoModel *mModel;

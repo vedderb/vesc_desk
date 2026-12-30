@@ -18,10 +18,13 @@
     */
 
 #include "agentserver.h"
+#include "mainmenu.h"
 #include "mainwindow.h"
+#include "programwindows.h"
 #include "remotehost.h"
 #include "remotetab.h"
 #include "repomodel.h"
+#include "tabbar.h"
 #include "temprepo.h"
 #include "terminal.h"
 #include "terminalpanel.h"
@@ -67,14 +70,14 @@ private:
         QTest::keyClick(terminal, Qt::Key_Return);
     }
     static bool has(const Terminal *terminal, const QString &line) { return terminal && terminal->text().split(u'\n').contains(line); }
-    static qsizetype running(const QString &what) // Of this test, as others run at the same time
+    static qsizetype running(const QString &what, const QString &option = QString()) // Of this test, as others run at the same time
     {
         QProcess ps;
         ps.start(u"ps"_s, {u"-ww"_s, u"-o"_s, u"stat,args"_s, u"--ppid"_s, QString::number(QCoreApplication::applicationPid())});
         ps.waitForFinished();
         const QStringList lines = QString::fromUtf8(ps.readAllStandardOutput()).split(u'\n');
         return std::count_if(lines.cbegin(), lines.cend(), [&](const QString &line) {
-            return !line.startsWith(u'Z') && line.contains("xpra "_L1 + what) && !line.contains("/bin/sh"_L1);
+            return !line.startsWith(u'Z') && line.contains("xpra "_L1 + what) && line.contains(option) && !line.contains("/bin/sh"_L1);
         });
     }
     static void stop(const QString &what)
@@ -102,6 +105,13 @@ private:
         QTRY_VERIFY(mTab->current() != before);
         QTRY_COMPARE(log().size(), shown + 1);
         QCOMPARE(log().last(), u"shown @title@ on desk"_s); // All of the bytes went both ways
+    }
+    void cut() // It connects again by itself
+    {
+        QFile file(mDir.path() + u"/pid"_s);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QProcess::execute(u"kill"_s, {QString::fromUtf8(file.readAll()).trimmed()});
+        QTRY_VERIFY(!mTab->isConnected());
     }
     QToolButton *help() const
     {
@@ -218,7 +228,9 @@ private slots:
         QVERIFY(!old.isReady());
         QVERIFY(QFile::remove(xpra()) && install());
         QTRY_VERIFY_WITH_TIMEOUT(!help()->isVisible(), 12000);
-        QCOMPARE(running(u"seamless"_s), 0); // Not before it is used
+        QTRY_COMPARE(running(u"seamless"_s), 1); // The terminal that is shown uses it now
+        type(mTab->current(), u"echo then $DISPLAY"_s);
+        QTRY_VERIFY(mTab->current()->text().contains(u"then :1"_s));
     }
 
     void shownThere()
@@ -235,6 +247,140 @@ private slots:
         QTRY_COMPARE(log(), QStringList{u"shown @title@ on desk"_s});
         QCOMPARE(running(u"seamless"_s), 1);
         QCOMPARE(running(u"attach"_s), 1);
+    }
+
+    void textSize()
+    {
+        QVERIFY(install());
+        connectThere();
+        openTerminal();
+        const int usual = WindowClient::usualTextSize();
+        QCOMPARE(running(u"seamless"_s, u"--dpi=%1 "_s.arg(qRound(usual * 0.96))), 1); // For the first program
+        QCOMPARE(running(u"attach"_s, u"--dpi"_s), 0); // It knows its own screen, also when that changes
+
+        // It is in the menu of the window
+        auto click = [&](int button) {
+            const QList<Commands::Entry> entries = mTab->menu();
+            QCOMPARE(entries.last().text, u"Text Size in Programs"_s);
+            MenuRow row(entries.last());
+            const QList<QToolButton *> buttons = row.findChildren<QToolButton *>();
+            QCOMPARE(buttons.size(), 3);
+            buttons[button]->click();
+        };
+        auto shown = [this]() { return mTab->menu().last().middle->iconText(); };
+        QCOMPARE(shown(), u"%1 %"_s.arg(usual));
+        QCOMPARE(usual, 100);
+        click(2);
+        click(2);
+        QCOMPARE(shown(), u"150 %"_s);
+        QTRY_COMPARE(log().size(), 2); // The windows are there again, and only once
+        QCOMPARE(running(u"attach"_s, u"--dpi=144 "_s), 1);
+        QCOMPARE(running(u"attach"_s), 1);
+        QCOMPARE(running(u"seamless"_s), 1); // The programs went on
+
+        cut();
+        QVERIFY(mTab->menu().isEmpty() || mTab->menu().last().text != u"Text Size in Programs"_s);
+        QTRY_COMPARE(log().size(), 3); // It is kept
+        QCOMPARE(running(u"attach"_s, u"--dpi=144 "_s), 1);
+        click(0);
+        QCOMPARE(shown(), u"125 %"_s);
+        click(1);
+        QCOMPARE(shown(), u"100 %"_s);
+        QTRY_COMPARE(log().size(), 4);
+        QCOMPARE(running(u"attach"_s, u"--dpi"_s), 0);
+    }
+
+    // Terminals that were opened here have their windows there when the user goes on there, as soon as nothing runs in them. Their
+    // tabs say so.
+    void brought()
+    {
+        QVERIFY(install());
+        const auto isMarked = [this](int index) {
+            const QList<TabBar *> all = mTab->findChildren<TabBar *>();
+            const auto found = std::find_if(all.cbegin(), all.cend(), [](const TabBar *one) { return one->objectName().isEmpty() && one->isVisible(); });
+            return found != all.cend() && !(*found)->tabIcon(index).isNull() && (*found)->tabToolTip(index).contains("here"_L1);
+        };
+        panel()->setOpen(true);
+        QTest::keyClick(here(0), Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(here(0), Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(panel()->shared().size(), 3);
+        QTRY_VERIFY(here(1)->text().startsWith(u'$') && here(2)->text().startsWith(u'$'));
+        type(here(0), u"mkdir -p sub; cd sub; echo be''fore"_s);
+        QTRY_VERIFY(has(here(0), u"before"_s));
+        type(here(1), u"sleep 4"_s);
+        QTest::keyClicks(here(2), u"half"_s);
+        const QList<Terminal *> terminals{here(0), here(1), here(2)};
+        connectThere();
+        QTRY_VERIFY(isMarked(0));
+        QVERIFY(!isMarked(1) && !isMarked(2));
+        QCOMPARE(here(0), terminals[0]);
+        QVERIFY(!has(here(0), u"before"_s)); // Empty, in the same folder
+        type(here(0), u"echo $DISPLAY; pwd"_s);
+        QTRY_VERIFY(here(0)->text().contains(u"\n:1"_s) && here(0)->text().contains(u"/sub\n"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(isMarked(1), 8000); // When it ended
+        QVERIFY(!isMarked(2) && here(2)->text().contains(u"half"_s));
+
+        // A connection that comes back by itself changes nothing, as the user can be here
+        panel()->closeShared(terminals[0], QString());
+        QTest::keyClick(here(1), Qt::Key_U, Qt::ControlModifier);
+        QTest::keyClicks(here(1), u"echo st''ays\r"_s);
+        QTRY_VERIFY(has(here(1), u"stays"_s));
+        cut();
+        QTRY_VERIFY(mTab->isConnected());
+        QTest::qWait(1500);
+        QVERIFY(has(here(1), u"stays"_s) && !isMarked(1));
+    }
+
+    void onePerRepo()
+    {
+        QVERIFY(install());
+        panel()->setOpen(true);
+        QTRY_VERIFY(here(0)->text().startsWith(u'$'));
+        type(here(0), u"sleep 50"_s);
+        QTRY_COMPARE(panel()->shared()[0].program, u"sleep"_s);
+        connectThere();
+        const auto buttons = mTab->findChildren<QToolButton *>();
+        const auto found = std::find_if(buttons.cbegin(), buttons.cend(), [](const QToolButton *one) { return one->text() == "One per Repository"_L1; });
+        QVERIFY(found != buttons.cend());
+        QToolButton *button = *found;
+        QString text;
+        auto click = [&](QMessageBox::StandardButton answer) {
+            text.clear();
+            QTimer::singleShot(700, this, [&text, answer]() {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    text = box->text();
+                    const QList<QAbstractButton *> all = box->buttons();
+                    const auto wanted = std::find_if(all.cbegin(), all.cend(), [&](QAbstractButton *one) {
+                        return (box->buttonRole(one) == QMessageBox::AcceptRole || box->buttonRole(one) == QMessageBox::YesRole) == (answer == QMessageBox::Yes);
+                    });
+                    wanted == all.cend() ? (void)box->close() : (*wanted)->click();
+                }
+            });
+            button->click();
+        };
+
+        // There is only one, but its windows would open here
+        QTRY_VERIFY(button->isVisible());
+        click(QMessageBox::Cancel);
+        QTRY_VERIFY(text.contains("sleep"_L1));
+        QTest::qWait(300);
+        QCOMPARE(panel()->shared()[0].program, u"sleep"_s);
+        click(QMessageBox::Yes);
+        QTRY_VERIFY(!button->isVisible());
+        QCOMPARE(panel()->shared().size(), 1);
+        type(here(0), u"echo it is $DISPLAY"_s);
+        QTRY_VERIFY(here(0)->text().contains(u"it is :1"_s));
+
+        mMain->activateWindow(); // Nothing does that here after a dialog
+        QVERIFY(QTest::qWaitForWindowActive(mMain.get()));
+        QTest::keyClick(mTab->current(), Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(panel()->shared().size(), 2);
+        QTRY_VERIFY(button->isVisible());
+        const Terminal *stays = here(0);
+        button->click();
+        QTRY_COMPARE(panel()->shared().size(), 1);
+        QCOMPARE(here(0), stays);
+        QTRY_VERIFY(!button->isVisible());
     }
 
     // A click on its icon opens a file with the program of the work computer
@@ -281,9 +427,6 @@ private slots:
         QVERIFY(install());
         connectThere();
         openTerminal();
-        type(here(0), u"true"_s); // Its windows are always here
-        QTest::qWait(500);
-        QCOMPARE(log().size(), 1);
         type(here(1), u"true"_s);
         QTRY_COMPARE(log().value(1), u"shown @title@"_s);
         QTRY_COMPARE(running(u"attach"_s), 1);
@@ -300,10 +443,7 @@ private slots:
         QVERIFY(install());
         connectThere();
         openTerminal();
-        QFile file(mDir.path() + u"/pid"_s);
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        QProcess::execute(u"kill"_s, {QString::fromUtf8(file.readAll()).trimmed()});
-        QTRY_VERIFY(!mTab->isConnected());
+        cut();
         QTRY_COMPARE(running(u"attach"_s), 0);
         QCOMPARE(running(u"seamless"_s), 1); // The programs go on
         QTRY_VERIFY(mTab->isConnected());

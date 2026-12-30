@@ -61,6 +61,7 @@
 #include <QToolButton>
 #include <QUrl>
 #include <QUuid>
+#include <array>
 
 using namespace Qt::StringLiterals;
 
@@ -158,6 +159,10 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     mLower->bar()->addWidget(mWindowsHelp);
     mLower->bar()->addWidget(mSummary, 1);
     mLower->bar()->addStretch();
+    mOnePerRepo = new QToolButton;
+    mOnePerRepo->setText(tr("One per Repository"));
+    mOnePerRepo->setToolTip(tr("Each repository has one terminal then, where programs open their windows here. The others are closed. Chats stay as they are."));
+    mLower->bar()->addWidget(LowerPanel::keepWidth(mOnePerRepo));
 
     mWork = new QStackedWidget;
     mWork->addWidget(new QWidget); // While there is nothing yet
@@ -186,6 +191,11 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     connect(mUpdate, &QPushButton::clicked, this, &RemoteTab::updateProgram);
     connect(mConnect, &QPushButton::clicked, this, [this]() { connectNow(true); });
     connect(mAdd, &QToolButton::clicked, this, &RemoteTab::add);
+    connect(mOnePerRepo, &QToolButton::clicked, this, [this]() {
+        if (mLink) {
+            mLink->send(MessageLink::OnePerRepo, mPlace, QString()); // It asks when something runs in them
+        }
+    });
     connect(mWindowsHelp, &QToolButton::clicked, this, &RemoteTab::showWindowsHelp);
     connect(mTabs, &QTabBar::currentChanged, this, [this](int index) {
         if (index >= 0) {
@@ -214,6 +224,19 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
             this, &RemoteTab::add);
     connect(new QShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_W, mStack, nullptr, nullptr, Qt::WidgetWithChildrenShortcut), &QShortcut::activated,
             this, [this]() { closeTerminal(mTabs->currentIndex()); });
+    mProgramCommands.startGroup(tr("Programs from %1").arg(mAddress));
+    QAction *smaller = mProgramCommands.make(tr("Smaller. Start the programs again to see it in all of them."), QKeySequence(), [this]() { stepProgramTextSize(-1); });
+    mProgramText = mProgramCommands.make(tr("As on This Computer"), QKeySequence(), [this]() { setProgramTextSize(0); });
+    QAction *larger = mProgramCommands.make(tr("Larger. Start the programs again to see it in all of them."), QKeySequence(), [this]() { stepProgramTextSize(1); });
+    mProgramCommands.addRow(u"window"_s, tr("Text Size in Programs"), QString(), smaller, mProgramText, larger);
+    mProgramText->setIconText(tr("%1 %").arg(programTextSize() > 0 ? programTextSize() : WindowClient::usualTextSize()));
+    mProgramTextTimer.setSingleShot(true);
+    mProgramTextTimer.setInterval(600);
+    connect(&mProgramTextTimer, &QTimer::timeout, this, [this]() {
+        if (mWindows) {
+            mWindows->setTextSize(programTextSize());
+        }
+    });
     mRetryTimer.setSingleShot(true);
     connect(&mRetryTimer, &QTimer::timeout, this, [this]() { connectNow(false); });
     mAliveTimer.setInterval(aliveMs);
@@ -316,6 +339,11 @@ const Commands &RemoteTab::commands() const
     return front() ? front()->commands() : mCommands;
 }
 
+QList<Commands::Entry> RemoteTab::menu() const
+{
+    return Tab::menu() + (mWindows && mWindows->isReady() ? mProgramCommands.entries() : QList<Commands::Entry>());
+}
+
 void RemoteTab::colorsChanged()
 {
     for (Terminal *terminal : std::as_const(mShown)) {
@@ -390,6 +418,9 @@ void RemoteTab::connectNow(bool canAsk)
     mStart.clear();
     mError.clear();
     mCanAsk = canAsk;
+    if (canAsk) { // The user is here
+        mBrought.clear();
+    }
     mSsh = new Shell(this);
     mQuestions = new Terminal;
     mAll->addWidget(mQuestions);
@@ -461,7 +492,7 @@ void RemoteTab::readStart()
     if (!mXpra) {
         mXpra = new Xpra(this);
     }
-    mWindows = new WindowClient(mLink, mAddress.section(u'@', -1), mXpra, this);
+    mWindows = new WindowClient(mLink, mAddress.section(u'@', -1), mXpra, programTextSize(), this);
     connect(mWindows, &WindowClient::changed, this, &RemoteTab::updateWindows);
     updateWindows();
     if (const QString run = answer["run"_L1].toString(); run != mRun) {
@@ -701,6 +732,20 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
                 mFolderToAdd.clear();
             }
         }
+    } else if (type == MessageLink::NotOnePerRepo) {
+        if (readMessage(bytes, mNotOnePerRepo)) {
+            fillTabs();
+        }
+    } else if (type == MessageLink::OnePerRepoAsked) {
+        QString tab, running;
+        if (readMessage(bytes, tab, running)) { // Later, as with the next one
+            QMetaObject::invokeMethod(this, [this, tab, running]() {
+                const QPointer<RemoteTab> self(this);
+                if (confirm(this, mOnePerRepo->text(), tr("This ends what runs in terminals that are closed or get a new shell: %1. Go on?").arg(running)) && self && mLink) {
+                    mLink->send(MessageLink::OnePerRepo, tab, running);
+                }
+            }, Qt::QueuedConnection);
+        }
     } else if (type == MessageLink::CloseAsked) {
         QString tab, question;
         if (readMessage(bytes, tab, question)) { // Not from here, as nothing else would come until the user answers
@@ -824,6 +869,7 @@ void RemoteTab::showPlace(const QString &id, bool byUser)
     placeChats();
     pickTerminal();
     fillTabs();
+    bringWindows();
     if (byUser && hadFocus) {
         setFocus();
     }
@@ -1145,6 +1191,7 @@ void RemoteTab::showTerminals(bool shown, bool byUser)
     mLower->showTerminals(shown);
     mAdd->setVisible(shown);
     fillTabs();
+    bringWindows();
     showHint();
     mLower->updateParts();
     if (shown && !wasOpen) {
@@ -1180,7 +1227,7 @@ void RemoteTab::showHint()
         if (mLower->isOpen() && terminal.id == mCurrent.value(mPlace) && !terminal.writtenBy.isEmpty()) {
             text = tr("%1 wrote this command. It runs when you press Enter.").arg(terminal.writtenBy);
         } else if (mLower->isOpen() && terminal.id == mCurrent.value(mPlace) && !terminal.hasWindows && mWindows && mWindows->isReady()) {
-            text = tr("Windows of programs open on %1. A new terminal has them here.").arg(mAddress);
+            text = tr("Programs in it open their windows on %1. One per Repository changes that.").arg(mAddress);
         }
     }
     mSummary->setText(mLower->isOpen() ? text : running.join(u", "_s));
@@ -1195,6 +1242,7 @@ void RemoteTab::fillTabs()
         QString text, tip;
         QVariant data;
         bool isMarked, isCurrent;
+        QIcon icon = {};
     };
     auto fill = [](TabBar *bar, const QList<Entry> &entries) {
         const QSignalBlocker blocker(bar);
@@ -1208,6 +1256,7 @@ void RemoteTab::fillTabs()
             } else if (bar->tabText(i) != text) {
                 bar->setTabText(i, text);
             }
+            bar->setTabIcon(i, entries[i].icon);
             bar->setTabData(i, entries[i].data);
             bar->setTabToolTip(i, plainTip(entries[i].tip));
             bar->setTabTextColor(i, entries[i].isMarked ? colors().accentText : QColor());
@@ -1224,12 +1273,15 @@ void RemoteTab::fillTabs()
     }
     const QList<RemoteTerminal> list = terminalsIn(mPlace);
     for (const RemoteTerminal &terminal : list) {
-        terminals.append({terminal.name, terminal.hasWindows ? tr("Windows of its programs open where you typed last")
-                                                             : tr("Windows of its programs open on %1").arg(mAddress), terminal.id, mMarked.contains(terminal.id), terminal.id == mCurrent.value(mPlace)});
+        const bool isHere = terminal.hasWindows && mWindows && mWindows->isReady();
+        terminals.append({terminal.name, isHere ? tr("Programs that you start in it open their windows here")
+                                                : tr("Programs that you start in it open their windows on %1").arg(mAddress),
+                          terminal.id, mMarked.contains(terminal.id), terminal.id == mCurrent.value(mPlace), isHere ? symbolIcon(u"window"_s) : QIcon()});
     }
     fill(mPlaceTabs, places);
     fill(mTabs, terminals);
     mTabs->setVisible(mLower->isOpen() && !terminals.isEmpty());
+    mOnePerRepo->setVisible(mLower->isOpen() && mLink && mNotOnePerRepo.contains(mPlace));
 }
 
 void RemoteTab::select(int id, bool byUser)
@@ -1357,8 +1409,45 @@ void RemoteTab::updateWindows()
 {
     const bool isMissing = mWindows && !(mXpra->problem().isEmpty() && mWindows->problemThere().isEmpty());
     mWindowsHelp->setVisible(isMissing);
+    fillTabs();
+    bringWindows();
     showHint();
     mWindowsHelp->setToolTip(plainTip(tr("Programs with windows open them on %1. Click to see what is needed to have them here.").arg(mAddress)));
+}
+
+void RemoteTab::bringWindows()
+{
+    const Place *place = find(mPlace);
+    if (mLink && mWindows && mWindows->isReady() && mLower->isOpen() && place && !place->isPage && !mBrought.contains(mPlace)) {
+        mBrought.insert(mPlace);
+        mLink->send(MessageLink::WindowsHere, mPlace);
+    }
+}
+
+int RemoteTab::programTextSize() const
+{
+    const int percent = QSettings(mFile, QSettings::IniFormat).value("programText"_L1).toInt();
+    return percent <= 0 ? 0 : std::clamp(percent, 50, 400);
+}
+
+void RemoteTab::setProgramTextSize(int percent)
+{
+    QSettings(mFile, QSettings::IniFormat).setValue("programText"_L1, percent);
+    mProgramText->setIconText(tr("%1 %").arg(percent > 0 ? percent : WindowClient::usualTextSize()));
+    mProgramTextTimer.start();
+}
+
+void RemoteTab::stepProgramTextSize(int step)
+{
+    constexpr std::array sizes{75, 100, 125, 150, 175, 200, 250, 300};
+    const int now = programTextSize() > 0 ? programTextSize() : WindowClient::usualTextSize();
+    if (step > 0) {
+        const auto next = std::upper_bound(sizes.cbegin(), sizes.cend(), now);
+        setProgramTextSize(next == sizes.cend() ? now : *next);
+    } else {
+        const auto next = std::lower_bound(sizes.cbegin(), sizes.cend(), now);
+        setProgramTextSize(next == sizes.cbegin() ? now : *std::prev(next));
+    }
 }
 
 void RemoteTab::openInProgram(const QString &path)

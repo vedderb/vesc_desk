@@ -233,6 +233,9 @@ void Shell::read()
 
 void Shell::write(const QByteArray &bytes)
 {
+    if (bytes.contains("\x1b[200~") || (!bytes.isEmpty() && !bytes.startsWith('\x1b'))) { // Text that is pasted, and no other keys or answers
+        mIsLineEmpty = QByteArray("\r\n\x03\x15").contains(bytes.back()); // Enter, Ctrl+C and Ctrl+U
+    }
     mToWrite.append(bytes);
     if (mTerminal >= 0) {
         writeMore();
@@ -273,6 +276,12 @@ bool Shell::isInFront() const
 {
     const qint64 program = programInFront();
     return program <= 0 || program == mShell;
+}
+
+bool Shell::isIdle() const
+{
+    QFile children(u"/proc/%1/task/%1/children"_s.arg(mShell));
+    return isStarted() && mShell > 0 && isInFront() && mIsLineEmpty && children.open(QIODevice::ReadOnly) && children.readAll().trimmed().isEmpty();
 }
 
 QString Shell::running() const

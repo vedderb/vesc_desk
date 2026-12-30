@@ -67,7 +67,7 @@ class XpraServer : public QObject
     Q_OBJECT
 
 public:
-    explicit XpraServer(QObject *parent = nullptr); // Starts it
+    explicit XpraServer(int dpi = 0, QObject *parent = nullptr); // Starts it. Programs have the size of their text from the dpi.
     ~XpraServer() override;
 
     bool isReady() const { return mIsReady; }
@@ -103,7 +103,8 @@ class XpraViewer : public QObject
     Q_OBJECT
 
 public:
-    XpraViewer(const QString &socket, const QString &computer, QObject *parent = nullptr); // The computer is for the titles, if any
+    // The computer is for the titles, if any. Without a dpi it is that of the screen here.
+    XpraViewer(const QString &socket, const QString &computer, int dpi = 0, QObject *parent = nullptr);
     ~XpraViewer() override;
 
 signals:

@@ -55,6 +55,11 @@ void keepLook(QProcessEnvironment &env)
     env.insert(u"XPRA_GSETTINGS_ALLOWLIST"_s, QString());
 }
 
+QStringList dpiOption(int dpi)
+{
+    return dpi > 0 ? QStringList{u"--dpi=%1"_s.arg(dpi)} : QStringList();
+}
+
 void endWithThis(QProcess *process) // Also when this program crashes
 {
     process->setChildProcessModifier([]() {
@@ -173,7 +178,7 @@ QString Xpra::installCommand(const QString &release)
 
 // ---- The screen ----
 
-XpraServer::XpraServer(QObject *parent) : QObject(parent), mDisplay(freeDisplay())
+XpraServer::XpraServer(int dpi, QObject *parent) : QObject(parent), mDisplay(freeDisplay())
 {
     const QString place = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     QTemporaryDir folder((place.isEmpty() ? QDir::tempPath() : place) + u"/repowatch-windows-XXXXXX"_s); // Only for this user
@@ -194,6 +199,9 @@ XpraServer::XpraServer(QObject *parent) : QObject(parent), mDisplay(freeDisplay(
     // the clipboard, and it then stands still for 2.5 s each time. Every text field of a Qt
     // program asks, and with the usual 30 the windows of larger programs stayed black.
     env.insert(u"XPRA_CLIPBOARD_LIMIT"_s, u"1000"_s);
+    // Settings that are not taken from the viewer: the three that Xpra leaves out as well, and the size of text in the desktop there.
+    // GTK takes that before the dpi that the viewer was started with.
+    env.insert(u"XPRA_BLOCKLISTED_XSETTINGS"_s, u"Gdk/WindowScalingFactor,Gtk/SessionBusId,Gtk/IMModule,Gdk/UnscaledDPI,Xft/DPI"_s);
     keepLook(env);
     mProcess->setProcessEnvironment(env);
     mProcess->setProcessChannelMode(QProcess::MergedChannels);
@@ -216,10 +224,11 @@ XpraServer::XpraServer(QObject *parent) : QObject(parent), mDisplay(freeDisplay(
         }
     });
     mTimer.start(20);
+    // With xsettings the programs get the dpi, and what comes from the viewer later. That is only for this screen, and off in version 7.
     mProcess->start(u"/bin/sh"_s, QStringList{u"-c"_s, u"file=$1; shift; exec \"$@\" 3> \"$file\""_s, u"sh"_s, number, u"xpra"_s, u"seamless"_s,
                                               u":%1"_s.arg(mDisplay), u"--daemon=no"_s, u"--displayfd=3"_s, u"--bind="_s + socket(),
                                               u"--socket-dirs="_s + mFolder, u"--input-method=none"_s, u"--dbus=no"_s, u"--dbus-launch="_s,
-                                              u"--html=no"_s, u"--start-new-commands=no"_s, u"--systemd-run=no"_s} + both);
+                                              u"--html=no"_s, u"--start-new-commands=no"_s, u"--systemd-run=no"_s, u"--xsettings=yes"_s} + dpiOption(dpi) + both);
 }
 
 XpraServer::XpraServer(qint64 process, int display, const QString &folder, QObject *parent)
@@ -337,7 +346,7 @@ XpraServer *XpraServer::takeKept(bool *isShownHere, QObject *parent)
 
 // ---- The windows ----
 
-XpraViewer::XpraViewer(const QString &socket, const QString &computer, QObject *parent) : QObject(parent), mProcess(new QProcess)
+XpraViewer::XpraViewer(const QString &socket, const QString &computer, int dpi, QObject *parent) : QObject(parent), mProcess(new QProcess)
 {
     QProcessEnvironment env = shellEnvironment();
     keepLook(env); // Also here, for one that was started by an older RepoWatch
@@ -353,7 +362,7 @@ XpraViewer::XpraViewer(const QString &socket, const QString &computer, QObject *
     }, Qt::QueuedConnection);
     const QString place = QString(computer).remove(u'@'); // Which has a meaning there
     mProcess->start(u"xpra"_s, QStringList{u"attach"_s, u"socket://"_s + socket, u"--title=@title@"_s + (place.isEmpty() ? QString() : tr(" on %1").arg(place)),
-                                           u"--opengl=no"_s, u"--tray=no"_s, u"--bind=none"_s, u"--mmap=no"_s, u"--refresh-rate=60"_s, u"--reconnect=no"_s} + both);
+                                           u"--opengl=no"_s, u"--tray=no"_s, u"--bind=none"_s, u"--mmap=no"_s, u"--refresh-rate=60"_s, u"--reconnect=no"_s} + dpiOption(dpi) + both);
 }
 
 XpraViewer::~XpraViewer()

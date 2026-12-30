@@ -171,10 +171,8 @@ int TerminalPanel::find(const QWidget *terminal) const
     return -1;
 }
 
-void TerminalPanel::add(const QString &repo, const QString &folder, int at, const QProcessEnvironment &environment)
+Shell *TerminalPanel::makeShell(Terminal *terminal, const QProcessEnvironment &environment)
 {
-    const int index = at < 0 ? int(mPages.size()) : at;
-    auto *terminal = new Terminal;
     auto *shell = new Shell(this);
     shell->setTab(mTab);
     shell->setEnvironment(environment);
@@ -182,7 +180,42 @@ void TerminalPanel::add(const QString &repo, const QString &folder, int at, cons
     connect(shell, &Shell::received, terminal, &Terminal::receive);
     connect(terminal, &Terminal::typed, shell, &Shell::write);
     connect(terminal, &Terminal::cellsChanged, shell, &Shell::setSize);
-    connect(shell, &Shell::ended, this, [this, terminal]() { remove(find(terminal)); }, Qt::QueuedConnection);
+    connect(shell, &Shell::ended, this, [this, terminal, shell]() {
+        if (const int index = find(terminal); index >= 0 && mPages[index].shell == shell) { // It can have a new one by then
+            remove(index);
+        }
+    }, Qt::QueuedConnection);
+    return shell;
+}
+
+bool TerminalPanel::isIdle(const Terminal *terminal) const
+{
+    const int index = find(terminal);
+    return index >= 0 && mPages[index].shell->isIdle() && mPages[index].writtenBy.isEmpty() && mPages[index].toRun.isEmpty()
+           && (mPages[index].session.agent.isEmpty() || mPages[index].resuming.hasExpired());
+}
+
+void TerminalPanel::renew(const Terminal *terminal, const QProcessEnvironment &environment)
+{
+    const int index = find(terminal);
+    if (index < 0) {
+        return;
+    }
+    Page &page = mPages[index];
+    const QString folder = folderOf(page);
+    delete page.shell;
+    page.terminal->reset();
+    page = Page{page.terminal, makeShell(page.terminal, environment), page.repo, folder, QString()};
+    start(index);
+    updatePages();
+    emit changed();
+}
+
+void TerminalPanel::add(const QString &repo, const QString &folder, int at, const QProcessEnvironment &environment)
+{
+    const int index = at < 0 ? int(mPages.size()) : at;
+    auto *terminal = new Terminal;
+    Shell *shell = makeShell(terminal, environment);
     connect(terminal, &Terminal::linkClicked, this, [this, terminal](const QString &link) {
         openLink(terminal, link);
     });
@@ -357,29 +390,41 @@ bool TerminalPanel::isOnePerRepo() const
 
 void TerminalPanel::reset()
 {
-    // The first one of each repository stays as it is
-    QList<const QWidget *> others;
-    QStringList repos, running;
-    for (const Repo *repo : mModel->repos()) {
-        repos.append(repo->path());
+    QString running = closeOthers(QString());
+    while (!running.isEmpty() && confirm(this, tr("One per Repository"), tr("This also ends what runs in the others: %1. Go on?").arg(running))) {
+        running = closeOthers(running); // Something else can have been started before the user answered
     }
-    for (int i = 0; i < mPages.size(); i++) {
-        if (!repos.removeOne(mPages[i].repo)) {
-            others.append(mPages[i].terminal);
-            if (const QString program = programIn(mPages[i]); !program.isEmpty()) {
+}
+
+QString TerminalPanel::closeOthers(const QString &known, const std::function<bool(const Shell *shell)> &isGood)
+{
+    QHash<QString, const Page *> kept; // The first one of each repository stays as it is
+    for (const Page &page : std::as_const(mPages)) {
+        const Page *before = kept.value(page.repo);
+        if (!before || (isGood && isGood(page.shell) && !isGood(before->shell))) {
+            kept[page.repo] = &page;
+        }
+    }
+    const QList<Repo *> repos = mModel->repos();
+    QList<const QWidget *> others;
+    QStringList running;
+    for (const Page &page : std::as_const(mPages)) {
+        const bool isIn = std::any_of(repos.cbegin(), repos.cend(), [&](const Repo *repo) { return repo->path() == page.repo; });
+        const bool isKept = isIn && kept.value(page.repo) == &page;
+        if (!isKept) {
+            others.append(page.terminal);
+        }
+        if (!isKept || (isGood && !isGood(page.shell))) {
+            if (const QString program = programIn(page); !program.isEmpty()) {
                 running.append(program);
             }
         }
     }
-    if (!running.isEmpty() && !confirm(this, tr("One per Repository"), tr("This also ends what runs in the others: %1. Go on?")
-                                       .arg(running.join(", "_L1)))) {
-        return;
+    if (const QString now = running.join(u", "_s); !now.isEmpty() && now != known) {
+        return now;
     }
-    // Some can have ended before the user answered
-    for (const Repo *repo : mModel->repos()) {
-        if (std::none_of(mPages.cbegin(), mPages.cend(), [&](const Page &page) {
-                return page.repo == repo->path() && !others.contains(page.terminal);
-            })) {
+    for (const Repo *repo : repos) {
+        if (!kept.contains(repo->path())) {
             add(repo->path(), repo->path());
         }
     }
@@ -397,6 +442,7 @@ void TerminalPanel::reset()
         }
     }
     emit changed();
+    return QString();
 }
 
 void TerminalPanel::start(int index)

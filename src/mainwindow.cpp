@@ -325,7 +325,7 @@ void MainWindow::showMenu(const QPoint &corner)
     mNormalSize->setIconText(u"%1 %"_s.arg(qRound(mZoom * 100)));
     updateMenuEntry();
     const Tab *tab = currentTab();
-    auto *menu = new MainMenu((tab ? tab->commands().entries() : QList<Commands::Entry>()) + mCommands.entries(),
+    auto *menu = new MainMenu((tab ? tab->menu() : QList<Commands::Entry>()) + mCommands.entries(),
                               QStringLiteral(APP_NAME) + u' ' + QString::fromLatin1(buildVersion()), this);
     menu->popup(corner);
 }

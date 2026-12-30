@@ -337,6 +337,9 @@ int RemoteHost::idOf(Terminal *terminal, TerminalPanel *panel)
     connect(terminal, &Terminal::used, this, [this, id]() {
         setOwner(id, QString(), QSize());
         moveWindows(id, QString());
+        for (const auto &client : std::as_const(mClients)) {
+            client->toMove.remove(id);
+        }
     });
     connect(terminal, &Terminal::cellsChanged, this, [this, id](QSize cells) {
         for (const auto &client : std::as_const(mClients)) {
@@ -389,7 +392,7 @@ void RemoteHost::update()
         }
         const QList<TerminalPanel::Shared> terminals = tab->terminals()->shared();
         for (const TerminalPanel::Shared &shared : terminals) {
-            mList.append({idOf(shared.terminal, tab->terminals()), id, shared.name, shared.program, shared.writtenBy, mWindows.has(shared.shell->shellProcess())});
+            mList.append({idOf(shared.terminal, tab->terminals()), id, shared.name, shared.program, shared.writtenBy, !shared.shell->isStarted() || mWindows.has(shared.shell->shellProcess())});
         }
     }
     constexpr int most = 10;
@@ -400,12 +403,16 @@ void RemoteHost::update()
     mKnown.removeIf([](const auto &one) { return !one->terminal; });
     for (const auto &client : std::as_const(mClients)) {
         client->watched.removeIf([this](const auto &one) { return !mKnown.contains(one.key()); });
-        if (client->told != mList || client->places != mPlaces || client->before != mBefore) {
+        if (client->told != mList || client->notOnePerRepo != notOnePerRepo(client.get()) || client->places != mPlaces || client->before != mBefore) {
             tell(client.get());
         }
         const QList<int> ids = client->watched.keys();
         for (const int id : ids) {
             sendScreen(client.get(), id);
+        }
+        const QSet<int> toMove = client->toMove;
+        for (const int id : toMove) {
+            moveTerminal(client->id, id, false);
         }
         const auto isClosed = [&](const QString &id) {
             return std::none_of(mPlaces.cbegin(), mPlaces.cend(), [&](const RemotePlace &place) { return place.id == id; });
@@ -425,7 +432,9 @@ void RemoteHost::tell(Client *client)
     client->told = mList;
     client->places = mPlaces;
     client->before = mBefore;
+    client->notOnePerRepo = notOnePerRepo(client);
     client->link->send(MessageLink::Tabs, mPlaces, mFront, mBefore);
+    client->link->send(MessageLink::NotOnePerRepo, client->notOnePerRepo);
     client->link->send(MessageLink::Terminals, mList);
 }
 
@@ -443,6 +452,65 @@ void RemoteHost::moveWindows(int id, const QString &to)
     const auto found = std::find_if(mList.cbegin(), mList.cend(), [&](const RemoteTerminal &one) { return one.id == id; });
     if (found != mList.cend() && found->hasWindows) {
         mWindows.show(to);
+    }
+}
+
+bool RemoteHost::isGoodFor(const QString &client, const Shell *shell) const
+{
+    return !shell->isStarted() || !mWindows.canShow(client) || mWindows.has(shell->shellProcess());
+}
+
+QStringList RemoteHost::notOnePerRepo(const Client *client) const
+{
+    QStringList list;
+    for (const Workspace *tab : mWindow->workspaces()) {
+        const QList<TerminalPanel::Shared> terminals = tab->terminals()->shared();
+        if (!tab->terminals()->isOnePerRepo()
+            || std::any_of(terminals.cbegin(), terminals.cend(), [&](const TerminalPanel::Shared &one) { return !isGoodFor(client->id, one.shell); })) {
+            list.append(tabIdFor(tab->file()));
+        }
+    }
+    return list;
+}
+
+void RemoteHost::moveTerminal(const QString &client, int id, bool always)
+{
+    const Known known = mKnown.value(id);
+    const QList<TerminalPanel::Shared> all = known.panel ? known.panel->shared() : QList<TerminalPanel::Shared>();
+    const auto found = std::find_if(all.cbegin(), all.cend(), [&](const TerminalPanel::Shared &one) { return one.terminal == known.terminal; });
+    if (found != all.cend() && !isGoodFor(client, found->shell) && !always && !known.panel->isIdle(known.terminal)) {
+        return; // Later
+    }
+    find(client)->toMove.remove(id);
+    if (found == all.cend() || isGoodFor(client, found->shell)) {
+        return;
+    }
+    mWindows.prepare(client, [this, client, id, always](const QProcessEnvironment &environment) {
+        const Known known = mKnown.value(id);
+        Client *there = find(client);
+        if (environment.isEmpty() || !known.terminal || !known.panel || !there) {
+            return;
+        } else if (!always && !known.panel->isIdle(known.terminal)) {
+            there->toMove.insert(id); // Something was started meanwhile
+            return;
+        }
+        known.panel->renew(known.terminal, environment);
+        listen(id);
+        if (there->watched.contains(id)) {
+            setOwner(id, client, there->watched[id].cells);
+        }
+    });
+}
+
+void RemoteHost::listen(int id)
+{
+    const Known known = mKnown.value(id);
+    const QList<TerminalPanel::Shared> all = known.panel ? known.panel->shared() : QList<TerminalPanel::Shared>();
+    for (const TerminalPanel::Shared &one : all) {
+        if (one.terminal == known.terminal) {
+            one.shell->disconnect(this);
+            connect(one.shell, &Shell::received, this, [this, id](const QByteArray &output) { sendOutput(id, output); });
+        }
     }
 }
 
@@ -502,10 +570,10 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
     if (type == MessageLink::Watch && readMessage(bytes, id, cells)) {
         const bool isFirst = std::none_of(mClients.cbegin(), mClients.cend(), [&](const auto &one) { return one->watched.contains(id); });
         client->watched.insert(id, {});
+        client->watched[id].cells = cells;
         panel->noticeShown(terminal);
         if (isFirst) {
-            shell->disconnect(this);
-            connect(shell, &Shell::received, this, [this, id](const QByteArray &output) { sendOutput(id, output); });
+            listen(id);
         }
         if (!shell->isStarted() || mKnown[id].owner == client->id) {
             setOwner(id, client->id, cells);
@@ -530,6 +598,9 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
             shell->write(typed);
         }
     } else if (type == MessageLink::Room && readMessage(bytes, id, cells)) {
+        if (client->watched.contains(id)) {
+            client->watched[id].cells = cells;
+        }
         if (mKnown[id].owner == client->id) {
             setOwner(id, client->id, cells);
         }
@@ -604,6 +675,27 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
         bool asPage = false;
         if (QString path; readMessage(bytes, path, asPage)) {
             open(client, path, asPage);
+        }
+    } else if (type == MessageLink::OnePerRepo) {
+        QString known;
+        const Workspace *tab = readMessage(bytes, id, known) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr;
+        if (tab) {
+            const QString running = tab->terminals()->closeOthers(known, [&](const Shell *shell) { return isGoodFor(client->id, shell); });
+            if (!running.isEmpty()) {
+                client->link->send(MessageLink::OnePerRepoAsked, id, running);
+                return true;
+            }
+            for (const TerminalPanel::Shared &one : tab->terminals()->shared()) {
+                moveTerminal(client->id, idOf(one.terminal, tab->terminals()), true);
+            }
+            update();
+        }
+    } else if (type == MessageLink::WindowsHere) {
+        if (const Workspace *tab = readMessage(bytes, id) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr) {
+            for (const TerminalPanel::Shared &one : tab->terminals()->shared()) {
+                client->toMove.insert(idOf(one.terminal, tab->terminals()));
+            }
+            update();
         }
     } else if (type == MessageLink::CloseTab) {
         QString agreed;

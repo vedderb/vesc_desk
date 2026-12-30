@@ -19,10 +19,24 @@
 
 #include "programwindows.h"
 #include "xpra.h"
+#include <QGuiApplication>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QScreen>
 
 using namespace Qt::StringLiterals;
+
+namespace {
+
+constexpr int normalDpi = 96; // For text of 100 %
+constexpr int smallestDpi = 40, largestDpi = 600;
+
+int dpiFor(int percent)
+{
+    return qRound(normalDpi * percent / 100.0);
+}
+
+} // namespace
 
 // ---- Between the two ----
 
@@ -167,6 +181,8 @@ bool WindowHost::handle(const QString &id, MessageLink::Type type, const QByteAr
         return false;
     } else if (type == MessageLink::CanShowWindows) {
         computer->isKnown = readMessage(bytes, computer->canShow);
+        qint32 dpi = 0; // An older RepoWatch does not tell it
+        computer->dpi = readMessage(bytes, computer->canShow, dpi) && dpi >= smallestDpi && dpi <= largestDpi ? dpi : 0;
         if (!mIsShown) {
             show(id);
         }
@@ -206,11 +222,12 @@ void WindowHost::prepare(const QString &computer, const Start &start)
 void WindowHost::startWaiting()
 {
     bool needsServer = false;
+    int dpi = 0; // The first programs start before there is a viewer
     const auto waiting = std::exchange(mWaiting, {});
     for (const Wanted &one : waiting) {
         const Computer computer = mComputers.value(one.computer);
         const bool isKnown = !computer.link || (mXpra->isKnown() && computer.isKnown);
-        const bool isPossible = computer.link && mXpra->isReady() && computer.canShow;
+        const bool isPossible = canShow(one.computer);
         const bool isReady = mServer && mServer->isReady();
         if (one.latest.hasExpired() || (isKnown && !isPossible)) {
             one.start(QProcessEnvironment());
@@ -219,20 +236,21 @@ void WindowHost::startWaiting()
             one.start(mServer->environment());
         } else {
             needsServer = needsServer || isKnown;
+            dpi = isKnown ? computer.dpi : dpi;
             mWaiting.append(one);
         }
     }
     mWaiting.isEmpty() ? mWaitingTimer.stop() : mWaitingTimer.start();
     if (needsServer && !mServer) {
-        startServer();
+        startServer(dpi);
     } else if (mServer && !mServer->isReady() && !needsServer) {
         end(); // It took too long
     }
 }
 
-void WindowHost::startServer()
+void WindowHost::startServer(int dpi)
 {
-    mServer = new XpraServer(this);
+    mServer = new XpraServer(dpi, this);
     connect(mServer, &XpraServer::ready, this, [this]() {
         mUsedTimer.start();
         startWaiting();
@@ -258,6 +276,12 @@ void WindowHost::end()
     }
 }
 
+bool WindowHost::canShow(const QString &computer) const
+{
+    const Computer one = mComputers.value(computer);
+    return one.link && one.canShow && mXpra && mXpra->isReady();
+}
+
 bool WindowHost::has(qint64 process) const
 {
     return mServer && mServer->has(process);
@@ -277,7 +301,7 @@ void WindowHost::show(const QString &computer)
     mIsShown = true;
     mShownAt = computer;
     if (computer.isEmpty()) {
-        mViewer = new XpraViewer(mServer->socket(), QString(), this);
+        mViewer = new XpraViewer(mServer->socket(), QString(), 0, this);
         connect(mViewer, &XpraViewer::ended, this, [this]() {
             mViewer->deleteLater();
             mViewer = nullptr;
@@ -302,16 +326,34 @@ QStringList WindowHost::titles() const
 
 // ---- On the other computer ----
 
-WindowClient::WindowClient(MessageLink *link, const QString &computer, Xpra *xpra, QObject *parent) : QObject(parent), mLink(link), mXpra(xpra), mComputer(computer)
+WindowClient::WindowClient(MessageLink *link, const QString &computer, Xpra *xpra, int textSize, QObject *parent)
+    : QObject(parent), mLink(link), mXpra(xpra), mComputer(computer), mTextSize(textSize)
 {
-    auto tell = [this]() {
-        if (mXpra->isKnown()) {
-            mLink->send(MessageLink::CanShowWindows, mXpra->isReady() && mFolder.isValid());
-            emit changed();
-        }
-    };
-    connect(xpra, &Xpra::changed, this, tell);
+    connect(xpra, &Xpra::changed, this, &WindowClient::tell);
     tell();
+}
+
+void WindowClient::tell()
+{
+    if (mXpra->isKnown()) {
+        mLink->send(MessageLink::CanShowWindows, mXpra->isReady() && mFolder.isValid(), qint32(dpiFor(mTextSize > 0 ? mTextSize : usualTextSize())));
+        emit changed();
+    }
+}
+
+int WindowClient::usualTextSize()
+{
+    const QScreen *screen = QGuiApplication::primaryScreen();
+    return qRound(screen->logicalDotsPerInch() * screen->devicePixelRatio() * 100 / normalDpi);
+}
+
+void WindowClient::setTextSize(int percent)
+{
+    mTextSize = percent;
+    tell();
+    if (mViewer) {
+        show(true); // Again, as it only looks at that when it starts. The programs go on.
+    }
 }
 
 WindowClient::~WindowClient()
@@ -364,7 +406,7 @@ void WindowClient::show(bool shown)
     });
     const QString name = mFolder.filePath(u"windows"_s);
     if (mServer->listen(name)) {
-        mViewer = new XpraViewer(name, mComputer, this);
+        mViewer = new XpraViewer(name, mComputer, mTextSize > 0 ? dpiFor(mTextSize) : 0, this);
         connect(mViewer, &XpraViewer::ended, this, [this, viewer = QPointer(mViewer)]() {
             if (viewer && viewer == mViewer) { // And not one that came after it
                 show(false);

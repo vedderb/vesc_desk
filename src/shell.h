@@ -60,6 +60,7 @@ public:
     void setSize(QSize cells);
 
     bool isInFront() const; // And no program that was started in it
+    bool isIdle() const; // Nothing runs, also not in the background, and no command is half written
     QString running() const; // The name of the program that is in front instead, if any
     qint64 programInFront() const; // Its process, which can be the shell. 0 or less when there is none
     qint64 shellProcess() const { return mShell; }
@@ -81,6 +82,7 @@ private:
     QString mTab;
     QProcessEnvironment mEnvironment;
     QString mFolder; // Where it was started
+    bool mIsLineEmpty = true; // As far as it is known
     QByteArray mToWrite; // When the program does not read
     QSocketNotifier *mReadable = nullptr;
     QSocketNotifier *mWritable = nullptr;
