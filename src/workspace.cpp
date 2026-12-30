@@ -1541,7 +1541,9 @@ void Workspace::addFolderActions(QMenu *menu, Repo *repo, const QString &path)
         }
     }
     if (path.isEmpty()) {
-        mViewer->addFolders(menu, repo);
+        QMenu *folders = menu->addMenu(tr("Only One Folder"));
+        folders->menuAction()->setToolTip(tr("The list, all changes and the review only have what is in it"));
+        mViewer->addFolders(folders, repo);
     } else if (!now.isEmpty()) {
         menu->addAction(tr("The Whole Repository"), this, [this, guarded = QPointer<Repo>(repo)]() {
             if (guarded) {

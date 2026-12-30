@@ -390,7 +390,7 @@ private slots:
                 action->trigger();
             }
         }
-        QCOMPARE(names.filter(QRegularExpression(u"."_s)).size(), 7); // The last commit, automatically, main, other, Other…, folders and both ways
+        QCOMPARE(names.filter(QRegularExpression(u"."_s)).size(), 6); // The last commit, automatically, main, other, Other… and both ways
         QTRY_COMPARE(tree->state().base, u"other"_s);
         QCOMPARE(tree->comparedWith(), u"since other"_s);
     }
@@ -752,17 +752,22 @@ private slots:
             window.showChanges(one, QString());
             QTRY_VERIFY(window.viewer()->view()->toPlainText().contains(u"lib/b.txt"_s));
 
-            // The menu has the folders with changes
-            QMenu menu;
-            window.viewer()->addFolders(&menu, one);
-            QMenu *folders = menu.findChild<QMenu *>(u"folders"_s);
+            // The button beside all changes has the folders with changes
+            auto *button = window.viewer()->findChild<QPushButton *>(u"folder"_s);
+            QVERIFY(button->isVisible());
+            QCOMPARE(button->text(), u"All Folders"_s);
+            button->click();
+            auto *folders = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(folders);
             QCOMPARE(folders->actions().size(), 3);
             for (QAction *action : folders->actions()) {
                 if (action->text().startsWith(u"app"_s)) {
                     action->trigger();
                 }
             }
+            folders->close();
             QCOMPARE(one->compare().folder, u"app"_s);
+            QCOMPARE(button->text(), u"app"_s);
             QVERIFY(close(window));
             QTRY_COMPARE(one->state().fileCount, 1);
             QTRY_VERIFY(!window.viewer()->view()->toPlainText().contains(u"lib/b.txt"_s));
@@ -773,6 +778,7 @@ private slots:
 
             // A file outside of it can be open and is still up to date
             window.showChanges(one, u"lib/b.txt"_s);
+            QVERIFY(!button->isVisible());
             QTRY_VERIFY(window.viewer()->view()->toPlainText().contains(u"2"_s));
             repo.write(u"lib/b.txt"_s, "1\n2\nlater\n");
             QTRY_VERIFY(window.viewer()->view()->toPlainText().contains(u"later"_s));

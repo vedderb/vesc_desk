@@ -128,7 +128,7 @@ int main(int argc, char *argv[])
     {
         QMenu menu;
         window.viewer()->addFolders(&menu, window.model()->repos()[0]);
-        menu.findChild<QMenu *>(u"folders"_s)->grab().save(to + u"menu-folders.png"_s);
+        menu.grab().save(to + u"menu-folders.png"_s);
         window.viewer()->setFolder(window.model()->repos()[0], u"src"_s);
         window.showChanges(window.model()->repos()[0], QString());
         QTest::qWait(500);

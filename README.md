@@ -42,7 +42,8 @@ from, or with any other branch, where the ones with the latest commits are first
 two branches were the same. **Also What Is New in the Other One** shows everything that is different between them now. Nothing is
 checked out for it.
 
-**Only one folder.** When a repository has many projects, right-click a file and choose **Only** with its folder or one above it.
+**Only one folder.** When a repository has many projects, click it to see all of its changes, and choose the folder with the button **All
+Folders** above them. Or right-click a file and choose **Only** with its folder or one above it, also for one further down.
 The list, all changes and the review then only have what is in that folder, and a line above the list says so until you close it.
 The button above the text and the menu of the repository also have it, with all folders that have changes.
 

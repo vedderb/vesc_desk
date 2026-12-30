@@ -100,6 +100,17 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mPage->setToolTip(tr("Opens this Markdown file in a tab, to read it as a page or to edit it"));
     mPage->setFocusPolicy(Qt::NoFocus);
     connect(mPage, &QPushButton::clicked, this, [this]() { emit pageWanted(current().repo->path() + u'/' + current().path); });
+    mFolder = new QPushButton;
+    mFolder->setObjectName(u"folder"_s);
+    mFolder->setToolTip(tr("Click to see only one folder of the repository. The list, all changes and the review then only have what is in it.\n"
+                           "For a folder further down, right-click a file that is in it."));
+    mFolder->setFocusPolicy(Qt::NoFocus);
+    connect(mFolder, &QPushButton::clicked, this, [this]() {
+        auto *menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        addFolders(menu, current().repo);
+        menu->popup(mFolder->mapToGlobal(QPoint(0, mFolder->height())));
+    });
     mBase = new QPushButton;
     mBase->setToolTip(tr("The branch that is checked out here, and what it is compared with. Click to compare with the last commit or "
                          "with another branch. Nothing is checked out."));
@@ -137,6 +148,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     bar->addSpacing(3);
     bar->addWidget(mWholeFile);
     bar->addSpacing(3);
+    bar->addWidget(mFolder);
     bar->addWidget(mBase);
     bar->addWidget(ask);
     auto *layout = new QVBoxLayout(this);
@@ -505,6 +517,7 @@ void Viewer::updateHeader()
     mWholeFile->setVisible(repo && !location.path.isEmpty());
     mWholeFile->setChecked(location.wholeFile);
     mPage->setVisible(repo && live && isMarkdown(location.path) && QFileInfo::exists(repo->path() + u'/' + location.path));
+    mFolder->setVisible(live && location.path.isEmpty());
     mBase->setVisible(live);
     if (!repo) {
         PlaceLabel::Place none;
@@ -525,6 +538,9 @@ void Viewer::updateHeader()
     // A long name must not take the space of the file
     const QString branch = fontMetrics().elidedText(repo->state().branch, Qt::ElideMiddle, 24 * fontMetrics().averageCharWidth());
     mBase->setText((branch + u' ' + repo->comparedWith()).replace(u'&', "&&"_L1));
+    constexpr int maxWidth = 160;
+    const QString shown = mFolder->fontMetrics().elidedText(repo->compare().folder, Qt::ElideMiddle, qRound(maxWidth * textZoom()));
+    mFolder->setText(shown.isEmpty() ? tr("All Folders") : QString(shown).replace(u'&', "&&"_L1));
 }
 
 void Viewer::toggleWholeFile()
@@ -847,12 +863,7 @@ void Viewer::addFolders(QMenu *menu, Repo *repo)
         folders.prepend(now);
     }
 
-    QMenu *inside = menu->addMenu(tr("Only One Folder"));
-    inside->setObjectName(u"folders"_s);
-    inside->setEnabled(!folders.isEmpty());
-    inside->menuAction()->setToolTip(tr("The list, all changes and the review only have what is in it.\n"
-                                        "For a folder further down, right-click a file that is in it."));
-    auto *choices = new QActionGroup(inside);
+    auto *choices = new QActionGroup(menu);
     auto add = [&](const QString &text, const QString &folder) {
         connect(addMenuChoice(choices, text, folder == now), &QAction::triggered, this, [this, folder, guarded = QPointer<Repo>(repo)]() {
             if (guarded) {
@@ -860,12 +871,12 @@ void Viewer::addFolders(QMenu *menu, Repo *repo)
             }
         });
     };
-    add(tr("The Whole Repository"), QString());
+    add(tr("All Folders"), QString());
     for (const QString &folder : std::as_const(folders)) {
         const int count = counts.value(folder);
         add(QString(folder).replace(u'&', "&&"_L1) + (count > 0 ? u'\t' + QString::number(count) : QString()), folder);
     }
-    inside->addActions(choices->actions());
+    menu->addActions(choices->actions());
 }
 
 void Viewer::showBaseMenu(Repo *shown, const QList<Branch> &branches)
@@ -917,7 +928,6 @@ void Viewer::showBaseMenu(Repo *shown, const QList<Branch> &branches)
         }
     });
     menu->addSeparator();
-    addFolders(menu, repo);
     QAction *direct = menu->addAction(tr("Also What Is New in the Other One"), this, [now, choose](bool on) {
         Compare compare = now;
         compare.direct = on;

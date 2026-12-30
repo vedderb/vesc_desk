@@ -127,6 +127,7 @@ private:
     QToolButton *mForward;
     QPushButton *mPage;
     QCheckBox *mWholeFile;
+    QPushButton *mFolder; // Which one of the repository is shown, beside all changes
     QPushButton *mBase;
     DiffView *mView;
     QWidget *mFindBar;
