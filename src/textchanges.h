@@ -33,6 +33,9 @@ struct TextPart {
 // The words in the text that are new or different
 QList<TextPart> newParts(const QString &before, const QString &text);
 
+// For each line of the text the same one before, or -1
+QList<int> sameLines(const QString &before, const QString &text);
+
 // Where a line is now, from 0. For one that is gone it is where it was.
 int lineNow(const QString &before, const QString &text, int line);
 

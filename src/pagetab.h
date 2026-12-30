@@ -102,7 +102,7 @@ private:
     };
 
     void makeBar();
-    void makeMenu();
+    void makeCommands();
     void load(const QString &path);
     void loaded(const QByteArray &data); // What is on the disk now
     void check(); // Whether it was changed there

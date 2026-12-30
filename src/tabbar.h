@@ -35,6 +35,7 @@ public:
 
     // The one of Qt has room for its arrows, also when there is only one tab
     QSize minimumSizeHint() const override { return QTabBar::minimumSizeHint().boundedTo(sizeHint()); }
+    void setFirstFixed() { mFirstFixed = true; } // When they can be moved, the first one stays where it is
     void rename(int index, const QString &name, const QString &hint); // The hint is shown when it is empty
 
 signals:
@@ -43,6 +44,8 @@ signals:
 protected:
     void changeEvent(QEvent *event) override;
     bool eventFilter(QObject *object, QEvent *event) override; // Escape while a name is edited
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
     void tabInserted(int index) override;
     void tabLayoutChange() override;
     void tabRemoved(int index) override;
@@ -55,6 +58,9 @@ private:
     QPointer<QLineEdit> mEditor; // Only while a name is edited
     QPointer<QWidget> mFocusBefore;
     int mEdited = 0;
+    bool mFirstFixed = false;
+    int mPressed = -1; // The tab
+    int mPressedAt = 0; // In it
 };
 
 #endif // TABBAR_H

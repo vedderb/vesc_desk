@@ -24,7 +24,10 @@
 #include <QAbstractButton>
 #include <QFrame>
 
-// The menu of the window: all commands in groups with their symbols and shortcuts, in two columns
+class QToolButton;
+
+// The menu of the window: all commands in groups with their symbols and shortcuts, in two columns. It closes with a command, but
+// stays open for settings, which have a switch or several buttons.
 class MainMenu : public QFrame
 {
     Q_OBJECT
@@ -35,6 +38,7 @@ public:
     void popup(const QPoint &corner); // The upper left one, on the screen
 
 protected:
+    void paintEvent(QPaintEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
 };
 
@@ -50,9 +54,13 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override;
     void enterEvent(QEnterEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
+    void updateSymbols();
+
     Commands::Entry mEntry;
+    QList<std::pair<QToolButton *, QString>> mSymbols; // Of the buttons in the row
 };
 
 #endif // MAINMENU_H

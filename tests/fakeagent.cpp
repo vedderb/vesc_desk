@@ -1,0 +1,215 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <cstdio>
+#include <iostream>
+#include <string>
+
+using namespace Qt::StringLiterals;
+
+// Speaks the Agent Client Protocol as the adapters of coding agents do, for the tests and the pictures. What the user writes
+// says what it does. It is started with the name of a real one. When there is a file "loggedout" beside it, it has no login.
+
+static const QString session = u"11111111-2222-3333-4444-555555555555"_s;
+static int lastId = 0;
+
+static void send(QJsonObject message)
+{
+    message.insert("jsonrpc"_L1, u"2.0"_s);
+    std::cout << QJsonDocument(message).toJson(QJsonDocument::Compact).toStdString() << std::endl;
+}
+
+static QJsonObject read()
+{
+    std::string line;
+    if (!std::getline(std::cin, line)) {
+        std::exit(0);
+    }
+    return QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
+}
+
+static void update(QJsonObject update, const QString &kind)
+{
+    update.insert("sessionUpdate"_L1, kind);
+    send({{u"method"_s, u"session/update"_s}, {u"params"_s, QJsonObject{{u"sessionId"_s, session}, {u"update"_s, update}}}});
+}
+
+static QJsonObject textBlock(const QString &text)
+{
+    return {{u"type"_s, u"text"_s}, {u"text"_s, text}};
+}
+
+static void say(const QString &text, const QString &id = u"m1"_s, const QString &kind = u"agent_message_chunk"_s)
+{
+    for (qsizetype i = 0; i < text.size(); i += 7) {
+        update({{u"messageId"_s, id}, {u"content"_s, textBlock(text.mid(i, 7))}}, kind);
+    }
+}
+
+static QJsonObject ask(const QString &method, const QJsonObject &params)
+{
+    const int id = lastId++;
+    send({{u"id"_s, id}, {u"method"_s, method}, {u"params"_s, params}});
+    while (true) {
+        const QJsonObject answer = read();
+        if (!answer.contains("method"_L1) && answer.value("id"_L1).toInt(-1) == id) {
+            return answer.value("result"_L1).toObject();
+        }
+    }
+}
+
+static QJsonObject step(const QString &id, const QString &title, const QString &kind, const QString &status, const QJsonArray &content = {})
+{
+    return {{u"toolCallId"_s, id}, {u"title"_s, title}, {u"kind"_s, kind}, {u"status"_s, status}, {u"content"_s, content}};
+}
+
+static QJsonObject output(const QString &text)
+{
+    return {{u"type"_s, u"content"_s}, {u"content"_s, textBlock(text)}};
+}
+
+static QJsonArray permissions()
+{
+    return {QJsonObject{{u"optionId"_s, u"yes"_s}, {u"name"_s, u"Yes"_s}, {u"kind"_s, u"allow_once"_s}},
+            QJsonObject{{u"optionId"_s, u"always"_s}, {u"name"_s, u"Yes, allow all edits during this session"_s}, {u"kind"_s, u"allow_always"_s}},
+            QJsonObject{{u"optionId"_s, u"no"_s}, {u"name"_s, u"No"_s}, {u"kind"_s, u"reject_once"_s}}};
+}
+
+static QJsonArray options(const QString &mode)
+{
+    const auto choice = [](const char *value, const char *name, const char *about) {
+        return QJsonObject{{u"value"_s, QString::fromLatin1(value)}, {u"name"_s, QString::fromLatin1(name)}, {u"description"_s, QString::fromLatin1(about)}};
+    };
+    return {QJsonObject{{u"id"_s, u"model"_s}, {u"name"_s, u"Model"_s}, {u"category"_s, u"model"_s}, {u"type"_s, u"select"_s}, {u"currentValue"_s, u"default"_s},
+                        {u"options"_s, QJsonArray{choice("default", "Default", "Opus 5.6"), choice("haiku", "Haiku 5.5", "Fastest")}}},
+            QJsonObject{{u"id"_s, u"mode"_s}, {u"name"_s, u"Mode"_s}, {u"category"_s, u"mode"_s}, {u"type"_s, u"select"_s}, {u"currentValue"_s, mode},
+                        {u"options"_s, QJsonArray{choice("default", "Manual", "Always ask before making changes"), choice("plan", "Plan", "Only plans")}}}};
+}
+
+// Returns why it stopped
+static QString prompt(const QString &text, const QJsonArray &blocks)
+{
+    const QString file = QDir::current().filePath(u"src/kettle.cpp"_s);
+    if (text == "change"_L1 || text.startsWith("Stop"_L1)) {
+        say(u"I look at where the kettle heats, and make it **stop at 100 °C**."_s);
+        update(step(u"t1"_s, u"Read kettle.cpp"_s, u"read"_s, u"completed"_s, {output(u"```\n1\tvoid Kettle::heat()\n```"_s)}), u"tool_call"_s);
+        QJsonObject edit = step(u"t2"_s, u"Edit kettle.cpp"_s, u"edit"_s, u"pending"_s,
+                                {QJsonObject{{u"type"_s, u"diff"_s}, {u"path"_s, file},
+                                             {u"oldText"_s, u"void Kettle::heat()\n{\n    setPower(100);\n}\n"_s},
+                                             {u"newText"_s, u"void Kettle::heat()\n{\n    if (mTemperature < 100) {\n        setPower(100);\n    }\n}\n"_s}}});
+        edit.insert("locations"_L1, QJsonArray{QJsonObject{{u"path"_s, file}, {u"line"_s, 12}}});
+        update(edit, u"tool_call"_s);
+        const QJsonObject outcome = ask(u"session/request_permission"_s, {{u"sessionId"_s, session}, {u"toolCall"_s, QJsonObject{{u"toolCallId"_s, u"t2"_s}}},
+                                                                          {u"options"_s, permissions()}}).value("outcome"_L1).toObject();
+        const QString chosen = outcome.value("optionId"_L1).toString();
+        if (outcome.value("outcome"_L1).toString() == "cancelled"_L1) {
+            return u"cancelled"_s;
+        }
+        update({{u"toolCallId"_s, u"t2"_s}, {u"status"_s, chosen == "no"_L1 ? u"failed"_s : u"completed"_s}}, u"tool_call_update"_s);
+        say(u"You chose `"_s + chosen + u"`. See [the change](src/kettle.cpp:12)."_s, u"m2"_s);
+    } else if (text == "ask"_L1) {
+        const QJsonObject color{{u"type"_s, u"string"_s}, {u"title"_s, u"Color"_s},
+                                {u"oneOf"_s, QJsonArray{QJsonObject{{u"const"_s, u"red"_s}, {u"title"_s, u"Red"_s}, {u"description"_s, u"Like a tomato"_s}},
+                                                        QJsonObject{{u"const"_s, u"blue"_s}, {u"title"_s, u"Blue"_s}}}}};
+        const QJsonObject other{{u"type"_s, u"string"_s}, {u"title"_s, u"Other"_s}};
+        const QJsonObject answer = ask(u"elicitation/create"_s, {{u"mode"_s, u"form"_s}, {u"sessionId"_s, session}, {u"message"_s, u"Which color should it have?"_s},
+            {u"requestedSchema"_s, QJsonObject{{u"type"_s, u"object"_s}, {u"properties"_s, QJsonObject{{u"color"_s, color}, {u"other"_s, other}}}}}});
+        say(answer.value("action"_L1).toString() + u' ' + answer.value("content"_L1)["color"_L1].toString() + answer.value("content"_L1)["other"_L1].toString());
+    } else if (text == "command"_L1) { // With something in it that can not be seen
+        QJsonObject run = step(u"t3"_s, u"make"_s, u"execute"_s, u"pending"_s);
+        run.insert("rawInput"_L1, QJsonObject{{u"command"_s, u"make \u202eflash"_s}});
+        ask(u"session/request_permission"_s, {{u"sessionId"_s, session}, {u"toolCall"_s, run}, {u"options"_s, permissions()}});
+    } else if (text == "wait"_L1) {
+        update(step(u"t4"_s, u"sleep 1000"_s, u"execute"_s, u"in_progress"_s), u"tool_call"_s);
+        while (read().value("method"_L1).toString() != "session/cancel"_L1) {
+        }
+        return u"cancelled"_s;
+    } else if (text == "plan"_L1 || text.startsWith("Plan"_L1)) {
+        const auto task = [](const char *name, const char *status) {
+            return QJsonObject{{u"content"_s, QString::fromLatin1(name)}, {u"status"_s, QString::fromLatin1(status)}};
+        };
+        update({{u"entries"_s, QJsonArray{task("Read the code", "completed"), task("Stop at 100 degrees", "in_progress"), task("Test it", "pending")}}}, u"plan"_s);
+        say(u"The kettle heats without looking at the temperature. I would stop it at 100 °C in `heat()` and then test it."_s, u"plan"_s);
+    } else if (text == "end"_L1) {
+        std::cerr << "Something went wrong" << std::endl;
+        std::exit(3);
+    } else {
+        QStringList parts;
+        for (const QJsonValue &block : blocks) {
+            const QString type = block["type"_L1].toString();
+            parts.append(type == "text"_L1 ? block["text"_L1].toString() : type == "image"_L1 ? block["mimeType"_L1].toString() : block["name"_L1].toString());
+        }
+        say(u"Got: "_s + parts.join(" + "_L1), u"m%1"_s.arg(++lastId));
+    }
+    return u"end_turn"_s;
+}
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    const QDir own(QFileInfo(QString::fromLocal8Bit(argv[0])).path());
+    QString mode = u"default"_s;
+    while (true) {
+        const QJsonObject message = read();
+        const QString method = message.value("method"_L1).toString();
+        const QJsonObject params = message.value("params"_L1).toObject();
+        QJsonObject result;
+        if (!message.contains("id"_L1)) {
+            continue;
+        } else if (method == "initialize"_L1) {
+            const QJsonObject sessions{{u"list"_s, QJsonObject()}, {u"close"_s, QJsonObject()}, {u"systemPrompt"_s, QJsonObject()}};
+            result = {{u"protocolVersion"_s, 1}, {u"agentCapabilities"_s, QJsonObject{{u"loadSession"_s, true},
+                {u"promptCapabilities"_s, QJsonObject{{u"image"_s, true}}}, {u"sessionCapabilities"_s, sessions}}}};
+        } else if (method.startsWith("session/new"_L1) || method == "session/load"_L1) {
+            const bool isWrong = method == "session/load"_L1 && params.value("sessionId"_L1).toString() != session;
+            if (isWrong || own.exists(u"loggedout"_s)) {
+                send({{u"id"_s, message.value("id"_L1)}, {u"error"_s, QJsonObject{{u"code"_s, isWrong ? -32603 : -32000}, {u"message"_s, u"It is not there"_s}}}});
+                continue;
+            }
+            if (method == "session/load"_L1) {
+                say(u"What is 1 + 1?"_s, {}, u"user_message_chunk"_s);
+                say(u"It is **2**."_s);
+                say(u"Thanks"_s, {}, u"user_message_chunk"_s);
+                update({{u"content"_s, textBlock(u"[Request interrupted by user]"_s)}}, u"user_message_chunk"_s);
+                update(step(u"old"_s, u"Read old.txt"_s, u"read"_s, u"in_progress"_s), u"tool_call"_s); // It was ended then
+            }
+            result = {{u"sessionId"_s, session}, {u"configOptions"_s, options(mode)}};
+        } else if (method == "session/list"_L1) {
+            result = {{u"sessions"_s, QJsonArray{
+                QJsonObject{{u"sessionId"_s, session}, {u"cwd"_s, params.value("cwd"_L1)}, {u"title"_s, u"The open one"_s}},
+                QJsonObject{{u"sessionId"_s, u"other"_s}, {u"cwd"_s, params.value("cwd"_L1)}, {u"title"_s, u"Why the whistle is late"_s},
+                            {u"updatedAt"_s, u"2026-12-20T10:00:00Z"_s}},
+                QJsonObject{{u"sessionId"_s, u"else"_s}, {u"cwd"_s, u"/somewhere/else"_s}, {u"title"_s, u"In another folder"_s}}}}};
+        } else if (method == "session/set_config_option"_L1) {
+            mode = params.value("value"_L1).toString();
+            result = {{u"configOptions"_s, options(mode)}};
+        } else if (method == "session/prompt"_L1) {
+            const QJsonArray blocks = params.value("prompt"_L1).toArray();
+            update({{u"used"_s, 25000}, {u"size"_s, 200000}}, u"usage_update"_s);
+            result = {{u"stopReason"_s, prompt(blocks[0]["text"_L1].toString(), blocks)}};
+        }
+        send({{u"id"_s, message.value("id"_L1)}, {u"result"_s, result}});
+    }
+}

@@ -87,6 +87,7 @@ public:
     void colorsChanged() override;
     bool mayClose() override { return mayEnd(); }
     bool mayEnd() override;
+    bool mayRestart(); // Asks when a chat would be interrupted
     void zoomChanged() override;
     enum List {
         Changes, // The files that are different
@@ -108,7 +109,7 @@ private:
     QWidget *makeAskedBar();
     void connectList();
     void connectParts();
-    void makeMenu();
+    void makeCommands();
     void load();
     void save();
     void saveSoon();
@@ -126,7 +127,8 @@ private:
     void addShowInFiles(QMenu *menu, Repo *repo, const QString &file);
     void showFolderMenu(Repo *repo, const QString &path, const QPoint &pos);
     void showRepoMenu(Repo *repo, const QPoint &pos);
-    void showListMenu(); // What the list has, and in which order
+    Repo *shownRepo() const;
+    void showListMenu(Repo *repo, const QList<Branch> &branches); // What the list has, and in which order
     void addFolderActions(QMenu *menu, Repo *repo, const QString &path); // To see only the folders that a file is in
     void updateSymbols(); // In the colors of now
     void updateFolders(); // The rows that say which repositories only show one

@@ -137,9 +137,14 @@ QList<TextPart> newParts(const QString &before, const QString &text)
     return parts;
 }
 
+QList<int> sameLines(const QString &before, const QString &text)
+{
+    return partners(linesOf(before), linesOf(text));
+}
+
 int lineNow(const QString &before, const QString &text, int line)
 {
-    const QList<int> same = partners(linesOf(before), linesOf(text));
+    const QList<int> same = sameLines(before, text);
     int now = 0;
     for (int i = 0; i < same.size(); i++) {
         if (same[i] >= 0 && same[i] <= line) {

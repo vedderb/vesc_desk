@@ -23,15 +23,13 @@
 #include <QColor>
 #include <array>
 
-class QAction;
-class QActionGroup;
-class QMenu;
 class QWidget;
 
 // The colors of the desktop UI of VESC Tool, and what this one needs besides them
 struct Colors {
     bool dark = true;
     QColor frame, page, card, well, raised, lightest; // Surfaces, from the outside
+    QColor menu; // Can be seen through a bit
     QColor title, text, muted, disabled; // Texts
     QColor line, lineStrong, scroll;
     QColor accent, accentFill, accentText, accentDim, selection, info;
@@ -52,11 +50,6 @@ bool isLightWanted();
 void setLightWanted(bool light);
 double zoomWanted();
 void setZoomWanted(double zoom);
-
-// What the choices after it are about. The titles of addSection() are not drawn with a style sheet.
-void addMenuTitle(QMenu *menu, const QString &text, const QString &toolTip = QString());
-// One of several choices
-QAction *addMenuChoice(QActionGroup *group, const QString &text, bool checked);
 
 void setStyleProperty(QWidget *widget, const char *name, bool value); // One that the style sheet uses, such as "primary"
 

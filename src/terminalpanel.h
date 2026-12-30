@@ -29,6 +29,7 @@
 #include <QWidget>
 #include <functional>
 
+class ChatPage;
 class QLabel;
 class QSettings;
 class QSplitter;
@@ -42,6 +43,7 @@ class Terminal;
 
 // Terminals at the bottom of a tab. Only a button is there until it is clicked. Then they slide up below the button, which hides
 // them again. Each repository has one, and the user can add more. The shells start when they are seen for the first time.
+// A tab can also have a chat with a coding agent instead of a terminal.
 class TerminalPanel : public QWidget
 {
     Q_OBJECT
@@ -64,22 +66,27 @@ public:
     void toggle(); // With the keyboard: also goes to the terminal when it is open already
     void openAt(const Repo *repo);
     void startAgent(const QString &agent, const QString &repo, const QString &folder); // claude or codex, in a terminal that is not used
+    void startChat(const QString &agent, const QString &repo, const QString &folder); // In a new tab
     void setTab(const QString &id) { mTab = id; } // Before load
     void colorsChanged();
+    void zoomChanged();
 
     struct Program {
-        Terminal *terminal;
+        QWidget *widget; // A terminal or a chat
         QString name; // Such as "claude"
         QString place; // The name of the tab
         bool isAgent;
+        bool isBusy = true; // It would be interrupted
     };
-    QList<Program> programs() const; // That run in the shells
-    bool paste(Terminal *terminal, const QString &text); // Into a program, where the user presses Enter. False when it is gone.
+    QList<Program> programs() const; // That run in the shells, and the chats
+    // Into a program, where the user presses Enter, or to a chat. False when it is gone or not ready.
+    bool paste(QWidget *widget, const QString &text);
     // For agents: writes it at the prompt of a shell in this folder that nobody used yet, or in a new one. Only the user can run
     // it, so nothing here sends Enter, and the keyboard never goes there by itself. Done gets what went wrong, or nothing.
     void writeCommand(const QString &command, const QString &folder, const QString &from, const std::function<void(const QString &error)> &done);
     void cancelCommand(); // One that is not written yet
     bool mayEnd(const QString &question); // Asks the user when programs run
+    bool mayRestart(); // The same for the chats, which do not go on in the program that replaces this one
 
 signals:
     void changed(); // What is saved
@@ -90,7 +97,7 @@ signals:
 
 private:
     struct Page {
-        Terminal *terminal;
+        Terminal *terminal; // This and the shell are nullptr when it is a chat
         Shell *shell;
         QString repo; // Its path, empty when it is for none
         QString folder;
@@ -100,17 +107,25 @@ private:
         QString toRun = {}; // When the shell is there
         bool isUsed = false; // Something was typed in it, so it is not known what is at the prompt
         QString writtenBy = {}; // The agent that wrote what is at the prompt, until the user does something with it
+        ChatPage *chat = nullptr;
+
+        QWidget *widget() const;
     };
 
     void add(const QString &repo, const QString &folder, int at = -1);
+    void addPage(int index, const Page &page);
+    ChatPage *addChat(const QString &agent, const QString &repo, const QString &folder, const QString &session);
+    void point(const QWidget *widget); // Out that it wants something, when it can not be seen
+    QString folderOf(const Page &page) const; // Where it is now
     void addBeside(); // Where the current one is
     void remove(int index);
     void start(int index);
     void currentChanged();
     void updatePages();
     QString updateSession(Page &page); // The agent that runs in it now
-    void openLink(const Terminal *terminal, const QString &link);
-    int find(const Terminal *terminal) const;
+    void openLink(const Page &page, const QString &link);
+    int find(const QWidget *widget) const;
+    bool isTypedIn(const QWidget *page) const;
     void showAgents();
     bool isUntouched(const Page &page) const; // The user did not type in it and nothing runs in it
     int findUntouched(const QString &folder, const QWidget *except = nullptr) const; // That was opened there. -1 when there is none.

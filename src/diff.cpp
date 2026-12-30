@@ -18,6 +18,7 @@
     */
 
 #include "diff.h"
+#include "textchanges.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
@@ -790,3 +791,71 @@ Diff readChanges(const DiffRequest &request, const CancelFlag &cancel)
 }
 
 } // namespace
+
+Diff diffOf(const QString &before, const QString &now, const QString &name, int firstLine)
+{
+    constexpr int around = 3; // Lines before and after a change
+    constexpr int most = 3000;
+    const auto linesIn = [](QString text) {
+        if (text.endsWith(u'\n')) {
+            text.chop(1);
+        }
+        return text.isEmpty() ? QStringList() : text.split(u'\n');
+    };
+    const QStringList oldLines = linesIn(before), newLines = linesIn(now);
+    const QList<int> same = oldLines.isEmpty() || newLines.isEmpty() ? QList<int>(newLines.size(), -1)
+                            : sameLines(oldLines.join(u'\n') + u'\n', newLines.join(u'\n') + u'\n');
+    QList<DiffLine> all;
+    const auto add = [&](DiffLine::Kind kind, const QString &text, int oldLine, int newLine) {
+        DiffLine line;
+        line.kind = kind;
+        line.text = cleanText(text.toUtf8());
+        if (firstLine > 0) {
+            line.oldNumber = kind == DiffLine::Added ? 0 : firstLine + oldLine;
+            line.newNumber = kind == DiffLine::Removed ? 0 : firstLine + newLine;
+        }
+        all.append(line);
+    };
+    int old = 0;
+    for (int i = 0; i <= newLines.size(); i++) {
+        if (i < newLines.size() && same[i] < 0) {
+            const qsizetype next = std::find_if(same.cbegin() + i, same.cbegin() + newLines.size(), [](int line) { return line >= 0; }) - same.cbegin();
+            for (const int end = next < newLines.size() ? same[next] : int(oldLines.size()); old < end; old++) { // Before what replaces them
+                add(DiffLine::Removed, oldLines[old], old, 0);
+            }
+            add(DiffLine::Added, newLines[i], 0, i);
+            continue;
+        }
+        for (const int end = i < newLines.size() ? same[i] : int(oldLines.size()); old < end; old++) {
+            add(DiffLine::Removed, oldLines[old], old, 0);
+        }
+        if (i < newLines.size()) {
+            add(DiffLine::Context, newLines[i], old++, i);
+        }
+    }
+
+    // Only what is near a change
+    QList<bool> isNear(all.size(), false);
+    for (qsizetype i = 0; i < all.size(); i++) {
+        if (all[i].kind != DiffLine::Context) {
+            std::fill(isNear.begin() + qMax(0, i - around), isNear.begin() + qMin(all.size(), i + around + 1), true);
+        }
+    }
+    Diff diff;
+    for (qsizetype i = 0; i < all.size(); i++) {
+        if (diff.lines.size() >= most) {
+            diff.lines.append(infoLine(u"The rest is not shown, as it is very long"_s));
+            break;
+        } else if (isNear[i]) {
+            diff.lines.append(all[i]);
+        } else if (i > 0 && isNear[i - 1] && std::find(isNear.cbegin() + i, isNear.cend(), true) != isNear.cend()) {
+            DiffLine hunk;
+            hunk.kind = DiffLine::Hunk;
+            hunk.text = u"…"_s;
+            diff.lines.append(hunk);
+        }
+    }
+    finishFile(diff.lines);
+    setLanguage(diff.lines, name);
+    return diff;
+}

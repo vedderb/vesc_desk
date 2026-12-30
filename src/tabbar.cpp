@@ -22,6 +22,7 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMouseEvent>
 
 using namespace Qt::StringLiterals;
 
@@ -41,6 +42,25 @@ void TabBar::changeEvent(QEvent *event)
         sizeButton(i);
     }
     QTabBar::changeEvent(event);
+}
+
+void TabBar::mousePressEvent(QMouseEvent *event)
+{
+    endRename(true); // The tab can get another index
+    mPressed = tabAt(event->position().toPoint());
+    mPressedAt = event->position().toPoint().x() - tabRect(mPressed).left();
+    QTabBar::mousePressEvent(event);
+}
+
+void TabBar::mouseMoveEvent(QMouseEvent *event)
+{
+    if (!mFirstFixed || !(event->buttons() & Qt::LeftButton) || mPressed < 0) {
+        QTabBar::mouseMoveEvent(event);
+    } else if (mPressed > 0) { // Not farther than to the end of the first one
+        const QPointF position(qMax(event->position().x(), double(tabRect(0).right() + 1 + mPressedAt)), event->position().y());
+        QMouseEvent moved(event->type(), position, mapToGlobal(position), event->button(), event->buttons(), event->modifiers(), event->pointingDevice());
+        QTabBar::mouseMoveEvent(&moved);
+    }
 }
 
 void TabBar::tabInserted(int index)

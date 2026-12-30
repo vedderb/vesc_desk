@@ -23,6 +23,7 @@
 #include "config.h"
 #include "dialogs.h"
 #include "diffpanes.h"
+#include "menus.h"
 #include "symbols.h"
 #include "tabbar.h"
 #include "repomodel.h"
@@ -93,15 +94,10 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
                            "For a folder further down, right-click a file that is in it."));
     mFolder->setFocusPolicy(Qt::NoFocus);
     connect(mFolder, &QPushButton::clicked, this, [this]() {
-        auto *menu = new QMenu(this);
-        menu->setAttribute(Qt::WA_DeleteOnClose);
+        auto *menu = makeMenu(this);
         addFolders(menu, current().repo);
-        menu->popup(mFolder->mapToGlobal(QPoint(0, mFolder->height())));
+        popupBelow(menu, mFolder);
     });
-    mBase = new QPushButton;
-    mBase->setToolTip(tr("The branch that is checked out here, and what it is compared with. Click to compare with the last commit or "
-                         "with another branch. Nothing is checked out."));
-    mBase->setFocusPolicy(Qt::NoFocus);
     mSidesButton = new QPushButton;
     mSidesButton->setObjectName(u"sides"_s);
     mSidesButton->setCheckable(true); // Only to show that it is on
@@ -144,7 +140,6 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     bar->addSpacing(3);
     bar->addWidget(mSidesButton);
     bar->addWidget(mFolder);
-    bar->addWidget(mBase);
     bar->addWidget(ask);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -179,8 +174,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
         if (index < 0) {
             return;
         }
-        auto *menu = new QMenu(this);
-        menu->setAttribute(Qt::WA_DeleteOnClose);
+        auto *menu = makeMenu(this);
         const Location location = mTabs[index].location;
         QAction *keep = menu->addAction(tr("Keep Open"), this, [this, location]() { open(location, Keep); });
         keep->setEnabled(!mTabs[index].kept);
@@ -212,7 +206,6 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     connect(mPanes, &DiffPanes::userMoved, this, &Viewer::userMoved);
     connect(mWholeFile, &QCheckBox::clicked, this, &Viewer::toggleWholeFile);
     connect(mSidesButton, &QPushButton::clicked, this, &Viewer::showSides);
-    connect(mBase, &QPushButton::clicked, this, &Viewer::showBases);
 
     connect(mPanes, &DiffPanes::commentWanted, this, &Viewer::startComment);
     connect(mPanes, &DiffPanes::viewMoved, this, [this]() {
@@ -526,7 +519,6 @@ void Viewer::updateHeader()
     mSidesButton->setVisible(repo);
     mPage->setVisible(repo && live && isMarkdown(location.path) && QFileInfo::exists(repo->path() + u'/' + location.path));
     mFolder->setVisible(live && location.path.isEmpty());
-    mBase->setVisible(live);
     if (!repo) {
         PlaceLabel::Place none;
         none.rest = tr("Select a repository or a file to see its changes");
@@ -535,7 +527,10 @@ void Viewer::updateHeader()
     }
 
     const QString commit = live ? QString() : tr("commit %1").arg(location.commit.left(12));
-    const QString place = repo->place(!live); // The button has the branch
+    QString place = repo->place(); // With the branch
+    if (live && !repo->state().base.isEmpty()) { // Only when it is not what one expects
+        place += u" · "_s + repo->comparedWith();
+    }
     const bool hasFile = !location.path.isEmpty();
     const QString &folder = repo->compare().folder;
     mPlace->setPlace({repo->color(), repo->name(), hasFile ? location.path : (live ? tr("All changes") : commit) + (folder.isEmpty() ? QString() : tr(" in %1").arg(folder)), repo->path(),
@@ -543,10 +538,6 @@ void Viewer::updateHeader()
                       + (place.startsWith(repo->name() + u" · "_s) ? place.mid(repo->name().size() + 3) : place == repo->name() ? QString() : place),
                       repo->path() + (hasFile ? u'/' + location.path : QString())});
 
-    // A long name must not take the space of the file
-    const QString branch = fontMetrics().elidedText(repo->state().branch, Qt::ElideMiddle, 24 * fontMetrics().averageCharWidth());
-    const QString base = fontMetrics().elidedText(repo->comparedWith(), Qt::ElideMiddle, 32 * fontMetrics().averageCharWidth());
-    mBase->setText((branch + u' ' + base).replace(u'&', "&&"_L1));
     constexpr int maxWidth = 160;
     const QString shown = mFolder->fontMetrics().elidedText(repo->compare().folder, Qt::ElideMiddle, qRound(maxWidth * textZoom()));
     mFolder->setText(shown.isEmpty() ? tr("All Folders") : QString(shown).replace(u'&', "&&"_L1));
@@ -578,6 +569,7 @@ void Viewer::setSides(Sides sides)
         mSides = sides;
         updateSymbols();
         reloadHere();
+        emit sidesChanged();
     }
 }
 
@@ -602,10 +594,7 @@ void Viewer::toggleSides()
 void Viewer::showSides()
 {
     updateSymbols(); // The click changed if it is on
-    auto *menu = new QMenu(this);
-    menu->setObjectName(u"sidesMenu"_s);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->setToolTipsVisible(true);
+    auto *menu = makeMenu(this, u"sidesMenu"_s);
     auto *choices = new QActionGroup(menu);
     const auto add = [&](Sides sides, const QString &text, const QString &tip) {
         QAction *action = addMenuChoice(choices, text, sides == mSides);
@@ -617,7 +606,7 @@ void Viewer::showSides()
     addMenuTitle(menu, tr("Side by Side"));
     add(Sides::Joined, tr("Joined with Bands"), tr("Each side is as it is, and bands show what became what. More fits on the screen"));
     add(Sides::Aligned, tr("Lines Beside Each Other"), tr("There are empty lines where only the other side has something"));
-    menu->popup(mSidesButton->mapToGlobal(QPoint(0, mSidesButton->height())));
+    popupBelow(menu, mSidesButton);
 }
 
 void Viewer::reloadHere()
@@ -887,30 +876,31 @@ void Viewer::diffDone(int target, const Diff &diff)
     }
 }
 
-void Viewer::showBases()
+void Viewer::readBranches(Repo *repo, const std::function<void(const QList<Branch> &)> &done)
 {
-    const QPointer<Repo> repo = current().repo;
-    if (!repo) {
-        return;
-    }
-    mPool.start([this, repo, path = repo->path()]() {
+    mPool.start([this, done, guarded = QPointer<Repo>(repo), path = repo->path()]() {
         const QList<Branch> branches = listBranches(path);
-        QMetaObject::invokeMethod(this, [this, repo, branches]() {
-            if (repo) {
-                showBaseMenu(repo, branches);
+        QMetaObject::invokeMethod(this, [done, guarded, branches]() {
+            if (guarded) {
+                done(branches);
             }
         }, Qt::QueuedConnection);
     });
+}
+
+void Viewer::setCompare(Repo *repo, const Compare &compare)
+{
+    repo->setCompare(compare);
+    updateHeader();
+    emit compareChanged();
 }
 
 void Viewer::setFolder(Repo *repo, const QString &folder)
 {
     Compare compare = repo->compare();
     compare.folder = folder;
-    repo->setCompare(compare);
     ActionLog::add(u"folder"_s, {{u"repository"_s, repo->path()}, {u"folder"_s, folder}});
-    updateHeader();
-    emit compareChanged();
+    setCompare(repo, compare);
 }
 
 void Viewer::addFolders(QMenu *menu, Repo *repo)
@@ -947,63 +937,66 @@ void Viewer::addFolders(QMenu *menu, Repo *repo)
     menu->addActions(choices->actions());
 }
 
-void Viewer::showBaseMenu(Repo *shown, const QList<Branch> &branches)
+void Viewer::addBases(QMenu *menu, Repo *shown, const QList<Branch> &branches)
 {
     constexpr int maxBranches = 25;
-    const QPointer<Repo> repo = shown;
-    const Compare now = repo->compare();
-    auto choose = [this, repo](const Compare &compare) {
+    const Compare now = shown->compare();
+    // The menu stays open, so only what is chosen is changed in how it is then
+    const auto change = [this, repo = QPointer<Repo>(shown)](const std::function<void(Compare &compare)> &function) {
         if (repo) {
-            repo->setCompare(compare);
-            updateHeader();
-            emit compareChanged();
+            Compare compare = repo->compare();
+            function(compare);
+            setCompare(repo, compare);
         }
     };
-    auto *menu = new QMenu(this);
-    menu->setObjectName(u"bases"_s);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->setToolTipsVisible(true);
+    addMenuTitle(menu, tr("Compare %1 With").arg(shown->name()), tr("Everywhere in this tab. Nothing is checked out."));
     auto *choices = new QActionGroup(menu);
-    auto add = [&](const QString &text, const Compare &compare, const QString &tip = QString()) {
-        QAction *action = addMenuChoice(choices, text, compare == now || (!compare.wholeBranch && !now.wholeBranch));
+    auto *others = new QMenu(menu);
+    const auto showOther = [others, repo = QPointer<Repo>(shown)]() { // Which one it is can be seen without opening it
+        const QString base = repo && repo->compare().wholeBranch ? repo->compare().base : QString();
+        others->setTitle(base.isEmpty() ? tr("Another Branch")
+                                        : tr("Another Branch: %1").arg(base.size() > 30 ? base.left(30) + u'…' : base).replace(u'&', "&&"_L1));
+    };
+    showOther();
+    auto *direct = new QAction(tr("Also What Is New in the Other One"), menu);
+    const auto add = [&](QMenu *to, const QString &text, bool wholeBranch, const QString &base, const QString &tip) {
+        QAction *action = addMenuChoice(choices, text, wholeBranch == now.wholeBranch && (!wholeBranch || base == now.base));
         action->setToolTip(tip);
-        connect(action, &QAction::triggered, this, [choose, compare]() { choose(compare); });
-        menu->addAction(action);
+        connect(action, &QAction::triggered, direct, [change, direct, showOther, wholeBranch, base]() {
+            change([&](Compare &compare) {
+                compare.wholeBranch = wholeBranch;
+                compare.base = base;
+            });
+            direct->setEnabled(wholeBranch);
+            showOther();
+        });
+        to->addAction(action);
     };
-    auto with = [&now](bool wholeBranch, const QString &base) {
-        Compare compare = now;
-        compare.wholeBranch = wholeBranch;
-        compare.base = base;
-        return compare;
-    };
-    const QString branch = repo->state().branch;
-    addMenuTitle(menu, tr("Compare %1 With").arg(branch));
-    add(tr("Its Last Commit"), with(false, now.base), tr("Only what is not committed"));
-    add(tr("The Branch That It Came From"), with(true, QString()), tr("Everything since then, also what is committed. It is found automatically"));
-    addMenuTitle(menu, tr("Another Branch"));
+    const QString branch = shown->state().branch;
+    add(menu, tr("Its Last Commit"), false, now.base, tr("Only what is not committed"));
+    add(menu, tr("The Branch That It Came From"), true, QString(), tr("Everything since then, also what is committed. It is found automatically"));
+    menu->addMenu(others);
     int count = 0;
     for (const Branch &other : branches) {
         if (other.name != branch && count++ < maxBranches) {
-            add(QString(other.name).replace(u'&', "&&"_L1) + u'\t' + ageText(other.changed), with(true, other.name));
+            add(others, QString(other.name).replace(u'&', "&&"_L1) + u'\t' + ageText(other.changed), true, other.name, QString());
         }
     }
-    menu->addAction(tr("Other…"), this, [this, repo, with, choose]() {
+    others->addSeparator();
+    others->addAction(tr("Other…"), this, [this, change, base = now.base]() {
         bool ok = false;
-        const QString base = QInputDialog::getText(this, tr("Compare With"), tr("Branch, tag or commit:"), QLineEdit::Normal,
-                                                   repo ? repo->compare().base : QString(), &ok).trimmed();
+        const QString wanted = QInputDialog::getText(this, tr("Compare With"), tr("Branch, tag or commit:"), QLineEdit::Normal, base, &ok).trimmed();
         if (ok) {
-            choose(with(true, base));
+            change([&](Compare &compare) {
+                compare.wholeBranch = true;
+                compare.base = wanted;
+            });
         }
-    });
-    menu->addSeparator();
-    QAction *direct = menu->addAction(tr("Also What Is New in the Other One"), this, [now, choose](bool on) {
-        Compare compare = now;
-        compare.direct = on;
-        choose(compare);
     });
     direct->setToolTip(tr("Off: what changed here since the two were the same. On: everything that is different between them now"));
     direct->setCheckable(true);
     direct->setChecked(now.direct);
     direct->setEnabled(now.wholeBranch);
-    menu->popup(mBase->mapToGlobal(QPoint(0, mBase->height())));
+    connect(direct, &QAction::triggered, this, [change](bool on) { change([on](Compare &compare) { compare.direct = on; }); });
+    menu->addAction(direct);
 }

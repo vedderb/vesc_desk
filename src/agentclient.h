@@ -38,5 +38,6 @@ QString lockPath(); // Of the file that the window locks, so that there is only 
 QString socketPath();
 QString programPath(); // For the commands that others are told to run
 QString shellQuoted(const QString &text);
+QString guideText(bool inChat = false); // For an agent that runs in the window, in a terminal or in a chat
 
 #endif // AGENTCLIENT_H

@@ -175,9 +175,10 @@ void AskDialog::updateWaiting()
 #ifdef HAS_TERMINAL
     for (const TerminalPanel::Program &program : mTerminals ? mTerminals->programs() : QList<TerminalPanel::Program>()) {
         if (program.isAgent) {
-            mTo->addItem(tr("%1 in the terminal %2").arg(program.name, program.place), quintptr(program.terminal));
-            mTo->setItemData(mTo->count() - 1, tr("It is written there, and you press Enter"), Qt::ToolTipRole);
-            mPrograms.append(program.terminal);
+            const bool isChat = !qobject_cast<Terminal *>(program.widget);
+            mTo->addItem((isChat ? tr("%1 in the chat %2") : tr("%1 in the terminal %2")).arg(program.name, program.place), quintptr(program.widget));
+            mTo->setItemData(mTo->count() - 1, isChat ? tr("It is sent there") : tr("It is written there, and you press Enter"), Qt::ToolTipRole);
+            mPrograms.append(program.widget);
         }
     }
 #endif
@@ -280,7 +281,7 @@ bool AskDialog::sendTo(int index)
     }
 #ifdef HAS_TERMINAL
     if (const QPointer<QWidget> program = mPrograms.value(index - mWaiting.size()); program && mTerminals) {
-        const bool isThere = mTerminals->paste(static_cast<Terminal *>(program.data()), text().trimmed());
+        const bool isThere = mTerminals->paste(program, text().trimmed());
         if (isThere) {
             emit sentToTerminal();
         }

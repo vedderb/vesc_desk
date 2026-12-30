@@ -19,10 +19,7 @@
 
 #include "theme.h"
 #include "config.h"
-#include <QActionGroup>
-#include <QLabel>
-#include <QMenu>
-#include <QWidgetAction>
+#include "menus.h"
 #include <QApplication>
 #include <QFile>
 #include <QFontDatabase>
@@ -30,6 +27,7 @@
 #include <QRegularExpression>
 #include <QStyle>
 #include <QStyleHints>
+#include <QWidget>
 
 using namespace Qt::StringLiterals;
 
@@ -45,6 +43,7 @@ Colors makeColors(bool light)
         c.card = {255, 255, 255};
         c.well = {255, 255, 255};
         c.raised = {239, 239, 242};
+        c.menu = {246, 246, 248, 230};
         c.lightest = {226, 226, 231};
         c.title = {17, 17, 20};
         c.text = {51, 51, 58};
@@ -79,6 +78,7 @@ Colors makeColors(bool light)
         c.card = {34, 33, 38};
         c.well = {18, 17, 21};
         c.raised = {45, 44, 50};
+        c.menu = {40, 39, 45, 230};
         c.lightest = {58, 57, 64};
         c.title = {244, 244, 245};
         c.text = {200, 199, 205};
@@ -180,7 +180,7 @@ static void applyStyle()
     style = sized + QStringView(style).sliced(last);
     // Longer names come before those that they start with
     const QList<QPair<QLatin1StringView, QColor>> names{
-        {"@frame"_L1, c.frame}, {"@page"_L1, c.page}, {"@card"_L1, c.card}, {"@well"_L1, c.well}, {"@raised"_L1, c.raised},
+        {"@frame"_L1, c.frame}, {"@page"_L1, c.page}, {"@card"_L1, c.card}, {"@well"_L1, c.well}, {"@raised"_L1, c.raised}, {"@menu"_L1, c.menu},
         {"@lightest"_L1, c.lightest}, {"@title"_L1, c.title}, {"@text"_L1, c.text}, {"@muted"_L1, c.muted},
         {"@disabled"_L1, c.disabled}, {"@lineStrong"_L1, c.lineStrong}, {"@line"_L1, c.line}, {"@scroll"_L1, c.scroll},
         {"@accentFill"_L1, c.accentFill}, {"@accentText"_L1, c.accentText}, {"@accentDim"_L1, c.accentDim},
@@ -214,6 +214,7 @@ void applyTheme(bool light, double zoom)
         // The first style sheet makes another style, and with a new style the lists, buttons and more get the fonts of the desktop.
         // So that has to be done before applyZoom() sets the font, which is then for all of them.
         qApp->setStyleSheet(u"* {}"_s);
+        setUpMenus();
     }
     current = makeColors(light);
     QGuiApplication::styleHints()->setColorScheme(light ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark); // The frame
@@ -239,28 +240,6 @@ void applyTheme(bool light, double zoom)
     }
     QApplication::setPalette(palette);
     applyZoom(zoom);
-}
-
-void addMenuTitle(QMenu *menu, const QString &text, const QString &toolTip)
-{
-    if (!menu->isEmpty()) {
-        menu->addSeparator();
-    }
-    auto *label = new QLabel(text);
-    label->setObjectName(u"menuTitle"_s);
-    label->setTextFormat(Qt::PlainText);
-    label->setToolTip(toolTip);
-    auto *action = new QWidgetAction(menu);
-    action->setDefaultWidget(label);
-    menu->addAction(action);
-}
-
-QAction *addMenuChoice(QActionGroup *group, const QString &text, bool checked)
-{
-    auto *action = new QAction(text, group);
-    action->setCheckable(true);
-    action->setChecked(checked);
-    return action;
 }
 
 void setStyleProperty(QWidget *widget, const char *name, bool value)

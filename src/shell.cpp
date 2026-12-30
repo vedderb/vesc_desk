@@ -47,7 +47,17 @@ QString userShell()
     return user && user->pw_shell && *user->pw_shell ? QFile::decodeName(user->pw_shell) : u"/bin/sh"_s;
 }
 
-QProcessEnvironment environment()
+winsize toWinsize(QSize cells)
+{
+    winsize size = {};
+    size.ws_col = ushort(cells.width());
+    size.ws_row = ushort(cells.height());
+    return size;
+}
+
+} // namespace
+
+QProcessEnvironment shellEnvironment()
 {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(u"TERM"_s, u"xterm-256color"_s);
@@ -60,16 +70,6 @@ QProcessEnvironment environment()
     }
     return env;
 }
-
-winsize toWinsize(QSize cells)
-{
-    winsize size = {};
-    size.ws_col = ushort(cells.width());
-    size.ws_row = ushort(cells.height());
-    return size;
-}
-
-} // namespace
 
 void Shell::close()
 {
@@ -194,7 +194,7 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
     });
     mProcess->setProcessChannelMode(QProcess::ForwardedChannels);
     mProcess->setInputChannelMode(QProcess::ForwardedInputChannel);
-    QProcessEnvironment env = environment();
+    QProcessEnvironment env = shellEnvironment();
     env.insert(u"REPOWATCH_TAB"_s, mTab); // See runAgentCommand()
     mProcess->setProcessEnvironment(env);
     mFolder = QFileInfo(folder).isDir() ? folder : QDir::homePath();

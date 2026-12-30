@@ -20,6 +20,7 @@
 #include "placelabel.h"
 #include "actionlog.h"
 #include "dialogs.h"
+#include "menus.h"
 #include "theme.h"
 #include <QApplication>
 #include <QClipboard>
@@ -86,8 +87,7 @@ void PlaceLabel::contextMenuEvent(QContextMenuEvent *event)
     if (mPlace.path.isEmpty()) {
         return;
     }
-    auto *menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
+    auto *menu = makeMenu(this);
     menu->addAction(tr("Open Folder"), this, &PlaceLabel::openFolder);
     menu->addAction(tr("Copy Path"), this, [path = mPlace.path]() { QApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
     menu->popup(event->globalPos());

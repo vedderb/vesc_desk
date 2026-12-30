@@ -190,16 +190,16 @@ repository that you are in, or else to the one that is shown, and the user has t
 }
 
 // For an agent that is started in a terminal of the window
-static QString guideText()
+QString guideText(bool inChat)
 {
-    return uR"(You run in a terminal of RepoWatch, a window where the user sees the changes in git repositories while they are made. When they ask to see something, such as a file, the changes in a folder or where something is, show it in that window, and tell them in the terminal what it is. These commands only change what the window shows:
+    return uR"(You run in a %2 of RepoWatch, a window where the user sees the changes in git repositories while they are made. When they ask to see something, such as a file, the changes in a folder or where something is, show it in that window, and tell them in the %2 what it is. These commands only change what the window shows:
   %1 status    What the user sees and has selected now, for when they say this or here
   %1 show src/net.cpp:120-134 --note "The retry is here"    A place. Several can come after each other.
   %1 show src/net.cpp --changes    The changes of a file
   %1 show src    All changes in a folder, and with . those of the repository
   %1 --help    Everything else
 What the user sends with Ask in the window comes to you as a message, so you do not need the command wait. When a command says that agents are not allowed, go on without the window.)"_s
-        .arg(shellQuoted(programPath()));
+        .arg(shellQuoted(programPath()), inChat ? u"chat"_s : u"terminal"_s);
 }
 
 // For who writes the file by hand

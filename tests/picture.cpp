@@ -20,10 +20,12 @@
 // Makes the pictures for README.md with made-up repositories: QT_QPA_PLATFORM=offscreen build/picture doc
 #include "markdownedit.h"
 #include "askdialog.h"
+#include "chatpage.h"
 #include "diffview.h"
 #include "mainwindow.h"
 #include "pagetab.h"
 #include "searchdialog.h"
+#include "terminalpanel.h"
 #include "workspace.h"
 #include "temprepo.h"
 #include "theme.h"
@@ -148,17 +150,23 @@ int main(int argc, char *argv[])
     window.viewer()->toggleWholeFile();
     QTest::qWait(500);
 
-    // The menus of the list and of what is compared with
+    // The menu of the list, with what is behind it
+    const auto grabWith = [&main](QWidget *popup, const QString &file) {
+        QPixmap picture = main.grab();
+        QPainter painter(&picture);
+        painter.drawPixmap(main.mapFromGlobal(popup->pos()), popup->grab());
+        painter.end();
+        picture.save(file);
+    };
     for (QPushButton *button : window.findChildren<QPushButton *>()) {
-        const bool isView = button->accessibleName() == u"View"_s;
-        if (isView || button->text() == u"heat-rate since main"_s) {
+        if (button->accessibleName() == u"View"_s) {
             button->click();
             QTest::qWait(300);
-            if (auto *menu = window.findChild<QMenu *>(isView ? u"view"_s : u"bases"_s)) {
-                menu->grab().save(to + (isView ? u"menu-view.png"_s : u"menu-compare.png"_s));
-                menu->close();
-            }
         }
+    }
+    if (auto *menu = window.findChild<QMenu *>(u"view"_s)) {
+        grabWith(menu, to + u"menu-view.png"_s);
+        menu->close();
     }
 
     window.agents()->setAllowed(true);
@@ -180,14 +188,12 @@ int main(int argc, char *argv[])
         QTest::qWait(500);
     }
 
-    // The menu of the window, drawn where it is
+    // The menu of the window
     if (QToolButton *button = main.findChild<QToolButton *>(u"menu"_s)) {
         button->click();
         QTest::qWait(300);
         if (QWidget *menu = QApplication::activePopupWidget()) {
-            QPixmap picture = main.grab();
-            QPainter(&picture).drawPixmap(main.mapFromGlobal(menu->pos()), menu->grab());
-            picture.save(to + u"menu.png"_s);
+            grabWith(menu, to + u"menu.png"_s);
             menu->close();
         }
     }
@@ -222,6 +228,22 @@ int main(int argc, char *argv[])
         window.writeCommand(u"make test"_s, window.model()->repos()[0]->path(), u"Claude"_s, [](const QString &) {});
         QTest::qWait(1500);
         main.grab().save(to + u"command.png"_s);
+#ifdef FAKE_AGENT
+        // A chat, with the agent of the tests
+        QDir().mkpath(AgentChat::adapterFolder());
+        QFile::link(QStringLiteral(FAKE_AGENT), AgentChat::adapterFolder() + u"/claude-agent-acp"_s);
+        auto *panel = window.findChild<TerminalPanel *>();
+        panel->startChat(u"claude"_s, kettle.path, kettle.path);
+        const ChatPage *chat = panel->findChild<ChatPage *>();
+        QTest::qWait(700);
+        for (const QString &text : {u"Plan how the kettle can stop when it boils"_s, u"Stop it at 100 degrees"_s}) {
+            chat->chat()->send({text});
+            QTest::qWait(500);
+        }
+        main.grab().save(to + u"chat.png"_s);
+        chat->chat()->stop();
+        QTest::qWait(300);
+#endif
         button->click();
         QTest::qWait(300);
     }

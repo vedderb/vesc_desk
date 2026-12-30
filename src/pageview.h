@@ -25,6 +25,8 @@
 #include <QHash>
 #include <QTextBrowser>
 
+MarkdownLook pageLook(); // The colors and the size of the text
+
 // Shows Markdown as a page to read. It knows which line of the text is where, so that it can be next to an editor.
 class PageView : public QTextBrowser
 {

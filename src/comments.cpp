@@ -19,6 +19,7 @@
 
 #include "comments.h"
 #include "dialogs.h"
+#include "menus.h"
 #include "theme.h"
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -153,8 +154,7 @@ CommentPanel::CommentPanel(QWidget *parent) : QWidget(parent)
     connect(mList, &QListWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         const int index = mList->row(mList->itemAt(pos));
         if (index >= 0) {
-            auto *menu = new QMenu(this);
-            menu->setAttribute(Qt::WA_DeleteOnClose);
+            auto *menu = makeMenu(this);
             menu->addAction(tr("Edit…"), this, [this, index]() { emit editWanted(index); });
             menu->addAction(tr("Remove"), this, [this, index]() { emit removed(index); });
             menu->popup(mList->viewport()->mapToGlobal(pos));

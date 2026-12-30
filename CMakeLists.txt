@@ -37,6 +37,10 @@ if(UNIX)
         src/keptterminals.cpp src/keptterminals.h
         src/terminal.cpp src/terminal.h
         src/boxdrawing.cpp src/boxdrawing.h
+        src/jsonrpc.cpp src/jsonrpc.h
+        src/agentchat.cpp src/agentchat.h
+        src/chatentries.cpp src/chatentries.h
+        src/chatpage.cpp src/chatpage.h
         src/terminalpanel.cpp src/terminalpanel.h)
 endif()
 
@@ -52,7 +56,7 @@ add_library(core STATIC
     src/tabbar.cpp src/tabbar.h
     src/pagetab.cpp src/pagetab.h
     src/pageview.cpp src/pageview.h
-    src/mainmenu.cpp src/mainmenu.h
+    src/mainmenu.cpp src/mainmenu.h src/menus.cpp src/menus.h
     src/markdownedit.cpp src/markdownedit.h
     src/git.cpp src/git.h
     src/diff.cpp src/diff.h
@@ -131,7 +135,7 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     set(tests git highlight actionlog search reposet live window page agents)
     if(UNIX)
-        list(APPEND tests terminal)
+        list(APPEND tests terminal chat)
     endif()
     foreach(test ${tests})
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
@@ -140,6 +144,7 @@ if(BUILD_TESTING)
         if(test MATCHES "live|window") # They wait a lot, so their functions run at the same time
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/test_${test}.cpp) # New ones run too
             file(STRINGS tests/test_${test}.cpp lines REGEX "^    void [a-zA-Z]+\\(\\)$")
+            list(FILTER lines EXCLUDE REGEX initTestCase) # Runs before each of them
             list(TRANSFORM lines REPLACE "^    void ([a-zA-Z]+)\\(\\)$" "${test}.\\1" OUTPUT_VARIABLE names)
         endif()
         foreach(name ${names})
@@ -156,4 +161,12 @@ if(BUILD_TESTING)
     add_dependencies(test_agents ${PROGRAM})
     add_executable(picture tests/picture.cpp tests/temprepo.h) # Makes the pictures in doc
     target_link_libraries(picture PRIVATE core Qt6::Test)
+    if(UNIX)
+        add_executable(fakeagent tests/fakeagent.cpp) # Instead of a coding agent
+        target_link_libraries(fakeagent PRIVATE Qt6::Core)
+        foreach(user test_chat picture)
+            target_compile_definitions(${user} PRIVATE FAKE_AGENT="$<TARGET_FILE:fakeagent>")
+            add_dependencies(${user} fakeagent)
+        endforeach()
+    endif()
 endif()

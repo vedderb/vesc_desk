@@ -1,0 +1,202 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#ifndef AGENTCHAT_H
+#define AGENTCHAT_H
+
+#include "jsonrpc.h"
+#include <QDateTime>
+#include <QImage>
+#include <QJsonArray>
+#include <QList>
+
+// What the user sends
+struct ChatMessage {
+    struct Picture {
+        QImage image;
+        QString path = {}; // Empty when it was pasted
+    };
+    QString text;
+    QList<Picture> pictures = {};
+    QStringList files = {}; // Their paths. The agent reads them itself.
+
+    bool isEmpty() const { return text.trimmed().isEmpty() && pictures.isEmpty() && files.isEmpty(); }
+};
+
+// A conversation with a coding agent. The agent runs as a program of its own, and another small program, the adapter, translates
+// between it and the Agent Client Protocol, which is the same for all agents: https://agentclientprotocol.com
+// The agent has its own login and settings, which nothing here reads or changes.
+class AgentChat : public QObject
+{
+    Q_OBJECT
+
+public:
+    // One of those that are known, such as "claude"
+    AgentChat(const QString &agent, const QString &folder, const QString &tab, QObject *parent = nullptr);
+    ~AgentChat() override;
+
+    static QString nameOf(const QString &agent); // "Claude". Empty when it is not known.
+    static QString adapterFolder(); // Where they can be put
+    static QString pageOf(const QString &agent); // Where its adapter can be downloaded
+
+    enum State {
+        Stopped, // Not started yet
+        Missing, // There is no adapter
+        Starting,
+        Idle, // The user can write
+        Working,
+        LoggedOut,
+        Failed
+    };
+    State state() const { return mState; }
+    QString problem() const { return mProblem; } // When it failed
+    QString agent() const { return mAgent; }
+    QString name() const { return nameOf(mAgent); }
+    QString folder() const { return mFolder; }
+    QString title() const { return mTitle; } // From the agent
+
+    void start(); // Goes on with the session when there is one
+    void close(); // Before this is deleted, when several are
+    QString session() const { return mEntries.isEmpty() ? mWanted : mSession; } // To go on with. Empty when nothing was said.
+    void setSession(const QString &id) { mWanted = id; } // Before start
+
+    // Earlier conversations in the same folder, the latest first
+    struct Earlier {
+        QString id, title;
+        QDateTime time;
+    };
+    const QList<Earlier> &earlier() const { return mEarlier; }
+    void open(const QString &session); // Instead of this one. Empty for a new one.
+
+    struct Change {
+        QString path;
+        QString before, now; // The part of the file that is different, or all of it
+    };
+    struct Entry {
+        enum Kind { User, Agent, Thought, Step, Info };
+        Kind kind;
+        QString id = {};
+        QString text = {}; // Markdown from the agent, and the title of a step
+        QList<QImage> pictures = {};
+        QStringList files = {};
+
+        // Of a step
+        QString type = {}; // read, edit, delete, move, search, execute, think, fetch, switch_mode or other
+        QString status = {}; // pending, in_progress, completed, failed or cancelled
+        QString path = {}; // The file that it is about
+        int line = 0;
+        QString command = {}; // All of it, as the title can be shorter
+        QString input = {}; // What the tool was given
+        QString output = {}; // Markdown
+        QList<Change> changes = {};
+
+        bool isDone() const;
+    };
+    const QList<Entry> &entries() const { return mEntries; }
+
+    // What the agent wants to know before it goes on
+    struct Choice {
+        QString value, name, about;
+    };
+    struct Question {
+        struct Field {
+            enum Type { One, Several, Text, Number, Switch };
+            QString name, title, about;
+            Type type = Text;
+            QList<Choice> choices = {};
+        };
+        QJsonValue id;
+        QString step = {}; // The ID of the step that it is about
+        QString text = {};
+        QList<Choice> choices = {}; // To allow it or not, where about is the kind such as allow_once
+        QList<Field> fields = {}; // Or a form
+    };
+    const QList<Question> &questions() const { return mQuestions; }
+    void answer(const QJsonValue &question, const QString &choice);
+    void answer(const QJsonValue &question, const QJsonObject &fields);
+    void skip(const QJsonValue &question); // A form
+
+    // What can be chosen, such as the model
+    struct Option {
+        QString id, name, about, category, value;
+        QList<Choice> choices;
+    };
+    const QList<Option> &options() const { return mOptions; }
+    void setOption(const QString &id, const QString &value);
+
+    struct Task {
+        QString text, status; // pending, in_progress or completed
+    };
+    const QList<Task> &plan() const { return mPlan; }
+    const QList<Choice> &commands() const { return mCommands; } // That can be written after a slash
+    double contextUsed() const { return mContextUsed; } // The part of what the agent can keep in mind, or 0 when it is not known
+
+    bool takesPictures() const { return mTakesPictures; }
+    void send(const ChatMessage &message); // After what it works on now
+    const QList<ChatMessage> &waiting() const { return mWaiting; } // To be sent
+    void stop(); // What it works on
+
+signals:
+    void stateChanged();
+    void entryAdded();
+    void entryChanged(int index);
+    void replaced(); // All of it
+    void questionsChanged();
+    void optionsChanged();
+    void planChanged();
+    void waitingChanged();
+    void attention(); // It is done or wants something
+
+private:
+    void setState(State state, const QString &problem = QString());
+    void openSession();
+    void opened(const QJsonObject &result, const QJsonObject &error);
+    void readEarlier();
+    void sendNow(const ChatMessage &message);
+    void request(const QJsonValue &id, const QString &method, const QJsonObject &params);
+    void update(const QJsonObject &update);
+    void addText(Entry::Kind kind, const QJsonObject &update);
+    int updateStep(const QJsonObject &update);
+    void add(const Entry &entry);
+    void readOptions(const QJsonObject &from);
+    void readModes(const QJsonObject &modes);
+    void removeQuestion(const QJsonValue &id);
+
+    JsonRpc mRpc;
+    QString mAgent, mFolder, mTab;
+    State mState = Stopped;
+    QString mProblem;
+    QString mWanted; // The session to go on with
+    QString mSession; // The one that is open
+    QString mTitle;
+    bool mLoading = false; // The agent repeats an earlier conversation
+    bool mStopping = false;
+    bool mTakesPictures = false, mCanLoad = false, mCanList = false, mCanClose = false, mTakesGuide = false;
+    bool mHasModes = false; // The mode is not one of the options of the agent, but set in the older way
+    QList<Entry> mEntries;
+    QList<Question> mQuestions;
+    QList<Option> mOptions;
+    QList<Task> mPlan;
+    QList<Choice> mCommands;
+    QList<Earlier> mEarlier;
+    QList<ChatMessage> mWaiting;
+    double mContextUsed = 0;
+};
+
+#endif // AGENTCHAT_H

@@ -21,6 +21,7 @@
 #include "config.h"
 #include <QFileDialog>
 #include <QTextDocument>
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -46,6 +47,41 @@ bool confirm(QWidget *parent, const QString &title, const QString &question)
 QString plainTip(const QString &text)
 {
     return Qt::mightBeRichText(text) ? "<span style='white-space: pre-wrap'>"_L1 + text.toHtmlEscaped() + "</span>"_L1 : text;
+}
+
+// Or something that changes how the rest looks
+bool isInvisible(uint character)
+{
+    switch (QChar::category(character)) {
+    case QChar::Other_Control: // Also new lines and tabs
+    case QChar::Other_Format: // Such as those that change the order of what is seen
+    case QChar::Other_Surrogate:
+    case QChar::Other_PrivateUse:
+    case QChar::Other_NotAssigned:
+    case QChar::Separator_Line:
+    case QChar::Separator_Paragraph:
+        return true;
+    case QChar::Separator_Space:
+        return character != ' '; // The others are not spaces for the shell
+    default:
+        // Letters and marks that are drawn as nothing
+        return QList<uint>{0x34f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2800, 0x3164, 0xffa0}.contains(character) || (character >= 0x180b && character <= 0x180f)
+               || (character >= 0xfe00 && character <= 0xfe0f) || (character >= 0xe0100 && character <= 0xe01ef);
+    }
+}
+
+QString visibleText(const QString &text)
+{
+    if (std::none_of(text.cbegin(), text.cend(), [](QChar c) { return c.isSurrogate() || (c != u'\n' && c != u'\t' && isInvisible(c.unicode())); })) {
+        return text;
+    }
+    QString result;
+    const QList<uint> characters = text.toUcs4();
+    for (const uint c : characters) {
+        result += c == '\n' || c == '\t' || !isInvisible(c) ? QString::fromUcs4(reinterpret_cast<const char32_t *>(&c), 1)
+                                                            : u"[U+%1]"_s.arg(QString::number(c, 16).toUpper(), 4, QChar(u'0'));
+    }
+    return result;
 }
 
 QString askForFolder(QWidget *parent, const QString &title)

@@ -27,6 +27,7 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QWidget>
+#include <functional>
 
 class CommentBox;
 class DiffPanes;
@@ -100,6 +101,8 @@ public:
     void repoRemoved(Repo *repo); // Before it is gone
     void setFolder(Repo *repo, const QString &folder); // Shows only what is in it, or everything when it is empty
     void addFolders(QMenu *menu, Repo *repo); // A menu in it to choose one
+    void readBranches(Repo *repo, const std::function<void(const QList<Branch> &)> &done);
+    void addBases(QMenu *menu, Repo *shown, const QList<Branch> &branches); // To choose what it is compared with
     void scrollToChange(const QString &path); // For following: to what changes with the next update
 
 signals:
@@ -110,6 +113,7 @@ signals:
     void pageWanted(const QString &file); // To read or edit a Markdown file
     void compareChanged(); // Of the repository
     void commentsChanged();
+    void sidesChanged();
     void sessionChanged(); // Something in it that the others do not tell
 
 private:
@@ -119,11 +123,10 @@ private:
     void load(); // Another location is shown
     void updateTabs();
     void updateHeader();
+    void setCompare(Repo *repo, const Compare &compare);
     void updateSymbols();
     void reloadHere(); // Another way to show the same, at the same line
     void showSides(); // How they can be shown
-    void showBases(); // What to compare with
-    void showBaseMenu(Repo *shown, const QList<Branch> &branches);
     void find(bool backward);
     void startDiff();
     void diffDone(int target, const Diff &diff);
@@ -136,7 +139,6 @@ private:
     QPushButton *mPage;
     QCheckBox *mWholeFile;
     QPushButton *mFolder; // Which one of the repository is shown, beside all changes
-    QPushButton *mBase;
     QPushButton *mSidesButton;
     Sides mSides = Sides::One;
     DiffPanes *mPanes;

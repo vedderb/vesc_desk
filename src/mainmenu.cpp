@@ -54,6 +54,10 @@ MenuRow::MenuRow(const Commands::Entry &entry, QWidget *parent) : QAbstractButto
         setEnabled(action->isEnabled());
         setCheckable(action->isCheckable());
         setChecked(action->isChecked());
+        connect(action, &QAction::changed, this, [this, action]() { // Also by another setting
+            setEnabled(action->isEnabled());
+            setChecked(action->isChecked());
+        });
         return;
     }
     // The buttons are for the mouse, and the row itself does nothing
@@ -76,8 +80,8 @@ MenuRow::MenuRow(const Commands::Entry &entry, QWidget *parent) : QAbstractButto
             button->setText(one->iconText());
         } else {
             const bool isFirst = one == entry.action;
-            button->setIcon(symbolIcon(entry.middle ? (isFirst ? u"minus"_s : u"plus"_s) : isUpDown ? (isFirst ? u"up"_s : u"down"_s)
-                                                                                         : (isFirst ? u"left"_s : u"right"_s)));
+            mSymbols.append({button, entry.middle ? (isFirst ? u"minus"_s : u"plus"_s) : isUpDown ? (isFirst ? u"up"_s : u"down"_s)
+                                                                                      : (isFirst ? u"left"_s : u"right"_s)});
             button->setIconSize(QSize(zoomed(14), zoomed(14)));
         }
         connect(button, &QToolButton::clicked, one, &QAction::trigger);
@@ -90,6 +94,22 @@ MenuRow::MenuRow(const Commands::Entry &entry, QWidget *parent) : QAbstractButto
             });
         }
         layout->addWidget(button);
+    }
+    updateSymbols();
+}
+
+void MenuRow::updateSymbols()
+{
+    for (const auto &[button, symbol] : std::as_const(mSymbols)) {
+        button->setIcon(symbolIcon(symbol));
+    }
+}
+
+void MenuRow::changeEvent(QEvent *event)
+{
+    QAbstractButton::changeEvent(event);
+    if (event->type() == QEvent::StyleChange) { // The colors can be changed in the menu
+        updateSymbols();
     }
 }
 
@@ -150,6 +170,7 @@ MainMenu::MainMenu(const QList<Commands::Entry> &entries, const QString &note, Q
 {
     setObjectName(u"mainMenu"_s);
     setAttribute(Qt::WA_DeleteOnClose);
+    setAttribute(Qt::WA_TranslucentBackground); // As the other menus, see menus.h
     QStringList groups;
     for (const Commands::Entry &entry : entries) {
         if (!groups.contains(entry.group)) {
@@ -182,7 +203,9 @@ MainMenu::MainMenu(const QList<Commands::Entry> &entries, const QString &note, Q
             if (entry.group == group) {
                 auto *row = new MenuRow(entry);
                 column->addWidget(row);
-                if (!entry.next) {
+                if (!entry.next && entry.action->isCheckable()) {
+                    connect(row, &MenuRow::clicked, entry.action, &QAction::trigger);
+                } else if (!entry.next) {
                     connect(row, &MenuRow::clicked, this, [this, action = QPointer<QAction>(entry.action)]() {
                         close(); // First, as it can open something else
                         if (action) {
@@ -217,6 +240,14 @@ void MainMenu::popup(const QPoint &corner)
          qBound(room.top(), corner.y(), qMax(room.top(), room.bottom() - height())));
     show();
     setFocus();
+}
+
+void MainMenu::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this); // A style sheet does not draw this for a widget that can be seen through
+    painter.setPen(colors().lineStrong);
+    painter.setBrush(colors().menu);
+    painter.drawRect(rect().adjusted(0, 0, -1, -1));
 }
 
 void MainMenu::keyPressEvent(QKeyEvent *event)

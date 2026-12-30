@@ -24,6 +24,7 @@
 #include "comments.h"
 #include "config.h"
 #include "diffview.h"
+#include "menus.h"
 #include "reposet.h"
 #include "searchdialog.h"
 #include "sidesplitter.h"
@@ -84,10 +85,9 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     mAddPool.setExpiryTimeout(5000);
 
     mViewer = new Viewer;
-    makeMenu();
-
     mSplitter = new SideSplitter(390);
     mSplitter->addWidget(makeLeft());
+    makeCommands(); // Some are switches, which show how the buttons are
     mRight = new QStackedWidget;
     mRight->addWidget(mViewer);
     mSplitter->addWidget(mRight);
@@ -167,7 +167,7 @@ QWidget *Workspace::makeLeft()
     add->setToolTip(tr("Add a git repository or a worktree. A folder can be dropped on the window too."));
     mView = new QPushButton;
     mView->setAccessibleName(tr("View"));
-    mView->setToolTip(tr("The order of the files, which ones are older, and whether those that git does not track are listed"));
+    mView->setToolTip(tr("What the repository is compared with, the order of the files, and which ones are listed"));
     mFollow = new QPushButton(tr("Follow"));
     mFollow->setAccessibleName(mFollow->text());
     mFollow->setCheckable(true);
@@ -235,11 +235,9 @@ QWidget *Workspace::makeLeft()
     leftBar->addWidget(mFollow);
     leftBar->addWidget(mAllowAgents);
     leftBar->addWidget(mAllowPictures);
-    for (QWidget *button : std::initializer_list<QWidget *>{mView, mFollow}) { // Not for all lists, but the others stay where they are
-        QSizePolicy policy = button->sizePolicy();
-        policy.setRetainSizeWhenHidden(true);
-        button->setSizePolicy(policy);
-    }
+    QSizePolicy policy = mFollow->sizePolicy();
+    policy.setRetainSizeWhenHidden(true); // It is not for all lists, but the others stay where they are
+    mFollow->setSizePolicy(policy);
     leftLayout->addWidget(listBar);
     mFolders = new QWidget;
     mFolders->setObjectName(u"onlyFolders"_s);
@@ -348,7 +346,13 @@ void Workspace::connectList()
 
 void Workspace::connectParts()
 {
-    connect(mView, &QPushButton::clicked, this, &Workspace::showListMenu);
+    connect(mView, &QPushButton::clicked, this, [this]() {
+        if (Repo *repo = shownRepo()) {
+            mViewer->readBranches(repo, [this, repo](const QList<Branch> &branches) { showListMenu(repo, branches); });
+        } else {
+            showListMenu(nullptr, {});
+        }
+    });
     connect(mFollow, &QPushButton::toggled, this, [this](bool on) {
         if (on) {
             goToNewest(false);
@@ -383,9 +387,7 @@ void Workspace::connectParts()
         save();
     });
     connect(mReview, &ReviewPanel::menuWanted, this, [this](const QString &path, const QPoint &pos) {
-        auto *menu = new QMenu(this);
-        menu->setAttribute(Qt::WA_DeleteOnClose);
-        menu->setToolTipsVisible(true);
+        auto *menu = makeMenu(this);
         if (!path.isEmpty()) {
             addShowInFiles(menu, mReview->repo(), path);
             menu->addSeparator();
@@ -468,7 +470,7 @@ void Workspace::connectParts()
     });
 }
 
-void Workspace::makeMenu()
+void Workspace::makeCommands()
 {
     Commands &menu = mCommands;
     menu.startGroup(tr("Find"));
@@ -492,7 +494,11 @@ void Workspace::makeMenu()
 
     menu.startGroup(tr("This File"));
     menu.add(u"page"_s, tr("Changes or Whole File"), Qt::CTRL | Qt::Key_D, [this]() { mViewer->toggleWholeFile(); });
-    menu.add(u"sides-joined"_s, tr("Side by Side"), Qt::CTRL | Qt::SHIFT | Qt::Key_D, [this]() { mViewer->toggleSides(); });
+    QAction *sides = menu.add(u"sides-joined"_s, tr("Side by Side"), Qt::CTRL | Qt::SHIFT | Qt::Key_D, [this]() { mViewer->toggleSides(); });
+    sides->setCheckable(true);
+    const auto updateSides = [this, sides]() { sides->setChecked(mViewer->sides() != Sides::One); };
+    connect(mViewer, &Viewer::sidesChanged, sides, updateSides);
+    updateSides();
     menu.add(u"comment"_s, tr("Comment on Selected Lines"), Qt::CTRL | Qt::Key_M, [this]() { mViewer->startComment(); });
     menu.add(u"pin"_s, tr("Keep Open"), Qt::CTRL | Qt::Key_K, [this]() { mViewer->open(mViewer->current(), Viewer::Keep); });
     menu.add(u"close"_s, tr("Close"), Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
@@ -504,7 +510,10 @@ void Workspace::makeMenu()
 #ifdef HAS_TERMINAL
     menu.add(u"terminal"_s, tr("Terminal"), Qt::Key_F12, [this]() { mTerminals->toggle(); });
 #endif
-    menu.add(u"eye"_s, tr("Follow Changes"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
+    QAction *follow = menu.add(u"eye"_s, tr("Follow Changes"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
+    follow->setCheckable(true);
+    follow->setChecked(mFollow->isChecked());
+    connect(mFollow, &QPushButton::toggled, follow, &QAction::setChecked);
     menu.add(u"list"_s, tr("Save as Repository Set…"), QKeySequence(), [this]() { saveSet(); });
     if (mSettings.contains("set"_L1)) {
         menu.add(u"edit"_s, tr("Edit %1").arg(QFileInfo(mSettings.value("set"_L1).toString()).fileName()), QKeySequence(), [this]() {
@@ -589,7 +598,6 @@ void Workspace::showList(List list)
     const bool wasInList = focus && (focus == widgets[before] || widgets[before]->isAncestorOf(focus));
     widgets[before]->hide();
     widgets[list]->show();
-    mView->setVisible(list != Review);
     mFollow->setVisible(list == Changes);
     setFocusProxy(widgets[list]);
     if (wasInList) {
@@ -690,12 +698,24 @@ void Workspace::zoomChanged()
     if (mDescription) {
         mDescription->zoomChanged();
     }
+#ifdef HAS_TERMINAL
+    mTerminals->zoomChanged();
+#endif
 }
 
 void Workspace::keepTerminals()
 {
 #ifdef HAS_TERMINAL
     mTerminals->keep(file());
+#endif
+}
+
+bool Workspace::mayRestart()
+{
+#ifdef HAS_TERMINAL
+    return mTerminals->mayRestart();
+#else
+    return true;
 #endif
 }
 
@@ -1484,12 +1504,19 @@ void Workspace::addAges(QMenu *menu)
     menu->addActions(ages->actions());
 }
 
-void Workspace::showListMenu()
+// The one that the settings in the window are about
+Repo *Workspace::shownRepo() const
 {
-    auto *menu = new QMenu(this);
-    menu->setObjectName(u"view"_s);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->setToolTipsVisible(true);
+    Repo *repo = mList == Review && mReview->repo() ? mReview->repo() : mViewer->current().repo.data();
+    return repo || mModel.repos().isEmpty() ? repo : mModel.repos().first();
+}
+
+void Workspace::showListMenu(Repo *repo, const QList<Branch> &branches)
+{
+    auto *menu = makeMenu(this, u"view"_s);
+    if (repo) {
+        mViewer->addBases(menu, repo, branches);
+    }
     if (mList == Changes) {
         addMenuTitle(menu, tr("Order"));
         auto *orders = new QActionGroup(menu);
@@ -1500,13 +1527,15 @@ void Workspace::showListMenu()
         menu->addActions(orders->actions());
         addAges(menu);
     }
-    addMenuTitle(menu, tr("Files"));
-    QAction *untracked = menu->addAction(tr("Also Those That Git Does Not Track"));
-    untracked->setToolTip(tr("New files that were never added to git. Those that git ignores are never listed."));
-    untracked->setCheckable(true);
-    untracked->setChecked(mUntracked);
-    connect(untracked, &QAction::toggled, this, &Workspace::setUntracked);
-    menu->popup(mView->mapToGlobal(QPoint(0, mView->height())));
+    if (mList != Review) {
+        addMenuTitle(menu, tr("Files"));
+        QAction *untracked = menu->addAction(tr("Also Those That Git Does Not Track"));
+        untracked->setToolTip(tr("New files that were never added to git. Those that git ignores are never listed."));
+        untracked->setCheckable(true);
+        untracked->setChecked(mUntracked);
+        connect(untracked, &QAction::toggled, this, &Workspace::setUntracked);
+    }
+    popupBelow(menu, mView);
 }
 
 void Workspace::showContextMenu(const QPoint &pos)
@@ -1514,9 +1543,7 @@ void Workspace::showContextMenu(const QPoint &pos)
     const QModelIndex index = mTree->indexAt(pos);
     const QPoint where = mTree->viewport()->mapToGlobal(pos);
     if (mModel.olderCount(index) > 0) {
-        auto *menu = new QMenu(this);
-        menu->setAttribute(Qt::WA_DeleteOnClose);
-        menu->setToolTipsVisible(true);
+        auto *menu = makeMenu(this);
         addAges(menu);
         menu->popup(where);
     } else if (const FileChange *file = mModel.file(index)) {
@@ -1528,9 +1555,7 @@ void Workspace::showContextMenu(const QPoint &pos)
 
 void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
 {
-    auto *menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->setToolTipsVisible(true);
+    auto *menu = makeMenu(this);
     const QString path = repo->path() + u'/' + file;
     const bool exists = QFileInfo::exists(path);
     const Location location{repo, file, mList == Files};
@@ -1562,9 +1587,7 @@ void Workspace::addShowInFiles(QMenu *menu, Repo *repo, const QString &file)
 
 void Workspace::showFolderMenu(Repo *repo, const QString &folder, const QPoint &pos)
 {
-    auto *menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->setToolTipsVisible(true);
+    auto *menu = makeMenu(this);
     const QString path = repo->path() + u'/' + folder;
     menu->addAction(tr("Open Folder"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
     menu->addAction(tr("Copy Path"), this, [path]() { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
@@ -1575,9 +1598,7 @@ void Workspace::showFolderMenu(Repo *repo, const QString &folder, const QPoint &
 
 void Workspace::showRepoMenu(Repo *repo, const QPoint &pos)
 {
-    auto *menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->setToolTipsVisible(true);
+    auto *menu = makeMenu(this);
     const int row = int(mModel.repos().indexOf(repo));
     QPointer<Repo> guarded(repo);
 #ifdef HAS_TERMINAL
@@ -1586,6 +1607,12 @@ void Workspace::showRepoMenu(Repo *repo, const QPoint &pos)
             mTerminals->openAt(guarded);
         }
     });
+    QAction *chat = menu->addAction(tr("Chat with Claude"), this, [this, guarded]() {
+        if (guarded) {
+            mTerminals->startChat(u"claude"_s, guarded->path(), guarded->path());
+        }
+    });
+    chat->setToolTip(tr("Below, where you see what it does and answer its questions. Agents is turned on for it."));
     for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
         QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
             if (guarded) {

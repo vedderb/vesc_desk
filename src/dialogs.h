@@ -30,6 +30,9 @@ QMessageBox::StandardButton showMessage(QWidget *parent, QMessageBox::Icon icon,
 void warn(QWidget *parent, const QString &title, const QString &text);
 bool confirm(QWidget *parent, const QString &title, const QString &question); // With Yes and No
 QString plainTip(const QString &text); // For a tooltip
+bool isInvisible(uint character); // Or it changes how the text around it looks
+// With the code of what can not be seen, so that a command or a path is what it looks like. New lines and tabs stay.
+QString visibleText(const QString &text);
 QString askForFolder(QWidget *parent, const QString &title); // Starts where the last one was. Empty when the user cancels.
 
 #endif // DIALOGS_H

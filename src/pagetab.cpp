@@ -23,6 +23,7 @@
 #include "config.h"
 #include "markdownedit.h"
 #include "dialogs.h"
+#include "menus.h"
 #include "pageview.h"
 #include "placelabel.h"
 #include "reposet.h"
@@ -137,7 +138,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
     layout->addWidget(mChangedBar);
     layout->addWidget(mSplitter, 1);
     layout->addWidget(mFindBar);
-    makeMenu();
+    makeCommands();
 
     connect(mView, &PageView::linkClicked, this, &PageTab::follow);
     connect(mOutline, &QListWidget::itemClicked, this, [this](const QListWidgetItem *item) { showLine(item->data(Qt::UserRole).toInt()); });
@@ -374,7 +375,7 @@ void PageTab::makeBar()
     });
 }
 
-void PageTab::makeMenu()
+void PageTab::makeCommands()
 {
     Commands &menu = mCommands;
     menu.startGroup(tr("This Page"));

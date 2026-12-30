@@ -20,6 +20,7 @@
 #include "terminal.h"
 #include "agentclient.h"
 #include "boxdrawing.h"
+#include "menus.h"
 #include "theme.h"
 #include <QDataStream>
 #include <QApplication>
@@ -1387,8 +1388,7 @@ bool Terminal::viewportEvent(QEvent *event)
 
 void Terminal::contextMenuEvent(QContextMenuEvent *event)
 {
-    auto *menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
+    auto *menu = makeMenu(this);
     if (const QString link = linkAt(event->pos()); !link.isEmpty()) {
         menu->addAction(tr("Open %1").arg(link.size() > 50 ? link.left(50) + u'…' : link).replace(u'&', "&&"_L1) + tr("\tCtrl+Click"),
                         this, [this, link]() { emit linkClicked(link); });
@@ -1398,7 +1398,6 @@ void Terminal::contextMenuEvent(QContextMenuEvent *event)
     menu->addAction(tr("Paste\tCtrl+Shift+V"), this, [this]() { paste(QGuiApplication::clipboard()->text()); });
     menu->addSeparator();
     menu->addAction(tr("Reset"), this, &Terminal::reset)->setToolTip(tr("When a program left it in a strange state"));
-    menu->setToolTipsVisible(true);
     menu->popup(event->globalPos());
 }
 

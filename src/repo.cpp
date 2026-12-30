@@ -60,13 +60,13 @@ const FileChange *Repo::file(const QString &path) const
     return nullptr;
 }
 
-QString Repo::place(bool withBranch) const
+QString Repo::place() const
 {
     QString text = name();
     if (!mState.project.isEmpty() && mState.project != name()) {
         text += u" · worktree of "_s + mState.project;
     }
-    if (withBranch && !mState.branch.isEmpty()) {
+    if (!mState.branch.isEmpty()) {
         text += (mState.branch.startsWith("detached"_L1) ? u" · "_s : u" · branch "_s) + mState.branch;
     }
     if (!mState.operation.isEmpty()) {

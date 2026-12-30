@@ -73,7 +73,7 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
-    void makeMenu();
+    void makeCommands();
     void showMenu(const QPoint &corner);
     void showAddMenu();
     void showTabMenu(const QPoint &pos);

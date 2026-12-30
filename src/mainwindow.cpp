@@ -24,9 +24,11 @@
 #include "config.h"
 #include "mainmenu.h"
 #include "dialogs.h"
+#include "menus.h"
 #include "pagetab.h"
 #include "reposet.h"
 #include "startpage.h"
+#include "symbols.h"
 #include "tabbar.h"
 #include "theme.h"
 #include "version.h"
@@ -118,7 +120,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     mTabs->setTabsClosable(true);
     mTabs->setFocusPolicy(Qt::NoFocus);
     mTabs->setElideMode(Qt::ElideRight);
-    mTabs->addTab(tr("Home"));
+    mTabs->setMovable(true);
+    mTabs->setFirstFixed();
+    mTabs->addTab(symbolIcon(u"home"_s), tr("Home"));
     mTabs->setTabToolTip(0, tr("What was opened before, and how to start (Ctrl+H)"));
     for (const QTabBar::ButtonPosition side : {QTabBar::LeftSide, QTabBar::RightSide}) {
         if (QWidget *button = mTabs->tabButton(0, side)) {
@@ -159,11 +163,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     layout->addLayout(bar);
     layout->addWidget(mPages, 1);
     setCentralWidget(central);
-    makeMenu();
+    makeCommands();
 
     connect(restartButton, &QPushButton::clicked, this, &MainWindow::restart);
     connect(mTabs, &QTabBar::currentChanged, this, &MainWindow::tabChanged);
     connect(mTabs, &QTabBar::tabCloseRequested, this, &MainWindow::closeTab);
+    connect(mTabs, &QTabBar::tabMoved, this, [this](int from, int to) {
+        mOpen.move(from - 1, to - 1);
+        saveTabs();
+    });
     mTabs->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(mTabs, &QTabBar::customContextMenuRequested, this, &MainWindow::showTabMenu);
     connect(mTabs, &TabBar::renamed, this, [this](int index, const QString &name) {
@@ -226,7 +234,7 @@ MainWindow::~MainWindow()
     qDeleteAll(mOpen);
 }
 
-void MainWindow::makeMenu()
+void MainWindow::makeCommands()
 {
     mAddCommands.startGroup(tr("New Tab"));
     mAddCommands.add(u"plus"_s, tr("Repository or Folder…"), QKeySequence(), [this]() { chooseFolder(); });
@@ -252,6 +260,7 @@ void MainWindow::makeMenu()
     QAction *light = menu.add(u"light"_s, tr("Light Colors"), QKeySequence(), [this](bool on) {
         setLightWanted(on);
         applyTheme(on, mZoom);
+        mTabs->setTabIcon(0, symbolIcon(u"home"_s));
         for (Tab *tab : std::as_const(mOpen)) {
             tab->colorsChanged();
             updateTab(tab);
@@ -449,9 +458,7 @@ void MainWindow::showTabMenu(const QPoint &pos)
     if (!tab) {
         return; // Home
     }
-    auto *menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->setToolTipsVisible(true);
+    auto *menu = makeMenu(this);
     if (const auto *workspace = qobject_cast<Workspace *>(tab)) { // The name of a page is that of its file
         QAction *rename = menu->addAction(tr("Rename"), this, [this, index, workspace]() {
             mTabs->rename(index, workspace->title(), workspace->usualTitle());
@@ -705,6 +712,10 @@ void MainWindow::restart()
     test.start(programPath(), {u"--version"_s});
     if (!test.waitForFinished(5000) || test.exitStatus() != QProcess::NormalExit || test.exitCode() != 0) {
         warn(this, tr("Restart"), tr("%1 does not start now. Maybe it is still being built.").arg(programPath()));
+        return;
+    }
+    const QList<Workspace *> open = workspaces();
+    if (!std::all_of(open.cbegin(), open.cend(), [](Workspace *workspace) { return workspace->mayRestart(); })) {
         return;
     }
     mWantsRestart = true;

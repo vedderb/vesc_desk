@@ -26,6 +26,9 @@
 #include <QSize>
 #include <QTimer>
 
+// That of this program, without what it has from where it was started
+QProcessEnvironment shellEnvironment();
+
 class QSocketNotifier;
 struct KeptTerminal;
 

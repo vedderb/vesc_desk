@@ -83,6 +83,9 @@ struct DiffRequest {
 // Reads what is asked for. Waits for git.
 Diff readDiff(const DiffRequest &request, const CancelFlag &cancel = {});
 
+// Two versions of a text, such as a part of the file with this name that starts at a line. All of both is shown.
+Diff diffOf(const QString &before, const QString &now, const QString &name, int firstLine);
+
 // Lines from the output of git diff, by the name of the file
 QHash<QString, QList<DiffLine>> parseDiff(const QByteArray &data, int maxLines);
 

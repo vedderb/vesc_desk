@@ -72,6 +72,7 @@ public:
     QString selectedText() const;
     void clearSelection(); // Without going to where it was
     void hideCommentButton();
+    void setCommentable(bool commentable) { mCommentable = commentable; } // Otherwise there is no button for it
     double topOf(int line) const; // In the view, also when the line is outside it
     void setGaps(const QList<int> &gaps); // Lines before which only the other side has something
     bool hasNumber(int number) const; // Of a line in the new file
@@ -120,6 +121,7 @@ private:
     template <typename Function> void forVisibleLines(Function function);
 
     QPushButton *mCommentButton; // Beside the selection
+    bool mCommentable = true;
     bool mCommentButtonDone = false; // It was used for this selection
     QSet<int> mCommented; // Numbers of the blocks
     int mFirstSelected = 0;

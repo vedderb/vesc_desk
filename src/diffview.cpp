@@ -487,7 +487,7 @@ void DiffView::hideCommentButton()
 // After the text of the line where the selection ends, or starts when it was made upwards. It covers no text there.
 void DiffView::placeCommentButton()
 {
-    const bool wanted = textCursor().hasSelection() && !mLines.isEmpty() && !mCommentButtonDone
+    const bool wanted = mCommentable && textCursor().hasSelection() && !mLines.isEmpty() && !mCommentButtonDone
                         && QGuiApplication::mouseButtons() == Qt::NoButton;
     if (wanted) {
         const QPair<int, int> blocks = selectedBlocks();

@@ -50,6 +50,7 @@
 #include <QRegularExpression>
 #include <QTabBar>
 #include <QScrollBar>
+#include <QSignalSpy>
 #include <QTextBlock>
 #include <QTreeView>
 
@@ -82,6 +83,11 @@ private:
     }
 
 private slots:
+    void initTestCase()
+    {
+        applyTheme(false);
+    }
+
     // Every kind of change of the text has to give the same as when all of it is set
     void updateDiff()
     {
@@ -267,7 +273,7 @@ private slots:
         QCOMPARE(place.repo, u"second"_s);
         QCOMPARE(place.file, u"src/a.cpp"_s);
         QCOMPARE(place.folder, two->path());
-        QCOMPARE(place.rest, u"worktree of first"_s);
+        QCOMPARE(place.rest, u"worktree of first · branch work · since main"_s);
         QCOMPARE(place.path, two->path() + u"/src/a.cpp"_s);
 
         // The tab that is not kept is used again, and back goes to the place in the file
@@ -381,23 +387,68 @@ private slots:
         Repo *tree = window.model()->repos()[1];
         QTRY_COMPARE(tree->state().base, u"main"_s);
 
+        // What it is compared with, which is in the menu of the list
         window.showChanges(tree, QString());
         for (QPushButton *button : window.findChildren<QPushButton *>()) {
-            if (button->text() == u"work since main"_s) {
+            if (button->accessibleName() == u"View"_s) {
                 button->click();
             }
         }
-        QTRY_VERIFY(window.findChild<QMenu *>(u"bases"_s));
-        QStringList names;
-        for (QAction *action : window.findChild<QMenu *>(u"bases"_s)->actions()) {
-            names.append(action->text());
-            if (action->text().startsWith(u"other\t"_s)) {
-                action->trigger();
-            }
-        }
-        QCOMPARE(names.filter(QRegularExpression(u"."_s)).size(), 6); // The last commit, automatically, main, other, Other… and both ways
+        QTRY_VERIFY(window.findChild<QMenu *>(u"view"_s));
+        auto *menu = window.findChild<QMenu *>(u"view"_s);
+        const auto find = [](const QMenu *in, const QString &text) {
+            const QList<QAction *> actions = in->actions();
+            const auto found = std::find_if(actions.cbegin(), actions.cend(), [&](const QAction *action) { return action->text().section(u'\t', 0, 0) == text; });
+            return found == actions.cend() ? nullptr : *found;
+        };
+        const auto click = [](QMenu *in, QAction *action) {
+            QTest::mouseClick(in, Qt::LeftButton, Qt::NoModifier, in->actionGeometry(action).center());
+        };
+        QMenu *others = find(menu, u"Another Branch"_s)->menu();
+        QVERIFY(find(others, u"main"_s) && find(others, u"other"_s) && find(others, u"Other…"_s) && !find(others, u"work"_s));
+        QVERIFY(find(menu, u"The Branch That It Came From"_s)->isChecked());
+        menu->setActiveAction(others->menuAction());
+        QTest::keyClick(menu, Qt::Key_Right);
+        QTRY_VERIFY(others->isVisible());
+        click(others, find(others, u"other"_s));
         QTRY_COMPARE(tree->state().base, u"other"_s);
         QCOMPARE(tree->comparedWith(), u"since other"_s);
+
+        // The menu is still there, and knows what was chosen in it
+        QVERIFY(menu->isVisible() && others->isVisible());
+        QVERIFY(find(menu, u"Another Branch: other"_s));
+        others->hide();
+        click(menu, find(menu, u"Also What Is New in the Other One"_s));
+        QVERIFY(tree->compare().direct);
+        QCOMPARE(tree->compare().base, u"other"_s);
+        click(menu, find(menu, u"Its Last Commit"_s));
+        QVERIFY(!tree->compare().wholeBranch);
+        QVERIFY(!find(menu, u"Also What Is New in the Other One"_s)->isEnabled());
+        QVERIFY(find(menu, u"Another Branch"_s));
+        QVERIFY(menu->isVisible());
+        menu->close();
+    }
+
+    // Only a command closes them
+    void openMenus()
+    {
+        QMenu menu;
+        QAction *setting = menu.addAction(u"Setting"_s), *command = menu.addAction(u"Command"_s);
+        setting->setCheckable(true);
+        const QSignalSpy done(command, &QAction::triggered);
+        const auto click = [&](QAction *action) { QTest::mouseClick(&menu, Qt::LeftButton, Qt::NoModifier, menu.actionGeometry(action).center()); };
+        menu.popup(QPoint(50, 50));
+        for (const bool on : {true, false}) {
+            click(setting);
+            QCOMPARE(setting->isChecked(), on);
+            QVERIFY(menu.isVisible());
+        }
+        menu.setActiveAction(setting);
+        QTest::keyClick(&menu, Qt::Key_Return);
+        QVERIFY(setting->isChecked() && menu.isVisible());
+        click(command);
+        QCOMPARE(done.count(), 1);
+        QVERIFY(!menu.isVisible());
     }
 
     // It is beside the text of the line where the selection ends, also after zooming, scrolling and resizing
@@ -484,6 +535,7 @@ private slots:
                     button->click();
                 }
             }
+            QVERIFY(QTest::qWaitFor([&]() { return window.findChild<QMenu *>(u"view"_s); }));
             auto *menu = window.findChild<QMenu *>(u"view"_s);
             for (QAction *action : menu->actions()) {
                 if (action->text() == text) {
@@ -731,7 +783,20 @@ private slots:
         const bool follow = window.current()->follow();
         QTest::mouseClick(row(menu, u"Follow Changes"_s), Qt::LeftButton);
         QCOMPARE(window.current()->follow(), !follow);
+        QTest::qWait(50);
+        QVERIFY(menu && menu->isVisible()); // It is a setting
+        QCOMPARE(row(menu, u"Follow Changes"_s)->isChecked(), !follow);
+        const bool dark = colors().dark;
+        for (int i = 0; i < 2; i++) {
+            QTest::mouseClick(row(menu, u"Light Colors"_s), Qt::LeftButton);
+            QCOMPARE(colors().dark, i == 0 ? !dark : dark);
+        }
+        QTest::keyClick(menu, Qt::Key_Return); // The same, as the mouse was there
+        QCOMPARE(row(menu, u"Light Colors"_s)->isChecked(), dark);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTest::mouseClick(row(menu, u"Home"_s), Qt::LeftButton);
         QTRY_VERIFY(!menu);
+        window.findChild<QTabBar *>(u"workspaces"_s)->setCurrentIndex(1);
 
         // The size of the text can be changed more than once
         menu = open(button);
@@ -954,6 +1019,53 @@ private slots:
         QCOMPARE(tabs->count(), 3);
         QTRY_COMPARE(tabs->width(), tabs->sizeHint().width());
         QVERIFY(add->x() - tabs->geometry().right() <= 6);
+    }
+
+    // The tabs of the window can be dragged, but nothing goes before Home
+    void moveTabs()
+    {
+        TempHome home;
+        TempRepo repo;
+        for (const QString &name : {u"a.md"_s, u"b.md"_s, u"c.md"_s}) {
+            repo.write(name, "x\n");
+        }
+        const auto names = [](const QTabBar *tabs) {
+            QStringList names;
+            for (int i = 0; i < tabs->count(); i++) {
+                names.append(tabs->tabText(i));
+            }
+            return names;
+        };
+        QStringList moved;
+        {
+            MainWindow main;
+            main.resize(900, 500);
+            main.show();
+            for (const QString &name : {u"/a.md"_s, u"/b.md"_s, u"/c.md"_s}) {
+                main.open({repo.path + name});
+            }
+            auto *tabs = main.findChild<TabBar *>(u"workspaces"_s);
+            const QStringList before = names(tabs);
+            QCOMPARE(before.size(), 4);
+            const auto drag = [&](int tab, int x) {
+                const QPoint from = tabs->tabRect(tab).center();
+                QTest::mousePress(tabs, Qt::LeftButton, Qt::NoModifier, from);
+                for (int step = 1; step <= 10; step++) {
+                    QTest::mouseMove(tabs, QPoint(from.x() + (x - from.x()) * step / 10, from.y()));
+                }
+                QTest::mouseRelease(tabs, Qt::LeftButton, Qt::NoModifier, QPoint(x, from.y()));
+                QTest::qWait(400); // It slides to its place
+            };
+            drag(3, 0);
+            moved = {before[0], before[3], before[1], before[2]};
+            QCOMPARE(names(tabs), moved);
+            QCOMPARE(tabs->currentIndex(), 1);
+            QCOMPARE(tabs->tabRect(0).left(), 0);
+            drag(0, tabs->width() - 1);
+            QCOMPARE(names(tabs), moved);
+        }
+        MainWindow main;
+        QCOMPARE(names(main.findChild<TabBar *>(u"workspaces"_s)), moved);
     }
 
     // From the changes to the whole file and back, with a comment that stays at its lines

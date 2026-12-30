@@ -51,7 +51,21 @@ constexpr int phoneHeight = 640; // Of pictures from phones, which have many pix
 constexpr qint64 largestPicture = 50 * 1024 * 1024;
 const QString codeFont = u"Roboto Mono"_s;
 
-MarkdownLook look()
+// The drawings of the VESC documentation have the colors of its dark theme
+QByteArray inTheme(QByteArray svg)
+{
+    if (!colors().dark && svg.contains("#26282c") && svg.contains("#e4e4e4")) {
+        for (const auto &[dark, light] : {std::pair("#26282c", "#f3f4f6"), {"#34373d", "#ffffff"}, {"#70757f", "#9aa0a8"},
+                                          {"#e4e4e4", "#202124"}, {"#a8adb5", "#5f6368"}, {"#d9b44a", "#b78a10"}}) {
+            svg.replace(dark, light);
+        }
+    }
+    return svg.replace("Roboto, Arial, sans-serif", "Roboto"); // Qt only takes one font there
+}
+
+} // namespace
+
+MarkdownLook pageLook()
 {
     const Colors &c = colors();
     MarkdownLook look;
@@ -77,20 +91,6 @@ MarkdownLook look()
     return look;
 }
 
-// The drawings of the VESC documentation have the colors of its dark theme
-QByteArray inTheme(QByteArray svg)
-{
-    if (!colors().dark && svg.contains("#26282c") && svg.contains("#e4e4e4")) {
-        for (const auto &[dark, light] : {std::pair("#26282c", "#f3f4f6"), {"#34373d", "#ffffff"}, {"#70757f", "#9aa0a8"},
-                                          {"#e4e4e4", "#202124"}, {"#a8adb5", "#5f6368"}, {"#d9b44a", "#b78a10"}}) {
-            svg.replace(dark, light);
-        }
-    }
-    return svg.replace("Roboto, Arial, sans-serif", "Roboto"); // Qt only takes one font there
-}
-
-} // namespace
-
 PageView::PageView(QWidget *parent) : QTextBrowser(parent)
 {
     setOpenLinks(false);
@@ -106,7 +106,7 @@ PageView::PageView(QWidget *parent) : QTextBrowser(parent)
 void PageView::setPage(const QString &text, const QString &folder)
 {
     mFolder = folder;
-    mPage = renderMarkdown(text, look());
+    mPage = renderMarkdown(text, pageLook());
     placeText();
 
     static const QRegularExpression pictures(u"<img src=\"picture:(\\d+)\">"_s);
