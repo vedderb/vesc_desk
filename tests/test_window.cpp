@@ -32,10 +32,12 @@
 #include "repomodel.h"
 #include "mainwindow.h"
 #include "pageview.h"
+#include "pictureview.h"
 #include "placelabel.h"
 #include "temprepo.h"
 #include "theme.h"
 #include "workspace.h"
+#include <QCheckBox>
 #include <QClipboard>
 #include <QPointer>
 #include <QTimer>
@@ -1256,6 +1258,103 @@ private slots:
         QCOMPARE(list->currentIndex(), row);
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(row).center());
         QVERIFY(window.viewer()->current().commit.isEmpty());
+    }
+
+    // Pictures are shown, as they were and as they are now
+    void pictures()
+    {
+        TempHome home;
+        TempRepo repo;
+        const auto draw = [&](const QString &name, const QSize &size, QColor color) {
+            QImage image(size, QImage::Format_ARGB32);
+            image.fill(color);
+            QVERIFY(image.save(repo.path + u'/' + name));
+        };
+        const auto drawing = [](const char *color) {
+            return QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'>\n<rect width='20' height='10' fill='") + color + "'/>\n</svg>\n";
+        };
+        draw(u"a.png"_s, {400, 200}, Qt::blue);
+        draw(u"gone.png"_s, {20, 20}, Qt::blue);
+        draw(u"same.png"_s, {20, 20}, Qt::blue);
+        repo.write(u"wrong.png"_s, "No picture\n");
+        repo.write(u"d.svg"_s, drawing("#0000ff"));
+        repo.commit();
+        draw(u"a.png"_s, {200, 200}, Qt::yellow);
+        draw(u"new.png"_s, {20, 20}, Qt::yellow);
+        repo.write(u"wrong.png"_s, "Still no picture\n");
+        repo.write(u"d.svg"_s, drawing("#ffff00"));
+        QVERIFY(QFile::remove(repo.path + u"/gone.png"_s));
+        Workspace window(home.dir.path() + u"/pictures.repowatch"_s);
+        window.resize(1200, 600);
+        window.show();
+        Repo *one = window.addRepo(repo.path);
+        QTRY_COMPARE(one->state().files.size(), 5);
+        Viewer *viewer = window.viewer();
+        auto *panes = window.findChild<DiffPanes *>();
+        const auto hasColors = [&](bool before, bool now) { // Of the pictures, at the left and at the right
+            auto *view = panes->findChild<PictureView *>();
+            if (!view || !view->isVisible() || panes->now()->isVisible() || panes->before()->isVisible()) {
+                return false;
+            }
+            const QImage image = view->grab().toImage();
+            const auto has = [&](int from, int to, QRgb color) {
+                for (int x = from; x < to; x += 2) {
+                    for (int y = 0; y < image.height(); y += 2) {
+                        if (image.pixel(x, y) == color) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
+            const int middle = before && now ? image.width() / 2 : 0;
+            return has(0, middle > 0 ? middle : image.width(), qRgb(0, 0, 255)) == before && has(middle, image.width(), qRgb(255, 255, 0)) == now;
+        };
+        viewer->chooseSides(Sides::Joined); // Which is for text
+        viewer->open({one, u"a.png"_s});
+        QTRY_VERIFY(hasColors(true, true));
+        viewer->open({one, u"new.png"_s});
+        QTRY_VERIFY(hasColors(false, true));
+        viewer->open({one, u"gone.png"_s});
+        QTRY_VERIFY(hasColors(true, false));
+        viewer->open({one, u"same.png"_s, true});
+        QTRY_VERIFY(hasColors(true, false));
+
+        // Something else with that name is text
+        viewer->open({one, u"wrong.png"_s});
+        QTRY_VERIFY(panes->now()->isVisible() && shown(window).contains(u"Still no picture"_s));
+        QVERIFY(!panes->findChild<PictureView *>()->isVisible());
+
+        // A drawing is text too
+        viewer->open({one, u"d.svg"_s});
+        QTRY_VERIFY(hasColors(true, true));
+        QCheckBox *box = nullptr;
+        for (QCheckBox *one : viewer->findChildren<QCheckBox *>()) {
+            box = one->text() == "Picture"_L1 ? one : box;
+        }
+        QVERIFY(box && box->isVisible() && box->isChecked());
+        box->click();
+        QTRY_VERIFY(panes->now()->isVisible() && panes->now()->toPlainText().contains(u"#ffff00"_s));
+        box->click();
+        QTRY_VERIFY(hasColors(true, true));
+        Location line{one, u"d.svg"_s, true};
+        line.firstLine = line.lastLine = 2; // Such as from the search
+        viewer->open(line);
+        QTRY_VERIFY(panes->now()->isVisible() && !box->isChecked());
+        box->click();
+        QTRY_VERIFY(hasColors(true, true));
+
+        // It changes with the file, and a commit has both too
+        viewer->open({one, u"same.png"_s, true});
+        QTRY_VERIFY(hasColors(true, false));
+        QVERIFY(!box->isVisible());
+        draw(u"same.png"_s, {20, 20}, Qt::yellow);
+        QTRY_VERIFY(hasColors(true, true));
+        repo.commit();
+        Location commit{one, u"a.png"_s};
+        commit.commit = u"HEAD"_s;
+        viewer->open(commit);
+        QTRY_VERIFY(hasColors(true, true));
     }
 
     // A Markdown file beside the page that it makes

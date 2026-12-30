@@ -94,6 +94,16 @@ there. It is there without the two sides too.
 Long lines go on below in Markdown, where a paragraph often is one line. Code is not wrapped, and neither are the changes of
 several files when some of them are something else than Markdown.
 
+### Pictures
+
+A picture that changed is shown as it was at the left, in red, and as it is now at the right, in green. Above each are its format,
+its size in pixels and in the file, and how much smaller or larger the file got. Both have the same scale. A new picture, or one
+that was removed, is alone.
+
+SVG is shown as a picture too. **Picture** above it switches to its text, for when the lines that changed matter.
+
+![A drawing before and after a change](doc/drawing.png)
+
 ### What it is compared with
 
 The button above the text has the branch that is checked out and what it is compared with, such as **heat-rate since main**. Click

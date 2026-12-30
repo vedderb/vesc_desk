@@ -18,10 +18,15 @@
     */
 
 #include "diff.h"
+#include "symbols.h"
 #include "textchanges.h"
+#include <QBuffer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QLocale>
+#include <QPainter>
+#include <QSvgRenderer>
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
@@ -35,6 +40,9 @@ constexpr int maxLinesAll = 30000;
 constexpr int maxLinesWholeFile = 200000;
 constexpr qint64 maxBytes = 32 << 20;
 constexpr qint64 maxPageBytes = 2 << 20; // Making a page takes longer than showing its text
+constexpr qint64 maxPictureBytes = 50 << 20;
+constexpr int maxPictureSide = 4000; // As more is not seen on a screen
+constexpr int drawingSide = 2000; // So that a drawing is sharp when it has all of the window
 constexpr qsizetype longestCommand = 20000; // Of the names in one, in characters
 
 DiffLine infoLine(const QString &text)
@@ -463,6 +471,77 @@ Diff readWholeFile(const DiffRequest &request, const CancelFlag &cancel)
     return diff;
 }
 
+void readDrawing(Picture &picture, const QByteArray &data)
+{
+    picture.isDrawing = true;
+    picture.format = u"SVG"_s;
+    QSvgRenderer renderer(isAlone(data) ? data : QByteArray());
+    picture.size = renderer.defaultSize();
+    if (renderer.isValid() && !picture.size.isEmpty()) {
+        renderer.setAspectRatioMode(Qt::KeepAspectRatio);
+        picture.image = QImage(picture.size.scaled(drawingSide, drawingSide, Qt::KeepAspectRatio).expandedTo({1, 1}), QImage::Format_ARGB32_Premultiplied);
+        picture.image.fill(Qt::transparent);
+        QPainter painter(&picture.image);
+        renderer.render(&painter);
+    }
+}
+
+Picture readPicture(const QByteArray &data, bool drawing)
+{
+    Picture picture;
+    picture.isThere = true;
+    picture.bytes = data.size();
+    if (drawing) {
+        readDrawing(picture, data);
+        return picture;
+    }
+    QBuffer buffer;
+    buffer.setData(data);
+    QImageReader reader(&buffer); // It sees from the data what it is, as the name can be wrong
+    reader.setAutoTransform(true);
+    picture.format = QString::fromLatin1(reader.format()).toUpper();
+    picture.size = reader.size();
+    if (std::max(picture.size.width(), picture.size.height()) > maxPictureSide) {
+        reader.setScaledSize(picture.size.scaled(maxPictureSide, maxPictureSide, Qt::KeepAspectRatio));
+    }
+    if (reader.transformation() & QImageIOHandler::TransformationRotate90) {
+        picture.size.transpose();
+    }
+    picture.image = reader.read();
+    if (picture.size.isEmpty()) { // Not all formats say it before
+        picture.size = picture.image.size();
+    }
+    return picture;
+}
+
+void readPictures(Diff &diff, const DiffRequest &request, const CancelFlag &cancel)
+{
+    const auto fromGit = [&](const QString &commit, const QString &path) {
+        const GitResult result = runGit(request.path, {u"show"_s, u"--no-textconv"_s, u"--end-of-options"_s, commit + u':' + path}, cancel, maxPictureBytes);
+        return result.ok && !result.truncated ? readPicture(result.out, isDrawing(path)) : Picture();
+    };
+    if (!request.commit.isEmpty()) {
+        const QString before = nameBefore(request, cancel);
+        diff.pictureBefore = fromGit(request.commit + u"^1"_s, before.isEmpty() ? request.file : before);
+        diff.pictureNow = fromGit(request.commit, request.file);
+        diff.isPictureChanged = true;
+    } else {
+        const FileChange change = request.files.value(0);
+        diff.isPictureChanged = !request.files.isEmpty();
+        if (diff.isPictureChanged && change.status != '?' && !request.against.isEmpty()) {
+            diff.pictureBefore = fromGit(request.against, change.oldPath.isEmpty() ? request.file : change.oldPath);
+        }
+        QFile file(request.path + u'/' + request.file);
+        const QFileInfo info(file);
+        if (info.isFile() && !info.isSymLink() && info.size() <= maxPictureBytes && file.open(QIODevice::ReadOnly)) {
+            diff.pictureNow = readPicture(file.readAll(), isDrawing(request.file));
+        }
+    }
+    if (diff.pictureBefore.image.isNull() && diff.pictureNow.image.isNull()) { // The lines say what it is
+        diff.pictureBefore = diff.pictureNow = {};
+    }
+}
+
 // Empty when the file is gone or can not be read. The lines beside it say why.
 QString readPage(const DiffRequest &request, const CancelFlag &cancel)
 {
@@ -709,10 +788,28 @@ QHash<QString, QList<DiffLine>> parseDiff(const QByteArray &data, int maxLines)
     return files;
 }
 
+bool isPicture(const QString &path)
+{
+    static const QList<QByteArray> formats = QImageReader::supportedImageFormats();
+    const QByteArray ending = QFileInfo(path).suffix().toLower().toLatin1();
+    return isDrawing(path) || (ending != "pdf" && formats.contains(ending));
+}
+
+bool isDrawing(const QString &path)
+{
+    return path.endsWith(".svg"_L1, Qt::CaseInsensitive);
+}
+
 Diff readDiff(const DiffRequest &request, const CancelFlag &cancel)
 {
     Diff diff = request.wholeFile ? readWholeFile(request, cancel)
               : !request.commit.isEmpty() ? readCommit(request, cancel) : readChanges(request, cancel);
+    if (diff.error.isEmpty() && request.withPictures && !diff.lines.isEmpty() && isPicture(request.file)) {
+        readPictures(diff, request, cancel);
+        if (diff.pictureBefore.isThere || diff.pictureNow.isThere) {
+            return diff;
+        }
+    }
     if (diff.error.isEmpty()) {
         if (request.sides != Sides::One) {
             splitSides(diff);

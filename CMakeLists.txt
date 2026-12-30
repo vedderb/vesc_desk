@@ -50,7 +50,7 @@ add_library(core STATIC
     markdown/markdown.cpp markdown/markdown.h
     ${terminal}
     src/commands.h src/tab.h
-    src/placelabel.cpp src/placelabel.h
+    src/pictureview.cpp src/pictureview.h src/placelabel.cpp src/placelabel.h
     src/sidesplitter.cpp src/sidesplitter.h
     src/symbols.cpp src/symbols.h
     src/tabbar.cpp src/tabbar.h

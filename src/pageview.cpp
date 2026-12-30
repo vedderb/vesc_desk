@@ -20,6 +20,7 @@
 #include "pageview.h"
 #include "highlight.h"
 #include "reposet.h"
+#include "symbols.h"
 #include "theme.h"
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
@@ -91,6 +92,22 @@ MarkdownLook pageLook()
     return look;
 }
 
+QString withPictures(const MarkdownPage &page, const std::function<QString(int index)> &function)
+{
+    static const QRegularExpression pictures(u"<img src=\"picture:(\\d+)\">"_s);
+    QString html;
+    qsizetype pos = 0;
+    for (auto it = pictures.globalMatchView(page.html); it.hasNext();) {
+        const QRegularExpressionMatch match = it.next();
+        html += QStringView(page.html).sliced(pos, match.capturedStart() - pos);
+        pos = match.capturedEnd();
+        if (const int index = match.capturedView(1).toInt(); index < page.pictures.size()) {
+            html += function(index);
+        }
+    }
+    return html + QStringView(page.html).sliced(pos);
+}
+
 PageView::PageView(QWidget *parent) : QTextBrowser(parent)
 {
     setOpenLinks(false);
@@ -110,23 +127,12 @@ void PageView::setPage(const QString &text, const QString &folder)
     mPage = renderMarkdown(text, pageLook());
     placeText();
 
-    static const QRegularExpression pictures(u"<img src=\"picture:(\\d+)\">"_s);
-    QString html;
-    qsizetype pos = 0;
-    for (auto it = pictures.globalMatchView(mPage.html); it.hasNext();) {
-        const QRegularExpressionMatch match = it.next();
-        const int index = pictureIndex(QUrl(u"picture:"_s + match.capturedView(1)));
-        html += QStringView(mPage.html).sliced(pos, match.capturedStart() - pos);
-        pos = match.capturedEnd();
-        if (index < 0) {
-            continue;
-        }
+    const QString html = withPictures(mPage, [this](int index) {
         const QSize size = sizeOf(index);
-        const QString &alt = mPage.pictures[index].alt;
-        html += size.isEmpty() ? u"<i>[%1]</i>"_s.arg((alt.isEmpty() ? mPage.pictures[index].address : alt).toHtmlEscaped())
-                               : u"<img src=\"picture:%1\" width=\"%2\" height=\"%3\">"_s.arg(index).arg(size.width()).arg(size.height());
-    }
-    html += QStringView(mPage.html).sliced(pos);
+        const MarkdownPage::Picture &picture = mPage.pictures[index];
+        return size.isEmpty() ? u"<i>[%1]</i>"_s.arg((picture.alt.isEmpty() ? picture.address : picture.alt).toHtmlEscaped())
+                              : u"<img src=\"picture:%1\" width=\"%2\" height=\"%3\">"_s.arg(index).arg(size.width()).arg(size.height());
+    });
     mPage.html.clear();
 
     mPicturePositions.clear();
@@ -285,9 +291,8 @@ const PageView::Picture &PageView::picture(const QString &address)
     if (info.suffix().toLower().startsWith("svg"_L1)) {
         QFile file(path);
         if (file.open(QIODevice::ReadOnly)) {
-            static const QRegularExpression network(u"href\\s*=\\s*[\"']\\s*[/\\\\]{2}"_s);
             picture.svg = file.readAll();
-            if (network.match(QString::fromUtf8(picture.svg)).hasMatch()) {
+            if (!isAlone(picture.svg)) {
                 picture.svg.clear();
                 return picture;
             }

@@ -25,6 +25,7 @@
 
 class ChangeMap;
 class PageView;
+class PictureView;
 
 // Between two sides, from what changed at the left to where it is at the right
 class ChangeBands : public QWidget
@@ -97,6 +98,7 @@ private:
     QList<ChangeBands::Band> pageBands() const;
     bool hasPage() const;
     void showPage(const Diff &diff);
+    void showPictures(const Diff &diff); // In place of the text
     void renderPage();
     void markPage(); // What changed in it
     void followPage(bool isPage); // The page follows the text, or the other way round
@@ -108,6 +110,7 @@ private:
     ChangeBands *mBands;
     QList<DiffBlock> mBlocks; // Empty when the lines on both sides are beside each other
     ChangeMap *mMap;
+    PictureView *mPictures = nullptr;
     PageView *mPage = nullptr;
     ChangeBands *mPageBands;
     QString mPageText, mPageFolder;

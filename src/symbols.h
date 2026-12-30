@@ -28,6 +28,7 @@ class QRectF;
 
 // Simple drawings with thin lines, in any color and size
 void drawSymbol(QPainter *painter, const QRectF &rect, const QString &name, const QColor &color);
+bool isAlone(const QByteArray &svg); // It asks for nothing from the network. On Windows a file name can do that too.
 QIcon symbolIcon(const QString &name); // In the color of text now
 
 #endif // SYMBOLS_H

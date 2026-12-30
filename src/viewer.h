@@ -142,6 +142,7 @@ private:
     QToolButton *mBack;
     QToolButton *mForward;
     QPushButton *mPage;
+    QCheckBox *mPicture; // Only for drawings, which are text too
     QCheckBox *mWholeFile;
     QPushButton *mFolder; // Which one of the repository is shown, beside all changes
     QPushButton *mSidesButton;

@@ -24,7 +24,10 @@
 #include <QDateTime>
 #include <QHash>
 #include <QTextBrowser>
+#include <functional>
 
+// The page with what function gives for each of its pictures
+QString withPictures(const MarkdownPage &page, const std::function<QString(int index)> &function);
 MarkdownLook pageLook(); // The colors and the size of the text
 
 // Shows Markdown as a page to read. It knows which line of the text is where, so that it can be next to an editor.

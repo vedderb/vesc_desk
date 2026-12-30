@@ -21,6 +21,7 @@
 #include "theme.h"
 #include <QHash>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QSvgRenderer>
 
 using namespace Qt::StringLiterals;
@@ -83,6 +84,12 @@ void drawSymbol(QPainter *painter, const QRectF &rect, const QString &name, cons
     const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='none' stroke='" + color.name().toLatin1()
                            + "' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' d='" + paths().value(name) + "'/></svg>";
     QSvgRenderer(svg).render(painter, rect);
+}
+
+bool isAlone(const QByteArray &svg)
+{
+    static const QRegularExpression network(u"href\\s*=\\s*[\"']\\s*[/\\\\]{2}"_s);
+    return !network.match(QString::fromUtf8(svg)).hasMatch();
 }
 
 QIcon symbolIcon(const QString &name)

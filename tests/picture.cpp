@@ -55,6 +55,14 @@ static QByteArray source(bool changed)
     return text + "    mOn = on;\n    emit onChanged(on);\n}\n";
 }
 
+// Of a kettle
+static QByteArray drawing(const QByteArray &color, const QByteArray &steam)
+{
+    return "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='140'>\n" + steam
+           + "<path d='M36 50 h64 l14 74 h-92 z' fill='" + color + "'/>\n<path d='M104 62 q36 -6 34 40 q-2 12 -22 14' stroke='" + color
+           + "' stroke-width='9' fill='none'/>\n<path d='M32 74 l-20 -18' stroke='" + color + "' stroke-width='11'/>\n<rect x='30' y='38' width='76' height='9' rx='4' fill='#868e96'/>\n</svg>\n";
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -65,6 +73,7 @@ int main(int argc, char *argv[])
     kettle.write(u"src/kettle.cpp"_s, source(false));
     kettle.write(u"src/kettle.h"_s, "class Kettle\n{\n    void setOn(bool on);\n};\n");
     kettle.write(u"src/oldtimer.cpp"_s, QByteArray(24, '\n'));
+    kettle.write(u"kettle.svg"_s, drawing("#5b8def", ""));
     kettle.write(u"README.md"_s, "# Kettle\n\nBoils water.\n\n## Use\n\n- Fill it\n- Turn it on\n- Wait\n\n| Water | Time |\n|---|---|\n| 1 l | 4 min |\n\nIt has no display.\n");
     kettle.write(u"src/display/display.cpp"_s, "#include \"display.h\"\n#include \"kettle.h\"\n\nDisplay::Display(Kettle *kettle) : mKettle(kettle)\n{\n"
                  "    connect(kettle, &Kettle::onChanged, this, &Display::update);\n}\n\n// Shows how warm the water is, or nothing when it is off\n"
@@ -79,6 +88,7 @@ int main(int argc, char *argv[])
     const QString tree = QDir::cleanPath(kettle.path + u"/../kettle-whistle"_s);
 
     kettle.git({"checkout", "-q", "-b", "heat-rate"});
+    kettle.write(u"kettle.svg"_s, drawing("#e8590c", "<path d='M52 30 q-7 -7 0 -13 t0 -13 M74 30 q-7 -7 0 -13 t0 -13' stroke='#9aa0a6' stroke-width='4' fill='none'/>"));
     kettle.write(u"README.md"_s, "# Kettle\n\nBoils water, and knows how long it takes.\n\n## Use\n\n- Fill it\n- Turn it on\n- Read on the display how long it takes\n\n| Water | Time |\n|---|---|\n| 1 l | 3.5 min |\n| 1.7 l | 6 min |\n\n> [!TIP]\n> It turns off when it boils.\n");
     kettle.write(u"tests/test_heat.cpp"_s, numbered(1, 31));
     QFile::remove(kettle.path + u"/src/oldtimer.cpp"_s);
@@ -147,6 +157,10 @@ int main(int argc, char *argv[])
         menu->close();
     }
     window.viewer()->setSides(Sides::One, false);
+    window.viewer()->open({window.model()->repos()[0], u"kettle.svg"_s});
+    QTest::qWait(700);
+    main.grab().save(to + u"drawing.png"_s);
+    window.viewer()->closeTab();
     window.viewer()->open({window.model()->repos()[0], u"README.md"_s, true});
     window.viewer()->setSides(Sides::Page, true);
     QTest::qWait(700);

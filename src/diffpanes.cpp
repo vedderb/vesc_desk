@@ -19,6 +19,7 @@
 
 #include "diffpanes.h"
 #include "pageview.h"
+#include "pictureview.h"
 #include "theme.h"
 #include <QCoreApplication>
 #include <QHBoxLayout>
@@ -191,6 +192,7 @@ void DiffPanes::clearDiff(const QString &message)
     mNow->clearDiff(message);
     mMap->setDiff({});
     showPage({});
+    showPictures({});
     updateScrollBars();
 }
 
@@ -251,6 +253,7 @@ int DiffPanes::show(const Diff &diff, bool isNew)
     alignRows();
     mBefore->horizontalScrollBar()->setValue(mNow->horizontalScrollBar()->value());
     mMap->setDiff(diff);
+    showPictures(diff);
     return line;
 }
 
@@ -281,6 +284,23 @@ void DiffPanes::colorsChanged()
     mBands->update();
     mMap->update();
     zoomChanged();
+}
+
+void DiffPanes::showPictures(const Diff &diff)
+{
+    const bool isShown = diff.pictureBefore.isThere || diff.pictureNow.isThere;
+    if (isShown && !mPictures) {
+        mPictures = new PictureView;
+        static_cast<QBoxLayout *>(layout())->addWidget(mPictures, 1);
+    }
+    mNow->setVisible(!isShown);
+    if (mPictures) {
+        mPictures->setVisible(isShown);
+        mPictures->setPictures(diff);
+    }
+    if (isShown) {
+        mMap->hide();
+    }
 }
 
 // ---- Beside the page ----

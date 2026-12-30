@@ -22,6 +22,7 @@
 
 #include "git.h"
 #include "highlight.h"
+#include <QImage>
 
 struct DiffLine {
     enum Kind : quint8 { Context, Added, Removed, Hunk, File, Info, Note, Blank }; // Blank is beside a line that only the other side has
@@ -56,7 +57,22 @@ struct DiffBlock {
     bool isNote = false; // Not a change
 };
 
+// A file that is a picture, as it was or as it is now
+struct Picture {
+    bool isThere = false;
+    QImage image; // Null when it can not be read. Very large ones are made smaller.
+    QSize size; // That it has, or that a drawing should have
+    QString format; // Such as "PNG"
+    qint64 bytes = 0;
+    bool isDrawing = false; // SVG, which has no pixels
+};
+
+bool isPicture(const QString &path); // From its name
+bool isDrawing(const QString &path); // A picture that is also text
+
 struct Diff {
+    Picture pictureBefore, pictureNow; // When one of them is there they are shown and not the lines
+    bool isPictureChanged = false;
     QList<DiffLine> lines;
     QList<DiffLine> before; // Side by side these are the lines before the change. Empty when there is only one side.
     QList<DiffBlock> blocks; // Only when they are joined
@@ -76,6 +92,7 @@ struct DiffRequest {
     bool wholeFile = false; // The file as it is and not its changes
     Sides sides = Sides::One; // The others only when there is something on both sides
     bool withPage = false; // Also the text for the page
+    bool withPictures = false; // When the file is one
     QString commit = {}; // The changes or the file in this commit, and not those that are there now
 
     int firstLine = 0; // The range to point out, with the numbers of the new file

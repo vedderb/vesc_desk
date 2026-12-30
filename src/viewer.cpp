@@ -90,6 +90,17 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mPage = new QPushButton(tr("Page"));
     mPage->setToolTip(tr("Opens this Markdown file in a tab, to read it as a page or to edit it"));
     mPage->setFocusPolicy(Qt::NoFocus);
+    mPicture = new QCheckBox(tr("Picture"));
+    mPicture->setToolTip(tr("Show this drawing as a picture, or else as its text"));
+    mPicture->setFocusPolicy(Qt::NoFocus);
+    connect(mPicture, &QCheckBox::clicked, this, [this](bool on) {
+        settings().setValue("drawings"_L1, on);
+        Location &location = mTabs[mCurrent].location;
+        if (on) { // Not at a line of it any more
+            location.firstLine = location.lastLine = 0;
+        }
+        load();
+    });
     connect(mPage, &QPushButton::clicked, this, [this]() { emit pageWanted(current().repo->path() + u'/' + current().path); });
     mFolder = new QPushButton;
     mFolder->setObjectName(u"folder"_s);
@@ -139,6 +150,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     bar->addSpacing(3);
     bar->addWidget(mPlace, 1);
     bar->addWidget(mPage);
+    bar->addWidget(mPicture);
     bar->addSpacing(3);
     bar->addWidget(mWholeFile);
     bar->addSpacing(3);
@@ -518,9 +530,12 @@ void Viewer::updateHeader()
     }
     mBack->setEnabled(canGoBack());
     mForward->setEnabled(canGoForward());
-    mWholeFile->setVisible(repo && !location.path.isEmpty());
+    mPicture->setVisible(repo && isDrawing(location.path));
+    mPicture->setChecked(location.firstLine == 0 && settings().value("drawings"_L1, true).toBool());
+    const bool isText = !isPicture(location.path) || (isDrawing(location.path) && !mPicture->isChecked());
+    mWholeFile->setVisible(repo && !location.path.isEmpty() && isText);
     mWholeFile->setChecked(location.wholeFile);
-    mSidesButton->setVisible(repo);
+    mSidesButton->setVisible(repo && isText);
     mPage->setVisible(repo && live && isMarkdown(location.path) && QFileInfo::exists(repo->path() + u'/' + location.path));
     mFolder->setVisible(live && location.path.isEmpty());
     if (!repo) {
@@ -852,6 +867,7 @@ void Viewer::startDiff()
     request.wholeFile = location.wholeFile;
     request.withPage = sides() == Sides::Page && !location.path.isEmpty();
     request.sides = request.withPage ? Sides::One : sides();
+    request.withPictures = !location.path.isEmpty() && (!isDrawing(location.path) || mPicture->isChecked());
     mPanes->setPageFolder(QFileInfo(request.path + u'/' + request.file).path());
     request.commit = location.commit;
     request.firstLine = location.firstLine;
