@@ -29,6 +29,9 @@ class QLabel;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class ChatPage;
+class ChatPanel;
+class Terminal;
 class TerminalPanel;
 
 // Something that is not in a repository, such as a page
@@ -44,13 +47,13 @@ class AskDialog : public QDialog
     Q_OBJECT
 
 public:
-    AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, const QList<Location> &places, const QString &wish,
+    AskDialog(Agents *agents, TerminalPanel *terminals, ChatPanel *chats, Viewer *viewer, const QList<Location> &places, const QString &wish,
               QWidget *parent = nullptr, const QList<AskText> &texts = {});
 
     QString text() const; // The request without how to connect
 
 signals:
-    void sentToTerminal();
+    void sentToTerminal(); // Or to a chat
     void wishChanged(const QString &wish); // Empty when it was sent
 
 private:
@@ -64,8 +67,9 @@ private:
 
     QPointer<Agents> mAgents; // Can be nullptr as the viewer, and then it can only be copied
     QPointer<TerminalPanel> mTerminals; // nullptr where there are none
+    QPointer<ChatPanel> mChats;
     QList<Agents::Waiting> mWaiting; // As they are in mTo
-    QList<QPointer<QWidget>> mPrograms; // Those in the terminals, after them
+    QList<std::function<bool(const QString &text)>> mPrograms; // Write to the chats and the terminals, as they are in the list after those
     QPointer<Viewer> mViewer;
     QPlainTextEdit *mWish;
     QListWidget *mList;

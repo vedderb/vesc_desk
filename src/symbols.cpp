@@ -37,6 +37,8 @@ const QHash<QString, QByteArray> &paths()
         {u"history"_s, "M8 4L3.5 8.5L8 13M3.5 8.5H15a5 5 0 0 1 0 10H8"},
         {u"file"_s, "M6 3h8l5 5v13H6zM14 3v5h5M9 15h7M12.5 11.5v7"},
         {u"page"_s, "M5 3h14v18H5zM8.5 8h7M8.5 12h7M8.5 16h4"},
+        {u"at-right"_s, "M3 5h18v14H3zM14.500 5v14M17 9h1.500M17 12h1.500"},
+        {u"below"_s, "M3 5h18v14H3zM3 13h18M6 16h8"},
         {u"sides-one"_s, "M4 5h16v14H4zM7.5 9h9M7.5 12h9M7.5 15h5"},
         {u"sides-joined"_s, "M3 5h6v14H3zM15 5h6v14h-6zM9 9C12 9 12 12 15 12M9 12C12 12 12 16 15 16"},
         {u"sides-aligned"_s, "M3 5h18v14H3zM12 5v14M5.5 10h4M14.5 10h4M14.5 14h4"},
@@ -92,7 +94,7 @@ bool isAlone(const QByteArray &svg)
     return !network.match(QString::fromUtf8(svg)).hasMatch();
 }
 
-QIcon symbolIcon(const QString &name)
+QIcon symbolIcon(const QString &name, const QColor &color)
 {
     constexpr int size = 64; // It is made smaller
     QIcon icon;
@@ -100,7 +102,7 @@ QIcon symbolIcon(const QString &name)
         QPixmap pixmap(size, size);
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
-        drawSymbol(&painter, QRectF(0, 0, size, size), name, state == QIcon::On ? colors().accentText : colors().title);
+        drawSymbol(&painter, QRectF(0, 0, size, size), name, color.isValid() ? color : state == QIcon::On ? colors().accentText : colors().title);
         painter.end();
         icon.addPixmap(pixmap, QIcon::Normal, state);
     }

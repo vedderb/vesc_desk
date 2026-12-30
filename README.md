@@ -11,13 +11,14 @@ agents work in them.
 - **Review** of the commits on a branch, with a page for the text of the pull request
 - **Comments on lines** that are collected and sent to an agent together
 - **Agents can show you places**: ask Claude Code or Codex where something is, and the window goes there
-- **Terminals** below the changes, where agents go on with their session after a restart
+- **A chat with Claude Code** beside the changes, where you see what it does and answer its questions
+- **Terminals** below them, where agents go on with their session after a restart
 - **Markdown** pages and an editor, with tables, code in color and a spelling check
 
 It never stages, commits or fetches anything. In your folders it only writes the Markdown and the repository sets that you save.
 
-RepoWatch is new and mostly used on Linux. There are packages for Windows and macOS too, but without terminals on Windows, and
-hardly tested. Please open an issue when something does not work.
+RepoWatch is new and mostly used on Linux. There are packages for Windows and macOS too, but without terminals and chats on
+Windows, and hardly tested. Please open an issue when something does not work.
 
 ## Get it
 
@@ -45,8 +46,8 @@ Click a file in the list to see its changes. Every control has a tooltip, and th
 
 Home (Ctrl+H) is where you start, and **+** (Ctrl+T) opens another tab. Each set of repositories has its own tab, with its open
 files, the position in them, its comments and its terminals. All of it is saved all the time, so the next start goes on where you
-were. Right-click a tab to rename it. **Save a Copy** in the ☰ menu makes a file of it, which starts without agents and terminals
-when it is opened again.
+were. Right-click a tab to rename it, and drag it to another place. **Save a Copy** in the ☰ menu makes a file of it, which starts
+without agents and terminals when it is opened again.
 
 When there is a newer program than the one that runs, a button at the top right restarts it, which keeps everything too.
 
@@ -59,7 +60,8 @@ a repository to see all of them after each other. With **Follow** on, it goes to
 select or scroll something yourself. **Whole File** shows the file as it is, with marks at what changed.
 
 Files that did not change for a day are put away below a line such as **3 older files**. Click it to see them. The button with the
-sliders has how long that is, the order, and whether files that git does not track are in the list.
+sliders has how long that is, the order, whether files that git does not track are in the list, and
+[what everything is compared with](#what-it-is-compared-with).
 
 Files that you click share one tab. Double-click or Ctrl+K keeps it open. Alt+Left goes back to where you were, also in another
 repository. The row above the text has the folder of the file: click it to open the folder, or right-click it to copy the path.
@@ -77,14 +79,19 @@ What git ignores is not there. Submodules are repositories of their own, so add 
 
 ### Side by side
 
-The button after **Whole File** shows the text as it was before at the left and as it is now at the right. It works for the
-changes, for a whole file and for commits, and there are two styles:
+The button above the text, before **Ask**, shows the text as it was before at the left and as it is now at the right. It works for
+the changes, for a whole file and for commits, and there are two styles:
 
 - **Joined with Bands**: each side is as it is, and bands between them show what became what. More fits on the screen.
 - **Lines Beside Each Other**: there are empty lines where only the other side has something.
 
-Ctrl+Shift+D switches between one text and the style that was used last. A file that is new, or that did not change, has only
-one side.
+A Markdown file can also be **Beside Its Page**: the text at the left, the page that it makes at the right, and bands from each
+change to the paragraph, list item or table that it is in. Both scroll together.
+
+![A Markdown file beside its page](doc/beside-page.png)
+
+Ctrl+Shift+D switches between one text and the style that was used last. Markdown files have a choice of their own. A file that is
+new, or that did not change, has only one side.
 
 The strip at the right has all of the text in it, with red for what was removed and green for what is new. Click in it to go
 there. It is there without the two sides too.
@@ -106,10 +113,10 @@ SVG is shown as a picture too. **Picture** above it switches to its text, for wh
 
 ### What it is compared with
 
-The button above the text has the branch that is checked out and what it is compared with, such as **heat-rate since main**. Click
-it to compare with
+The list has the branch that is checked out beside the name of each repository, and what it is compared with, such as **since
+main**. That is chosen with the button with the sliders above the list, for the repository that you look at:
 
-- the last commit, which only shows what is not committed,
+- its last commit, which only shows what is not committed,
 - the branch that it came from,
 - or any other branch, with those that have the latest commits first.
 
@@ -178,23 +185,51 @@ lines that they are about.
 - **Ask** sends what you write to an agent, together with what you look at: the repository, the branch, what it is compared with, the
   file and the lines that you selected. **Copy for an Agent** puts the same in the clipboard, for one that is not connected.
   Above a page it sends what you want changed there. When the agent has written it, what is new or different is highlighted.
-- **Pictures**, the camera, lets agents take pictures of this window too, so that you can say "this button looks wrong". A picture has
-  everything in the window, also the terminals and comments that you did not send, so it is off until you turn it on. The line at
-  the bottom left says when one was taken.
+- **Pictures**, the camera, lets agents take pictures of this window too, so that you can say "this button looks wrong". A picture
+  has everything in the window, also the terminals and comments that you did not send, so it is off until you turn it on. The line
+  at the bottom left says when one was taken.
+
+### Chat with an agent
+
+**Chat** at the bottom, or Shift+F12, starts a chat with Claude in the repository that you look at, and later shows and hides the
+panel with the chats. You can also right-click a repository. What Claude writes, each step that it takes and the changes that it
+makes come below each other while it works. The panel is at the right side, and the button in its corner puts it below,
+beside the terminals. Drag the line between the two to divide the width. One that is dragged to the edge is hidden until you
+click its button.
+
+![Claude asks before it changes a file](doc/chat.png)
+
+- **Its questions** have buttons, with the change or the command that they are about. RepoWatch never answers for you. The button
+  with the mode, such as **Manual**, has what it does without asking, and Claude Code starts with the mode in its settings.
+- **Paste or drop** pictures and files to send them along. `/` lists the commands. Enter sends, and what you write while it works
+  is sent when it is done. Esc stops it. While the panel is hidden the button **Chat** tells when it asks you something.
+- **What you look at** is known to it when it needs that, so "why is this so slow?" works for the lines that you selected.
+- **Earlier conversations** in the same folder are listed in a new chat, also those from the terminal. Do not go on with one that is
+  still open somewhere else.
+- **After a restart** the conversation is there again. What it was doing is stopped, so RepoWatch asks before that.
+
+The chat needs Claude Code on your computer, and uses it with the login and the settings that it has. RepoWatch does not see the
+login. It also needs a program that connects the two through the [Agent Client Protocol](https://agentclientprotocol.com).
+Download the archive of [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp/releases) for your system and
+unpack it into `~/.local/share/repowatch/agents/` on Linux. The chat has buttons for the download page and for the folder when it
+is not there.
+
+**Chat with Codex** works the same way with [codex-acp](https://github.com/agentclientprotocol/codex-acp/releases), but nobody has
+tried it yet.
 
 ### Terminals
 
 The button at the bottom, or F12, slides them up on Linux and macOS, and hides them again. What runs in them goes on while they are
-hidden. Each repository has one, **+** or Ctrl+Shift+T adds more, and **One per Repository** closes the others.
+hidden. Each repository has one, **+** or Ctrl+Shift+T adds more, and **One per Repository** closes them again. Chats stay.
 
 ![A terminal below the changes](doc/terminal.png)
 
-- **To start Claude Code or Codex**, click the star beside **+**, or right-click a repository. It is told how to show you things in this
-  window, and **Agents** is turned on for it. They have to be installed.
+- **To start Claude Code or Codex** in one, click the star beside **+**, or right-click a repository. It is told how to show you
+  things in this window, and **Agents** is turned on for it. They have to be installed.
 - **After a restart** of RepoWatch everything in the terminals goes on. When you close the tab or RepoWatch the programs end, after a
   question. As in other terminals, those that were started with `nohup` do not.
-- **Claude Code and Codex** that ran when RepoWatch was closed, or when the computer was turned off, go on with their session when you
-  see their terminal again. When it is not known which session it was, the latest one of the folder is used. This only works
+- **Claude Code and Codex** that ran when RepoWatch was closed, or when the computer was turned off, go on with their session when
+  you see their terminal again. When it is not known which session it was, the latest one of the folder is used. This only works
   on Linux.
 - **A conversation that Claude Code moved to the background** goes on too. It does not end with the terminal or with RepoWatch, which
   tells you so when you close it.

@@ -1329,8 +1329,8 @@ private slots:
         viewer->open({one, u"d.svg"_s});
         QTRY_VERIFY(hasColors(true, true));
         QCheckBox *box = nullptr;
-        for (QCheckBox *one : viewer->findChildren<QCheckBox *>()) {
-            box = one->text() == "Picture"_L1 ? one : box;
+        for (QCheckBox *other : viewer->findChildren<QCheckBox *>()) {
+            box = other->text() == "Picture"_L1 ? other : box;
         }
         QVERIFY(box && box->isVisible() && box->isChecked());
         box->click();

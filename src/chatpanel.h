@@ -1,0 +1,109 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#ifndef CHATPANEL_H
+#define CHATPANEL_H
+
+#include <QWidget>
+
+class ChatPage;
+class QSettings;
+class PartSplitter;
+class QBoxLayout;
+class QStackedWidget;
+class QToolButton;
+class Repo;
+class RepoModel;
+class TabBar;
+class TerminalPanel;
+
+// The chats of a tab with coding agents, at the right side of the files or below beside the terminals. The panel is hidden until a
+// chat is started. An agent starts when its chat is seen for the first time.
+class ChatPanel : public QWidget
+{
+    Q_OBJECT
+
+public:
+    ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *splitter, TerminalPanel *terminals); // The splitter has the files
+    ~ChatPanel() override;
+
+    QToolButton *button() const { return mButton; } // Shows and hides the panel. It is for another place, where it is always seen.
+    void load(QSettings &settings); // When the repositories are there
+    void save(QSettings &settings) const;
+
+    void start(const QString &agent, const QString &repo, const QString &folder); // In a new chat, for claude or codex
+    void removeRepo(const Repo *repo); // Not a chat that works
+    bool isEmpty() const { return mChats.isEmpty(); }
+    bool isOpen() const { return mOpen; }
+    void setOpen(bool open); // Only with a chat in it
+    void toggle(); // With the keyboard: also goes to the chat when it is open already
+    void showAgain(); // With other colors or another size of the text
+
+    struct Chat {
+        ChatPage *page;
+        QString repo; // Its path, empty when it is for none
+        QString folder;
+    };
+    const QList<Chat> &chats() const { return mChats; } // As the tabs
+    QString nameOf(const Chat &chat) const; // Of its repository or folder
+    bool send(ChatPage *page, const QString &text); // False when it is gone or not ready
+    QStringList working() const; // Such as "Claude in kettle"
+    bool mayRestart(); // Asks when some are working, as the program that replaces this one starts them again
+
+signals:
+    void changed(); // What is saved, and which chats there are
+    void started(); // By the user, who wants the agent to use this window
+    void fileWanted(const QString &path, int line); // 0 for no line
+    void terminalWanted(const QString &agent, const QString &repo, const QString &folder); // Instead of a chat
+    void closed(); // The focus has to go somewhere else
+
+private:
+    ChatPage *add(const QString &agent, const QString &repo, const QString &folder, const QString &session);
+    void close(int index); // Asks when it is working
+    void remove(int index);
+    void currentChanged();
+    void updateTabs();
+    void point(const ChatPage *page); // Out that it wants something, when it can not be seen
+    void showAgents();
+    void openLink(const Chat &chat, const QString &link);
+    void openFile(const QString &path, int line); // Asks first when it is not in a repository of this tab
+    int find(const ChatPage *page) const;
+
+    void setAtRight(bool right);
+    void settle(); // In its place
+    void setShown(bool shown);
+
+    const RepoModel *mModel;
+    const QString mTab;
+    PartSplitter *mSplitter;
+    TerminalPanel *mTerminals;
+    QBoxLayout *mBar;
+    QToolButton *mButton;
+    TabBar *mTabs;
+    QToolButton *mAdd;
+    QToolButton *mSide;
+    QToolButton *mHide;
+    QStackedWidget *mStack;
+    QList<Chat> mChats;
+    bool mOpen = false;
+    bool mAtRight = true;
+    bool mIsGuest = false; // Of the terminals
+};
+
+#endif // CHATPANEL_H

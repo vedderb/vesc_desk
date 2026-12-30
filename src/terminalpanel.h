@@ -29,7 +29,8 @@
 #include <QWidget>
 #include <functional>
 
-class ChatPage;
+class PartSplitter;
+class QBoxLayout;
 class QLabel;
 class QSettings;
 class QSplitter;
@@ -43,7 +44,6 @@ class Terminal;
 
 // Terminals at the bottom of a tab. Only a button is there until it is clicked. Then they slide up below the button, which hides
 // them again. Each repository has one, and the user can add more. The shells start when they are seen for the first time.
-// A tab can also have a chat with a coding agent instead of a terminal.
 class TerminalPanel : public QWidget
 {
     Q_OBJECT
@@ -66,38 +66,40 @@ public:
     void toggle(); // With the keyboard: also goes to the terminal when it is open already
     void openAt(const Repo *repo);
     void startAgent(const QString &agent, const QString &repo, const QString &folder); // claude or codex, in a terminal that is not used
-    void startChat(const QString &agent, const QString &repo, const QString &folder); // In a new tab
     void setTab(const QString &id) { mTab = id; } // Before load
     void colorsChanged();
-    void zoomChanged();
+
+    // Something else beside the terminals. Its button is beside theirs, and both are in the bar of the first one that is shown.
+    void addButton(QWidget *button);
+    void setGuest(QWidget *guest, QBoxLayout *bar); // nullptr takes it out, and then it needs another place
+    void showGuest(bool shown);
 
     struct Program {
-        QWidget *widget; // A terminal or a chat
+        Terminal *terminal;
         QString name; // Such as "claude"
         QString place; // The name of the tab
         bool isAgent;
-        bool isBusy = true; // It would be interrupted
     };
-    QList<Program> programs() const; // That run in the shells, and the chats
-    // Into a program, where the user presses Enter, or to a chat. False when it is gone or not ready.
-    bool paste(QWidget *widget, const QString &text);
+    QList<Program> programs() const; // That run in the shells
+    bool paste(Terminal *terminal, const QString &text);
     // For agents: writes it at the prompt of a shell in this folder that nobody used yet, or in a new one. Only the user can run
     // it, so nothing here sends Enter, and the keyboard never goes there by itself. Done gets what went wrong, or nothing.
     void writeCommand(const QString &command, const QString &folder, const QString &from, const std::function<void(const QString &error)> &done);
     void cancelCommand(); // One that is not written yet
-    bool mayEnd(const QString &question); // Asks the user when programs run
-    bool mayRestart(); // The same for the chats, which do not go on in the program that replaces this one
+    bool mayEnd(const QString &question, const QStringList &chats); // Asks the user when programs run or chats work
 
 signals:
     void changed(); // What is saved
     void programsChanged();
+    void chatWanted(const QString &agent, const QString &repo, const QString &folder); // Instead of a terminal
     void agentStarted(); // By the user, who wants it to use this window
     void fileWanted(const QString &path, int line); // 0 for no line
+    void guestDraggedAway();
     void closed(); // The focus has to go somewhere else
 
 private:
     struct Page {
-        Terminal *terminal; // This and the shell are nullptr when it is a chat
+        Terminal *terminal;
         Shell *shell;
         QString repo; // Its path, empty when it is for none
         QString folder;
@@ -107,15 +109,10 @@ private:
         QString toRun = {}; // When the shell is there
         bool isUsed = false; // Something was typed in it, so it is not known what is at the prompt
         QString writtenBy = {}; // The agent that wrote what is at the prompt, until the user does something with it
-        ChatPage *chat = nullptr;
-
-        QWidget *widget() const;
     };
 
     void add(const QString &repo, const QString &folder, int at = -1);
-    void addPage(int index, const Page &page);
-    ChatPage *addChat(const QString &agent, const QString &repo, const QString &folder, const QString &session);
-    void point(const QWidget *widget); // Out that it wants something, when it can not be seen
+    void point(const Terminal *terminal); // Out that it wants something, when it can not be seen
     QString folderOf(const Page &page) const; // Where it is now
     void addBeside(); // Where the current one is
     void remove(int index);
@@ -124,17 +121,27 @@ private:
     void updatePages();
     QString updateSession(Page &page); // The agent that runs in it now
     void openLink(const Page &page, const QString &link);
-    int find(const QWidget *widget) const;
-    bool isTypedIn(const QWidget *page) const;
+    int find(const QWidget *terminal) const;
     void showAgents();
     bool isUntouched(const Page &page) const; // The user did not type in it and nothing runs in it
     int findUntouched(const QString &folder, const QWidget *except = nullptr) const; // That was opened there. -1 when there is none.
     QString programIn(const Page &page) const; // That runs now. Empty when the shell waits for a command.
     int barHeight() const;
+    bool isOnePerRepo() const;
+    bool isUp() const { return mOpen || mGuestShown; }
+    void updateParts(bool wasUp); // After one of them was shown or hidden
+    void showParts();
     void updateInBackground(); // Without those that ended
 
     const RepoModel *mModel;
     QSplitter *mSplitter = nullptr;
+    PartSplitter *mParts; // The terminals and the guest
+    QWidget *mOwn; // The terminals with their bar
+    QBoxLayout *mBar;
+    QWidget *mGuest = nullptr;
+    QBoxLayout *mGuestBar = nullptr;
+    bool mGuestShown = false;
+    QWidget *mButtons;
     QToolButton *mButton;
     QLabel *mSummary; // What runs while they can not be seen
     TabBar *mTabs;
@@ -150,7 +157,7 @@ private:
     QPointer<QTimer> mWriting; // While a command is written
     std::function<void(const QString &error)> mWritingDone;
     bool mOpen = false;
-    int mHeight = 0; // When it is open
+    int mHeight = 0; // When something is shown
 };
 
 #endif // TERMINALPANEL_H

@@ -680,7 +680,7 @@ AskDialog *PageTab::ask(Workspace *workspace)
     text += u"  When I want something changed, write it to that file. The page is loaded again then, and what is different is pointed out.\n"_s;
     const QString title = mMore ? tr("The description") : name;
     const AskText about{selected.isEmpty() ? title : tr("The text that is selected in %1").arg(mMore ? tr("the description") : name), mPath, text};
-    auto *dialog = new AskDialog(workspace ? workspace->agents() : nullptr, workspace ? workspace->terminals() : nullptr,
+    auto *dialog = new AskDialog(workspace ? workspace->agents() : nullptr, workspace ? workspace->terminals() : nullptr, workspace ? workspace->chats() : nullptr,
                                  workspace && mMore ? workspace->viewer() : nullptr, {}, mWish, this, {about});
     connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) { mWish = wish; });
     dialog->show();

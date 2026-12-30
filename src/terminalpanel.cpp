@@ -18,11 +18,13 @@
     */
 
 #include "terminalpanel.h"
-#include "chatpage.h"
+#include "agentchat.h"
 #include "keptterminals.h"
 #include "location.h"
 #include "dialogs.h"
+#include "filelink.h"
 #include "menus.h"
+#include "partsplitter.h"
 #include "repo.h"
 #include "repomodel.h"
 #include "shell.h"
@@ -36,7 +38,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
-#include <QRegularExpression>
 #include <QSettings>
 #include <QShortcut>
 #include <QSplitter>
@@ -74,6 +75,18 @@ QString problemWith(const QString &command)
              .arg(QString::number(*wrong, 16).toUpper(), 4, QChar(u'0'));
 }
 
+// The style allows less than the text needs, but the tabs should get narrow and not this
+QWidget *keepWidth(QWidget *button)
+{
+    auto *widget = new QWidget;
+    widget->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    auto *layout = new QHBoxLayout(widget);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+    layout->addWidget(button);
+    return widget;
+}
+
 } // namespace
 
 TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(parent), mModel(model)
@@ -103,32 +116,47 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
     mAgent = new QToolButton;
     mAgent->setIcon(symbolIcon(u"agent"_s));
     mAgent->setAccessibleName(tr("Start an Agent"));
-    mAgent->setToolTip(tr("Start Claude or Codex in the folder of this terminal, in a chat or in a terminal. It knows how to show you things in this window,\nand Agents is turned on for it."));
+    mAgent->setToolTip(tr("Start Claude or Codex in the folder of this terminal, here or in a chat. It knows how to show you things in this window,\nand Agents is turned on for it."));
     mReset = new QToolButton;
     mReset->setText(tr("One per Repository"));
-    mReset->setToolTip(tr("Close the others, so that each repository has one terminal"));
+    mReset->setToolTip(tr("Close the other terminals, so that each repository has one. Chats stay as they are."));
 
-    auto *bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 0, 4, 0);
-    bar->setSpacing(4);
-    bar->addWidget(mButton);
-    bar->addWidget(mTabs);
-    bar->addWidget(mAdd);
-    bar->addWidget(mAgent);
-    bar->addWidget(mSummary, 1);
-    bar->addStretch();
-    bar->addWidget(mReset);
+    mButtons = keepWidth(mButton);
+    mBar = new QHBoxLayout;
+    mBar->setContentsMargins(4, 0, 4, 0);
+    mBar->setSpacing(4);
+    mBar->addWidget(mButtons);
+    mBar->addWidget(mTabs);
+    mBar->addWidget(mAdd);
+    mBar->addWidget(mAgent);
+    mBar->addWidget(mSummary, 1);
+    mBar->addStretch();
+    mBar->addWidget(keepWidth(mReset));
     mStack = new QStackedWidget;
     mStack->setMinimumHeight(1); // It slides
     mStack->hide();
+    mOwn = new QWidget;
+    auto *own = new QVBoxLayout(mOwn);
+    own->setContentsMargins(0, 0, 0, 0);
+    own->setSpacing(0);
+    own->addLayout(mBar);
+    own->addWidget(mStack, 1);
+    mParts = new PartSplitter(0.5);
+    mParts->addWidget(mOwn);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
-    layout->addLayout(bar);
-    layout->addWidget(mStack, 1);
+    layout->addWidget(mParts);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     connect(mButton, &QToolButton::clicked, this, [this]() { setOpen(!mOpen); });
+    connect(mParts, &PartSplitter::partChanged, this, &TerminalPanel::changed);
+    connect(mParts, &PartSplitter::draggedAway, this, [this](const QWidget *widget) {
+        if (widget == mOwn) {
+            setOpen(false);
+        } else {
+            emit guestDraggedAway();
+        }
+    });
     connect(mAdd, &QToolButton::clicked, this, &TerminalPanel::addBeside);
     connect(mAgent, &QToolButton::clicked, this, &TerminalPanel::showAgents);
     connect(mReset, &QToolButton::clicked, this, &TerminalPanel::reset);
@@ -142,12 +170,10 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
         if (index < 0 || index >= mPages.size()) {
             return;
         }
-        const QWidget *widget = mPages[index].widget(); // It can be at another place, or gone, when the user has answered
+        const Terminal *terminal = mPages[index].terminal; // It can be at another place, or gone, when the user has answered
         const QString program = programIn(mPages[index]);
-        const bool isChat = mPages[index].chat;
-        if (program.isEmpty() || confirm(this, isChat ? tr("Close the Chat") : tr("Close the Terminal"),
-                                         (isChat ? tr("%1 is still working. Stop it?") : tr("%1 is still running in it. End it?")).arg(program))) {
-            remove(find(widget));
+        if (program.isEmpty() || confirm(this, tr("Close the Terminal"), tr("%1 is still running in it. End it?").arg(program))) {
+            remove(find(terminal));
         }
     };
     connect(mTabs, &QTabBar::tabCloseRequested, this, close);
@@ -168,8 +194,8 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
         mSplitter->setSizes({all - height, height});
     });
     connect(&mSlide, &QVariantAnimation::finished, this, [this]() {
-        if (!mOpen) {
-            mStack->hide();
+        if (!isUp()) {
+            showParts();
             setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
             mSplitter->handle(1)->setEnabled(false);
         }
@@ -183,36 +209,35 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
 TerminalPanel::~TerminalPanel()
 {
     for (const Page &page : std::as_const(mPages)) { // All of them end at the same time
-        page.chat ? page.chat->chat()->close() : page.shell->close();
+        page.shell->close();
     }
     for (const Page &page : std::as_const(mPages)) {
         delete page.shell; // Nothing comes from it while the terminals are removed
-        delete page.chat;
     }
 }
 
 int TerminalPanel::barHeight() const
 {
-    return layout()->itemAt(0)->sizeHint().height();
+    return mBar->sizeHint().height();
 }
 
 // ---- The tabs ----
 
-QWidget *TerminalPanel::Page::widget() const
+void TerminalPanel::addButton(QWidget *button)
 {
-    return chat ? static_cast<QWidget *>(chat) : terminal;
+    mButtons->layout()->addWidget(button);
 }
 
 QString TerminalPanel::folderOf(const Page &page) const
 {
-    const QString folder = page.shell && page.shell->isStarted() ? page.shell->folder() : QString();
+    const QString folder = page.shell->isStarted() ? page.shell->folder() : QString();
     return !folder.isEmpty() ? folder : page.folder.isEmpty() ? QDir::homePath() : page.folder;
 }
 
-int TerminalPanel::find(const QWidget *widget) const
+int TerminalPanel::find(const QWidget *terminal) const
 {
     for (int i = 0; i < mPages.size(); i++) {
-        if (mPages[i].widget() == widget) {
+        if (mPages[i].terminal == terminal) {
             return i;
         }
     }
@@ -250,59 +275,27 @@ void TerminalPanel::add(const QString &repo, const QString &folder, int at)
     });
     // Agents use it when they are done or want something
     connect(terminal, &Terminal::bell, this, [this, terminal]() { point(terminal); });
-    addPage(index, {terminal, shell, repo, folder, QString()});
-}
-
-void TerminalPanel::addPage(int index, const Page &page)
-{
-    mStack->addWidget(page.widget());
-    mPages.insert(index, page);
+    mStack->addWidget(terminal);
+    mPages.insert(index, {terminal, shell, repo, folder, QString()});
     mTabs->insertTab(index, QString()); // Selects the first one
     updatePages();
     currentChanged();
 }
 
-void TerminalPanel::point(const QWidget *widget)
+void TerminalPanel::point(const Terminal *terminal)
 {
     if (!mOpen) {
         setStyleProperty(mButton, "marked", true);
     }
-    if (find(widget) >= 0 && (!mOpen || mStack->currentWidget() != widget)) {
-        mTabs->setTabTextColor(find(widget), colors().accentText);
+    if (find(terminal) >= 0 && (!mOpen || mStack->currentWidget() != terminal)) {
+        mTabs->setTabTextColor(find(terminal), colors().accentText);
     }
-}
-
-ChatPage *TerminalPanel::addChat(const QString &agent, const QString &repo, const QString &folder, const QString &session)
-{
-    auto *chat = new ChatPage(agent, folder, mTab);
-    chat->chat()->setSession(session);
-    connect(chat->chat(), &AgentChat::attention, this, [this, chat]() { point(chat); });
-    connect(chat->chat(), &AgentChat::stateChanged, this, &TerminalPanel::updatePages);
-    connect(chat, &ChatPage::changed, this, &TerminalPanel::changed);
-    connect(chat, &ChatPage::fileWanted, this, &TerminalPanel::fileWanted);
-    connect(chat, &ChatPage::linkClicked, this, [this, chat](const QString &link) { openLink(mPages.value(find(chat)), link); });
-    connect(chat, &ChatPage::terminalWanted, this, [this, agent, repo, folder]() { startAgent(agent, repo, folder); });
-    Page page{nullptr, nullptr, repo, folder, QString()};
-    page.chat = chat;
-    addPage(int(mPages.size()), page);
-    return chat;
-}
-
-void TerminalPanel::startChat(const QString &agent, const QString &repo, const QString &folder)
-{
-    emit agentStarted();
-    ChatPage *chat = addChat(agent, repo, folder, QString());
-    mTabs->setCurrentIndex(find(chat));
-    setOpen(true);
-    currentChanged();
-    chat->setFocus();
-    emit changed();
 }
 
 void TerminalPanel::addBeside()
 {
     const Page page = mPages.value(mTabs->currentIndex());
-    if (page.widget()) {
+    if (page.terminal) {
         add(page.repo, folderOf(page), mTabs->currentIndex() + 1);
         mTabs->setCurrentIndex(mTabs->currentIndex() + 1);
         mStack->currentWidget()->setFocus();
@@ -312,22 +305,16 @@ void TerminalPanel::addBeside()
     }
 }
 
-bool TerminalPanel::isTypedIn(const QWidget *page) const
-{
-    const QWidget *focus = window()->focusWidget();
-    return page && focus && (focus == page || page->isAncestorOf(focus)); // It is in a part of a chat
-}
-
 void TerminalPanel::remove(int index)
 {
     if (index < 0 || index >= mPages.size()) {
         return;
     }
-    const bool hadFocus = isTypedIn(mPages[index].widget());
+    const bool hadFocus = mPages[index].terminal->hasFocus();
     const Page page = mPages.takeAt(index);
     delete page.shell;
-    mStack->removeWidget(page.widget());
-    page.widget()->deleteLater(); // It can be what asked for this
+    mStack->removeWidget(page.terminal);
+    page.terminal->deleteLater(); // It can be what asked for this
     mTabs->removeTab(index);
     updatePages();
     if (mPages.isEmpty()) {
@@ -352,10 +339,24 @@ void TerminalPanel::addRepo(const Repo *repo)
 void TerminalPanel::removeRepo(const Repo *repo)
 {
     for (int i = int(mPages.size()) - 1; i >= 0; i--) {
-        if (mPages[i].repo == repo->path() && (mPages[i].chat ? !mPages[i].chat->isBusy() : mPages[i].shell->isInFront())) {
+        if (mPages[i].repo == repo->path() && mPages[i].shell->isInFront()) {
             remove(i);
         }
     }
+}
+
+bool TerminalPanel::isOnePerRepo() const
+{
+    QStringList repos, pages;
+    for (const Repo *repo : mModel->repos()) {
+        repos.append(repo->path());
+    }
+    for (const Page &page : mPages) {
+        pages.append(page.repo);
+    }
+    repos.sort();
+    pages.sort();
+    return repos == pages;
 }
 
 void TerminalPanel::reset()
@@ -367,8 +368,8 @@ void TerminalPanel::reset()
         repos.append(repo->path());
     }
     for (int i = 0; i < mPages.size(); i++) {
-        if (!mPages[i].chat && !repos.removeOne(mPages[i].repo)) {
-            others.append(mPages[i].widget());
+        if (!repos.removeOne(mPages[i].repo)) {
+            others.append(mPages[i].terminal);
             if (const QString program = programIn(mPages[i]); !program.isEmpty()) {
                 running.append(program);
             }
@@ -381,7 +382,7 @@ void TerminalPanel::reset()
     // Some can have ended before the user answered
     for (const Repo *repo : mModel->repos()) {
         if (std::none_of(mPages.cbegin(), mPages.cend(), [&](const Page &page) {
-                return page.terminal && page.repo == repo->path() && !others.contains(page.terminal);
+                return page.repo == repo->path() && !others.contains(page.terminal);
             })) {
             add(repo->path(), repo->path());
         }
@@ -393,7 +394,7 @@ void TerminalPanel::reset()
     int to = 0;
     for (const Repo *repo : mModel->repos()) {
         for (int i = to; i < mPages.size(); i++) {
-            if (mPages[i].terminal && mPages[i].repo == repo->path()) {
+            if (mPages[i].repo == repo->path()) {
                 mTabs->moveTab(i, to++); // Moves the page too
                 break;
             }
@@ -405,10 +406,6 @@ void TerminalPanel::reset()
 void TerminalPanel::start(int index)
 {
     Page &page = mPages[index];
-    if (page.chat) {
-        page.chat->start();
-        return;
-    }
     const bool isNew = !page.shell->isStarted();
     if (isNew && !page.shell->start(page.folder, page.terminal->cells())) {
         page.terminal->receive(tr("The shell does not start: %1").arg(page.shell->error()).toUtf8());
@@ -430,10 +427,10 @@ void TerminalPanel::currentChanged()
     if (index < 0 || index >= mPages.size()) {
         return;
     }
-    const bool hadFocus = isTypedIn(mStack->currentWidget());
-    mStack->setCurrentWidget(mPages[index].widget());
+    const bool hadFocus = mStack->currentWidget() && mStack->currentWidget()->hasFocus();
+    mStack->setCurrentWidget(mPages[index].terminal);
     if (hadFocus) {
-        mPages[index].widget()->setFocus();
+        mPages[index].terminal->setFocus();
     }
     if (mOpen) {
         mTabs->setTabTextColor(index, QColor());
@@ -444,7 +441,7 @@ void TerminalPanel::currentChanged()
 
 QString TerminalPanel::updateSession(Page &page)
 {
-    if (page.chat || !page.shell->isStarted()) {
+    if (!page.shell->isStarted()) {
         return QString();
     }
     const AgentSession now = page.shell->isInFront() ? AgentSession() : findAgent(page.shell->programInFront(), page.session);
@@ -472,8 +469,8 @@ void TerminalPanel::updatePages()
     for (int i = 0; i < mPages.size(); i++) {
         Page &page = mPages[i];
         const QString agent = updateSession(page);
-        const bool isWaiting = page.shell && !page.shell->isStarted() && !page.session.agent.isEmpty();
-        const QString program = page.chat ? page.chat->chat()->name() : agent.isEmpty() ? page.shell->running() : agent;
+        const bool isWaiting = !page.shell->isStarted() && !page.session.agent.isEmpty();
+        const QString program = agent.isEmpty() ? page.shell->running() : agent;
         isDifferent = isDifferent || program != page.program;
         page.program = program;
         QString name = QFileInfo(page.folder).fileName();
@@ -484,7 +481,7 @@ void TerminalPanel::updatePages()
                 icon = colorIcon(repo->color());
             }
         }
-        const QString shown = isWaiting ? page.session.agent : page.chat ? tr("%1 chat").arg(program) : program;
+        const QString shown = isWaiting ? page.session.agent : program;
         name += page.writtenBy.isEmpty() ? QString() : u" · "_s + tr("from %1").arg(page.writtenBy);
         const QString text = (shown.isEmpty() ? name : name + u" · "_s + shown).replace(u'&', "&&"_L1);
         if (mTabs->tabText(i) != text) {
@@ -492,9 +489,6 @@ void TerminalPanel::updatePages()
             mTabs->setTabIcon(i, icon);
         }
         QStringList tip{QDir::toNativeSeparators(folderOf(page))};
-        if (page.chat && !page.chat->chat()->title().isEmpty()) {
-            tip.prepend(page.chat->chat()->title());
-        }
         if (isWaiting) {
             tip.append(tr("%1 goes on with its session when you open this").arg(shown));
         }
@@ -502,9 +496,7 @@ void TerminalPanel::updatePages()
         if (isWaiting) {
             summary.append(tr("%1 in %2 goes on when you open it").arg(shown, name));
         }
-        if (page.chat && !page.chat->chat()->questions().isEmpty()) {
-            summary.append(tr("%1 in %2 asks you something").arg(program, name));
-        } else if (page.chat ? page.chat->isBusy() : !program.isEmpty()) {
+        if (!program.isEmpty()) {
             summary.append(tr("%1 in %2").arg(program, name));
         }
     }
@@ -516,7 +508,7 @@ void TerminalPanel::updatePages()
     mTabs->setVisible(mOpen);
     mAdd->setVisible(mOpen);
     mAgent->setVisible(mOpen);
-    mReset->setVisible(mOpen);
+    mReset->setVisible(mOpen && !isOnePerRepo());
     if (isDifferent) {
         emit programsChanged();
     }
@@ -529,6 +521,7 @@ void TerminalPanel::setOpen(bool open, bool takeFocus)
     if (open == mOpen) {
         return;
     }
+    const bool wasUp = isUp();
     mOpen = open;
     mButton->setArrowType(open ? Qt::DownArrow : Qt::UpArrow);
     setStyleProperty(mButton, "marked", false);
@@ -536,26 +529,7 @@ void TerminalPanel::setOpen(bool open, bool takeFocus)
         reset();
     }
     updatePages();
-    if (!mSplitter) {
-        return;
-    }
-    const int all = mSplitter->height();
-    const int from = height();
-    if (open) {
-        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-        mStack->show();
-        mSplitter->handle(1)->setEnabled(true);
-        if (mHeight <= barHeight()) {
-            mHeight = qRound(all * normalPart);
-        }
-    } else {
-        mHeight = mSlide.state() == QVariantAnimation::Running ? mHeight : from;
-    }
-    mSlide.stop();
-    mSlide.setStartValue(from);
-    mSlide.setEndValue(open ? qMin(mHeight, all * 9 / 10) : barHeight());
-    mSlide.setDuration(isVisible() ? slideMs : 0);
-    mSlide.start();
+    updateParts(wasUp);
     if (open) {
         currentChanged();
         if (takeFocus && isVisible() && mStack->currentWidget()) {
@@ -565,6 +539,79 @@ void TerminalPanel::setOpen(bool open, bool takeFocus)
         emit closed();
         emit changed();
     }
+}
+
+void TerminalPanel::setGuest(QWidget *guest, QBoxLayout *bar)
+{
+    if (mGuest) {
+        const bool wasUp = isUp();
+        mSlide.stop();
+        mGuestShown = false;
+        mGuest->hide();
+        mGuest->setParent(nullptr);
+        mGuest = nullptr;
+        showParts(); // Before its bar is gone
+        if (wasUp && !isUp()) {
+            updateParts(true);
+        }
+    }
+    mGuestBar = bar;
+    if (guest) {
+        mGuest = guest;
+        mGuest->hide();
+        mParts->addWidget(mGuest);
+    }
+}
+
+void TerminalPanel::showGuest(bool shown)
+{
+    if (mGuest && shown != mGuestShown) {
+        const bool wasUp = isUp();
+        mGuestShown = shown;
+        updateParts(wasUp);
+    }
+}
+
+// What is hidden last stays there until it is down
+void TerminalPanel::updateParts(bool wasUp)
+{
+    if (isUp()) {
+        showParts();
+    }
+    if (!mSplitter || (isUp() && wasUp)) {
+        return;
+    }
+    const int all = mSplitter->height();
+    const int from = height();
+    if (isUp()) {
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+        mSplitter->handle(1)->setEnabled(true);
+        if (mHeight <= barHeight()) {
+            mHeight = qRound(all * normalPart);
+        }
+    } else if (wasUp) {
+        mHeight = mSlide.state() == QVariantAnimation::Running ? mHeight : from;
+    }
+    mSlide.stop();
+    mSlide.setStartValue(from);
+    mSlide.setEndValue(isUp() ? qMin(mHeight, all * 9 / 10) : barHeight());
+    mSlide.setDuration(isVisible() ? slideMs : 0);
+    mSlide.start();
+}
+
+void TerminalPanel::showParts()
+{
+    const bool onlyGuest = mGuestShown && !mOpen;
+    QBoxLayout *bar = onlyGuest ? mGuestBar : mBar;
+    if (bar->indexOf(mButtons) < 0) {
+        bar->insertWidget(0, mButtons);
+    }
+    mStack->setVisible(mOpen);
+    mOwn->setVisible(!onlyGuest);
+    if (mGuest) {
+        mGuest->setVisible(mGuestShown);
+    }
+    mParts->place();
 }
 
 void TerminalPanel::toggle()
@@ -583,7 +630,7 @@ void TerminalPanel::showAgents()
     auto *menu = makeMenu(this);
     addMenuTitle(menu, tr("Start in %1").arg(QFileInfo(folder).fileName()));
     for (const QString &agent : {u"claude"_s, u"codex"_s}) {
-        menu->addAction(tr("Chat with %1").arg(AgentChat::nameOf(agent)), this, [this, agent, repo = page.repo, folder]() { startChat(agent, repo, folder); });
+        menu->addAction(tr("Chat with %1").arg(AgentChat::nameOf(agent)), this, [this, agent, repo = page.repo, folder]() { emit chatWanted(agent, repo, folder); });
     }
     menu->addSeparator();
     for (const QString &agent : {u"claude"_s, u"codex"_s}) {
@@ -618,7 +665,7 @@ void TerminalPanel::startAgent(const QString &agent, const QString &repo, const 
 void TerminalPanel::openAt(const Repo *repo)
 {
     int index = 0;
-    while (index < mPages.size() && (!mPages[index].terminal || mPages[index].repo != repo->path())) {
+    while (index < mPages.size() && mPages[index].repo != repo->path()) {
         index++;
     }
     if (index == mPages.size()) {
@@ -633,16 +680,7 @@ void TerminalPanel::colorsChanged()
 {
     mAgent->setIcon(symbolIcon(u"agent"_s));
     for (const Page &page : std::as_const(mPages)) {
-        page.chat ? page.chat->showAgain() : page.terminal->colorsChanged();
-    }
-}
-
-void TerminalPanel::zoomChanged()
-{
-    for (const Page &page : std::as_const(mPages)) {
-        if (page.chat) {
-            page.chat->showAgain(); // The terminals see it themselves
-        }
+        page.terminal->colorsChanged();
     }
 }
 
@@ -652,10 +690,8 @@ void TerminalPanel::load(QSettings &settings)
         const int count = settings.beginReadArray("terminals"_L1);
         for (int i = 0; i < count; i++) {
             settings.setArrayIndex(i);
-            if (const QString agent = settings.value("chat"_L1).toString(); !AgentChat::nameOf(agent).isEmpty()) {
-                addChat(agent, settings.value("repository"_L1).toString(), settings.value("folder"_L1).toString(), settings.value("session"_L1).toString())
-                    ->setDraft(settings.value("draft"_L1).toString());
-                continue;
+            if (settings.contains("chat"_L1)) {
+                continue; // From before the chats had a panel of their own, which takes it
             }
             add(settings.value("repository"_L1).toString(), settings.value("folder"_L1).toString());
             const AgentSession session{settings.value("agent"_L1).toString(), settings.value("session"_L1).toString()};
@@ -683,6 +719,7 @@ void TerminalPanel::load(QSettings &settings)
     updatePages();
     mTabs->setCurrentIndex(qBound(0, settings.value("terminal"_L1, 0).toInt(), qMax(0, mTabs->count() - 1)));
     mHeight = settings.value("terminalHeight"_L1, 0).toInt();
+    mParts->setPart(settings.value("partBesideTerminals"_L1, 0.5).toDouble());
     if (settings.value("terminalOpen"_L1, false).toBool()) {
         setOpen(true);
     }
@@ -692,9 +729,6 @@ void TerminalPanel::keep(const QString &tab)
 {
     for (int i = 0; i < mPages.size(); i++) {
         const Page &page = mPages[i];
-        if (page.chat) {
-            continue; // It is started again, and the conversation is loaded
-        }
         for (int tries = 0; tries < 20 && !page.terminal->isComplete(); tries++) { // The rest of it comes at once
             QThread::msleep(1);
             page.shell->read();
@@ -712,8 +746,9 @@ void TerminalPanel::keep(const QString &tab)
 void TerminalPanel::save(QSettings &settings) const
 {
     settings.setValue("terminalOpen"_L1, mOpen);
-    settings.setValue("terminalHeight"_L1, mOpen && isVisible() && mSlide.state() == QVariantAnimation::Stopped ? height() : mHeight);
+    settings.setValue("terminalHeight"_L1, isUp() && isVisible() && mSlide.state() == QVariantAnimation::Stopped ? height() : mHeight);
     settings.setValue("terminal"_L1, mTabs->currentIndex());
+    settings.setValue("partBesideTerminals"_L1, mParts->part());
     QStringList background;
     for (auto it = mInBackground.cbegin(); it != mInBackground.cend(); ++it) {
         background.append(it.key() + u' ' + it.value());
@@ -725,11 +760,6 @@ void TerminalPanel::save(QSettings &settings) const
         settings.setArrayIndex(i);
         settings.setValue("repository"_L1, mPages[i].repo);
         settings.setValue("folder"_L1, folderOf(mPages[i]));
-        if (const ChatPage *chat = mPages[i].chat) {
-            settings.setValue("chat"_L1, chat->chat()->agent());
-            settings.setValue("session"_L1, chat->chat()->session());
-            settings.setValue("draft"_L1, chat->draft());
-        }
         if (!mPages[i].writtenBy.isEmpty()) {
             settings.setValue("writtenBy"_L1, mPages[i].writtenBy);
         }
@@ -745,9 +775,6 @@ void TerminalPanel::save(QSettings &settings) const
 
 QString TerminalPanel::programIn(const Page &page) const
 {
-    if (page.chat) {
-        return page.chat->isBusy() ? page.chat->chat()->name() : QString();
-    }
     const QString name = page.shell->running();
     return !name.isEmpty() && isCodingAgent(page.program) ? page.program : name; // It can run in another program
 }
@@ -757,27 +784,15 @@ QList<TerminalPanel::Program> TerminalPanel::programs() const
     QList<Program> list;
     for (int i = 0; i < mPages.size(); i++) {
         const QString text = mTabs->tabText(i).section(u" · "_s, 0, 0).replace("&&"_L1, "&"_L1);
-        if (const ChatPage *chat = mPages[i].chat) {
-            list.append({mPages[i].chat, chat->chat()->name(), text, true, chat->isBusy()});
-        } else if (const QString name = programIn(mPages[i]); !name.isEmpty()) {
+        if (const QString name = programIn(mPages[i]); !name.isEmpty()) {
             list.append({mPages[i].terminal, name, text, isCodingAgent(name)});
         }
     }
     return list;
 }
 
-bool TerminalPanel::paste(QWidget *widget, const QString &text)
+bool TerminalPanel::paste(Terminal *terminal, const QString &text)
 {
-    if (const int index = find(widget); index >= 0 && mPages[index].chat) {
-        if (!mPages[index].chat->send(text)) {
-            return false;
-        }
-        mTabs->setCurrentIndex(index);
-        setOpen(true);
-        widget->setFocus();
-        return true;
-    }
-    auto *terminal = qobject_cast<Terminal *>(widget);
     // A shell would run it, and so would other programs. The agent can have ended since the user chose it.
     const int index = find(terminal);
     if (index < 0 || mPages[index].shell->isInFront()
@@ -794,7 +809,7 @@ bool TerminalPanel::paste(QWidget *widget, const QString &text)
 
 bool TerminalPanel::isUntouched(const Page &page) const
 {
-    return page.terminal && !page.isUsed && page.session.agent.isEmpty() && (!page.shell->isStarted() || page.shell->isInFront());
+    return !page.isUsed && page.session.agent.isEmpty() && (!page.shell->isStarted() || page.shell->isInFront());
 }
 
 int TerminalPanel::findUntouched(const QString &folder, const QWidget *except) const
@@ -882,17 +897,15 @@ void TerminalPanel::updateInBackground()
     mInBackground.removeIf([](const auto &session) { return !runsInBackground(session.key()); });
 }
 
-bool TerminalPanel::mayEnd(const QString &question)
+bool TerminalPanel::mayEnd(const QString &question, const QStringList &chats)
 {
     updateInBackground();
-    QStringList names;
+    QStringList names = chats;
     for (const Program &program : programs()) {
-        if (program.isBusy) {
-            names.append(tr("%1 in %2").arg(program.name, program.place));
-        }
+        names.append(tr("%1 in %2").arg(program.name, program.place));
     }
-    const bool resumes = std::any_of(mPages.cbegin(), mPages.cend(), [](const Page &page) {
-        return page.chat ? page.chat->isBusy() : !page.program.isEmpty() && !resumeCommand(page.session).isEmpty();
+    const bool resumes = !chats.isEmpty() || std::any_of(mPages.cbegin(), mPages.cend(), [](const Page &page) {
+        return !page.program.isEmpty() && !resumeCommand(page.session).isEmpty();
     });
     QStringList text;
     if (!names.isEmpty()) {
@@ -910,46 +923,14 @@ bool TerminalPanel::mayEnd(const QString &question)
     return text.isEmpty() || confirm(this, tr("Terminal"), text.join("\n\n"_L1));
 }
 
-bool TerminalPanel::mayRestart()
-{
-    QStringList names;
-    for (const Page &page : std::as_const(mPages)) {
-        if (page.chat && page.chat->isBusy()) {
-            names.append(page.chat->chat()->name());
-        }
-    }
-    return names.isEmpty() || confirm(this, tr("Restart"), tr("%1 is working in a chat. A restart stops it, and the conversation goes on from there "
-                                                              "when you write to it. Restart anyway?").arg(names.join(", "_L1)));
-}
-
 void TerminalPanel::openLink(const Page &page, const QString &link)
 {
-    if (!page.widget()) {
+    if (!page.terminal) {
         return;
     }
     if (link.startsWith("http://"_L1) || link.startsWith("https://"_L1)) {
         QDesktopServices::openUrl(QUrl(link));
-        return;
-    }
-    // Such as src/net.cpp:120, and in Markdown also src/net.cpp#L120 and with a scheme
-    static const QRegularExpression parts(u"^(?:file://)?(.*?)(?:(?::|#L)(\\d+))?(?:[:-]L?\\d+)?$"_s);
-    const QRegularExpressionMatch match = parts.match(page.chat ? QUrl::fromPercentEncoding(link.toUtf8()) : link);
-    QString name = match.captured(1);
-    if (name.startsWith("~/"_L1)) {
-        name.replace(0, 1, QDir::homePath());
-    }
-    // Compilers name files from other folders than the one of the shell
-    for (const QString &folder : {folderOf(page), page.repo}) {
-        const QString path = QDir::cleanPath(QDir(folder).absoluteFilePath(name));
-        if (QFileInfo(path).isFile()) {
-            const auto repos = mModel->repos();
-            const bool isShownHere = std::any_of(repos.cbegin(), repos.cend(), [&](const Repo *repo) { return repo->contains(path); });
-            // The text of the link can say something else
-            if (!page.chat || isShownHere || confirm(this, tr("Open a File"), tr("Open this file? It is not in a repository of this tab.\n%1")
-                                                     .arg(visibleText(QDir::toNativeSeparators(path))))) {
-                emit fileWanted(path, match.captured(2).toInt());
-            }
-            return;
-        }
+    } else if (const FileLink file = FileLink::find(link, {folderOf(page), page.repo}); !file.path.isEmpty()) { // Compilers name files from other folders too
+        emit fileWanted(file.path, file.line);
     }
 }

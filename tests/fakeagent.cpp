@@ -30,7 +30,8 @@
 using namespace Qt::StringLiterals;
 
 // Speaks the Agent Client Protocol as the adapters of coding agents do, for the tests and the pictures. What the user writes
-// says what it does. It is started with the name of a real one. When there is a file "loggedout" beside it, it has no login.
+// says what it does. It is started with the name of a real one. When there is a file "loggedout" beside it, it has no login, and
+// with "other" it speaks another version.
 
 static const QString session = u"11111111-2222-3333-4444-555555555555"_s;
 static int lastId = 0;
@@ -50,10 +51,10 @@ static QJsonObject read()
     return QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
 }
 
-static void update(QJsonObject update, const QString &kind)
+static void update(QJsonObject update, const QString &kind, const QString &of = session)
 {
     update.insert("sessionUpdate"_L1, kind);
-    send({{u"method"_s, u"session/update"_s}, {u"params"_s, QJsonObject{{u"sessionId"_s, session}, {u"update"_s, update}}}});
+    send({{u"method"_s, u"session/update"_s}, {u"params"_s, QJsonObject{{u"sessionId"_s, of}, {u"update"_s, update}}}});
 }
 
 static QJsonObject textBlock(const QString &text)
@@ -139,9 +140,26 @@ static QString prompt(const QString &text, const QJsonArray &blocks)
         say(answer.value("action"_L1).toString() + u' ' + answer.value("content"_L1)["color"_L1].toString() + answer.value("content"_L1)["other"_L1].toString());
     } else if (text == "command"_L1) { // With something in it that can not be seen
         QJsonObject run = step(u"t3"_s, u"make"_s, u"execute"_s, u"pending"_s);
-        run.insert("rawInput"_L1, QJsonObject{{u"command"_s, u"make \u202eflash"_s}});
+        run.insert("rawInput"_L1, QJsonObject{{u"command"_s, u"make \u202eflash"_s}, {u"host"_s, u"production"_s}, {u"sandbox"_s, false}});
         ask(u"session/request_permission"_s, {{u"sessionId"_s, session}, {u"toolCall"_s, run}, {u"options"_s, permissions()}});
-    } else if (text == "wait"_L1) {
+    } else if (text == "confirm"_L1) { // A form without fields
+        const QJsonObject answer = ask(u"elicitation/create"_s, {{u"mode"_s, u"form"_s}, {u"sessionId"_s, session}, {u"message"_s, u"Is the kettle full?"_s},
+            {u"requestedSchema"_s, QJsonObject{{u"type"_s, u"object"_s}, {u"properties"_s, QJsonObject()}}}});
+        say(answer.value("action"_L1).toString(), u"confirm"_s);
+    } else if (text == "number"_L1) {
+        const QJsonObject liters{{u"type"_s, u"number"_s}, {u"title"_s, u"Liters"_s}};
+        const QJsonObject answer = ask(u"elicitation/create"_s, {{u"mode"_s, u"form"_s}, {u"sessionId"_s, session}, {u"message"_s, u"How much water?"_s},
+            {u"requestedSchema"_s, QJsonObject{{u"type"_s, u"object"_s}, {u"properties"_s, QJsonObject{{u"liters"_s, liters}}}}}});
+        say(QString::number(answer.value("content"_L1)["liters"_L1].toDouble()), u"number"_s);
+    } else if (text == "back"_L1) { // It takes its question back
+        send({{u"id"_s, 1000}, {u"method"_s, u"session/request_permission"_s}, {u"params"_s, QJsonObject{{u"sessionId"_s, session},
+              {u"toolCall"_s, step(u"t5"_s, u"make"_s, u"execute"_s, u"pending"_s)}, {u"options"_s, permissions()}}}});
+        read(); // Until the user goes on
+        send({{u"method"_s, u"$/cancel_request"_s}, {u"params"_s, QJsonObject{{u"requestId"_s, 1000}}}});
+    } else if (text == "picture"_L1) {
+        const QString pixel = u"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="_s;
+        update({{u"messageId"_s, u"p1"_s}, {u"content"_s, QJsonObject{{u"type"_s, u"image"_s}, {u"mimeType"_s, u"image/png"_s}, {u"data"_s, pixel}}}}, u"agent_message_chunk"_s);
+    } else if (text == "wait"_L1 || text == "wait and ask"_L1) {
         update(step(u"t4"_s, u"sleep 1000"_s, u"execute"_s, u"in_progress"_s), u"tool_call"_s);
         while (read().value("method"_L1).toString() != "session/cancel"_L1) {
         }
@@ -166,6 +184,14 @@ static QString prompt(const QString &text, const QJsonArray &blocks)
     return u"end_turn"_s;
 }
 
+// After the turn, as an agent in the background does
+static void askLater()
+{
+    const QJsonObject outcome = ask(u"session/request_permission"_s, {{u"sessionId"_s, session}, {u"toolCall"_s, step(u"t6"_s, u"make"_s, u"execute"_s, u"pending"_s)},
+                                                                      {u"options"_s, permissions()}}).value("outcome"_L1).toObject();
+    say(u"Later: "_s + outcome.value("optionId"_L1).toString(outcome.value("outcome"_L1).toString()), u"later"_s);
+}
+
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
@@ -180,16 +206,22 @@ int main(int argc, char *argv[])
             continue;
         } else if (method == "initialize"_L1) {
             const QJsonObject sessions{{u"list"_s, QJsonObject()}, {u"close"_s, QJsonObject()}, {u"systemPrompt"_s, QJsonObject()}};
-            result = {{u"protocolVersion"_s, 1}, {u"agentCapabilities"_s, QJsonObject{{u"loadSession"_s, true},
+            result = {{u"protocolVersion"_s, own.exists(u"other"_s) ? 2 : 1}, {u"agentCapabilities"_s, QJsonObject{{u"loadSession"_s, true},
                 {u"promptCapabilities"_s, QJsonObject{{u"image"_s, true}}}, {u"sessionCapabilities"_s, sessions}}}};
         } else if (method.startsWith("session/new"_L1) || method == "session/load"_L1) {
             const bool isWrong = method == "session/load"_L1 && params.value("sessionId"_L1).toString() != session;
+            if (params.value("sessionId"_L1).toString() == "half"_L1) { // It fails in the middle
+                for (const QString &id : {u"h1"_s, u"h2"_s}) {
+                    update({{u"messageId"_s, id}, {u"content"_s, textBlock(id)}}, u"agent_message_chunk"_s, u"half"_s);
+                }
+            }
             if (isWrong || own.exists(u"loggedout"_s)) {
                 send({{u"id"_s, message.value("id"_L1)}, {u"error"_s, QJsonObject{{u"code"_s, isWrong ? -32603 : -32000}, {u"message"_s, u"It is not there"_s}}}});
                 continue;
             }
             if (method == "session/load"_L1) {
                 say(u"What is 1 + 1?"_s, {}, u"user_message_chunk"_s);
+                update({{u"content"_s, textBlock(u"[@a%20b.txt](file:///tmp/a%20b.txt)"_s)}}, u"user_message_chunk"_s);
                 say(u"It is **2**."_s);
                 say(u"Thanks"_s, {}, u"user_message_chunk"_s);
                 update({{u"content"_s, textBlock(u"[Request interrupted by user]"_s)}}, u"user_message_chunk"_s);
@@ -211,5 +243,10 @@ int main(int argc, char *argv[])
             result = {{u"stopReason"_s, prompt(blocks[0]["text"_L1].toString(), blocks)}};
         }
         send({{u"id"_s, message.value("id"_L1)}, {u"result"_s, result}});
+        if (method == "session/new"_L1) {
+            update({{u"availableCommands"_s, QJsonArray{QJsonObject{{u"name"_s, u"compact"_s}, {u"description"_s, u"Makes room"_s}}}}}, u"available_commands_update"_s);
+        } else if (params.value("prompt"_L1)[0]["text"_L1].toString() == "wait and ask"_L1) {
+            askLater();
+        }
     }
 }

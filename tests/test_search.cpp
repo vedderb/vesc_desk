@@ -222,6 +222,7 @@ private slots:
         QFile::copy(one.path + u"/src/twice.cpp"_s, one.path + u"/../kettle-work/src/twice.cpp"_s);
         text->setText(u"return heat"_s);
         QTRY_COMPARE(dialog->rows().size(), 2);
+        QTRY_COMPARE(dialog->rows()[1].places.size(), 2); // When the other repository has answered
         for (const SearchDialog::Row &row : dialog->rows()) {
             QCOMPARE(row.places.size(), 2);
             QCOMPARE(row.places[0].line, row.places[1].line);

@@ -70,7 +70,7 @@ QTabBar::close-button:hover { image: url(:/close_hover.png); background: @accent
 #workspaces::tab:hover { background: @card; color: @title; }
 #workspaces { qproperty-iconSize: 14px 14px; }
 #workspaces::tab:first, #workspaces::tab:only-one { border-bottom: none; border-radius: 6px; margin: 2px 8px 2px 2px; padding: 0px 8px 0px 6px; min-height: 19px; }
-#workspaces::tab:first:selected, #workspaces::tab:only-one:selected { background: @accentDim; color: @accentText; }
+#workspaces::tab:first:selected, #workspaces::tab:only-one:selected { background: @accentDim; color: @accentText; border-bottom: none; }
 #workspaces::tab:selected { background: @card; color: @title; border-bottom: 2px solid @accent; }
 
 QAbstractItemView { background: @frame; color: @text; border: none; outline: none; }
@@ -124,10 +124,11 @@ QPushButton::menu-indicator { image: none; width: 0px; }
 #agents { color: @muted; }
 #menuGroup { color: @accentText; font-weight: 500; }
 #hint { color: @muted; }
-#terminals { background: @frame; }
-#terminalButton { padding: 1px 6px; }
+#terminals, #chats { background: @frame; }
+#terminalButton, #chatButton { padding: 1px 6px; }
 #askHint[marked="true"] { color: @accentText; font-weight: 500; }
-#terminalButton[marked="true"] { color: @accentText; }
+#chatButton:checked { background: @card; color: @title; }
+#terminalButton[marked="true"], #chatButton[marked="true"] { color: @accentText; }
 #chat, #chatColumn { background: @page; }
 #chatColumn { border: none; }
 #chat QTextBrowser { background: transparent; color: @text; border: none; selection-background-color: @selection; selection-color: white; }
@@ -146,6 +147,7 @@ QPushButton::menu-indicator { image: none; width: 0px; }
 #chatPlan { color: @muted; text-align: left; padding: 0px 6px; }
 #chatTasks { color: @text; padding: 0px 8px 4px 8px; }
 #chatBox { background: @well; border: 1px solid @line; border-radius: 8px; }
+#chatBox[dropping="true"] { background: @accentDim; border-color: @accent; }
 #chatInput { background: transparent; color: @title; border: none; }
 #chatChip { background: @raised; border: 1px solid @line; border-radius: 6px; }
 #chatOption { color: @muted; padding: 0px 6px; }

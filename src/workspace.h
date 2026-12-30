@@ -40,6 +40,7 @@ class PageTab;
 class PlacesPanel;
 class QStackedWidget;
 class ReviewPanel;
+class ChatPanel;
 class TerminalPanel;
 class QPushButton;
 class SideSplitter;
@@ -99,7 +100,8 @@ public:
     void showDescription();
     void ask(); // An agent, about what is open
     PageTab *description() const { return mDescription; } // When it is open
-    TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows
+    TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows, as the next one
+    ChatPanel *chats() const { return mChats; }
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -126,6 +128,7 @@ private:
     void showFileMenu(Repo *repo, const QString &path, const QPoint &pos);
     void addShowInFiles(QMenu *menu, Repo *repo, const QString &file);
     void showFolderMenu(Repo *repo, const QString &path, const QPoint &pos);
+    void toggleChat(); // Starts one when there is none
     void showRepoMenu(Repo *repo, const QPoint &pos);
     Repo *shownRepo() const;
     void showListMenu(Repo *repo, const QList<Branch> &branches); // What the list has, and in which order
@@ -161,6 +164,7 @@ private:
 
     SideSplitter *mSplitter;
     TerminalPanel *mTerminals = nullptr;
+    ChatPanel *mChats = nullptr;
     QTreeView *mTree;
     QPushButton *mView;
     QPushButton *mFollow;

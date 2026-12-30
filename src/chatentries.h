@@ -21,10 +21,10 @@
 #define CHATENTRIES_H
 
 #include "agentchat.h"
+#include <QBoxLayout>
 #include <QFrame>
 #include <QTextBrowser>
 
-class QBoxLayout;
 class QLabel;
 class QToolButton;
 
@@ -69,7 +69,7 @@ class ChatEntryView : public QFrame
     Q_OBJECT
 
 public:
-    explicit ChatEntryView(const AgentChat::Entry &entry, const QString &folder, QWidget *parent = nullptr);
+    explicit ChatEntryView(const AgentChat::Entry &entry, QWidget *parent = nullptr);
 
     void setEntry(const AgentChat::Entry &entry);
     void setAsking(const QStringList &steps); // Those that wait for the user
@@ -82,13 +82,14 @@ signals:
 private:
     void setOpen(bool open);
     void updateStep();
+    void updateAttached(); // Pictures and files
 
     AgentChat::Entry mEntry;
     bool mAsks = false;
-    QString mFolder;
     QBoxLayout *mLayout;
     ChatText *mText = nullptr;
-    QLabel *mPlain = nullptr; // What the user wrote
+    QWidget *mAttached = nullptr;
+    qsizetype mAttachedCount = 0;
     // Of a step, or of what the agent thinks
     QToolButton *mHead = nullptr;
     QToolButton *mPlace = nullptr;
@@ -98,8 +99,29 @@ private:
 };
 
 // What a step is about, for when it is opened and for the question whether it is allowed
-QWidget *makeDetails(const AgentChat::Entry &step, QWidget *parent = nullptr);
-QLabel *makePicture(const QImage &image);
+// A question has to show all that is allowed with it.
+QWidget *makeDetails(const AgentChat::Entry &step, bool isQuestion);
+QLabel *makePicture(const AgentChat::Thumbnail &picture);
+QLabel *plainLabel(const QString &text, const char *name = nullptr);
+void removeWidget(QWidget *widget); // Also when text is dragged out of it or it was clicked
+
+// Beside each other, or below when there is not enough room
+class ButtonRow : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit ButtonRow(QWidget *parent = nullptr);
+    void add(QWidget *button);
+    bool isEmpty() const { return mLayout->count() == 1; } // Only the stretch
+    QSize minimumSizeHint() const override;
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
+private:
+    QBoxLayout *mLayout;
+};
 
 // Asks the user, and is gone when there is an answer
 class ChatQuestion : public QFrame

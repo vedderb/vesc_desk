@@ -25,9 +25,10 @@
 #include "mainwindow.h"
 #include "pagetab.h"
 #include "searchdialog.h"
-#include "terminalpanel.h"
+#include "chatpanel.h"
 #include "workspace.h"
 #include "temprepo.h"
+#include "terminalpanel.h"
 #include "theme.h"
 #include <QCursor>
 #include <QPainter>
@@ -256,17 +257,36 @@ int main(int argc, char *argv[])
         // A chat, with the agent of the tests
         QDir().mkpath(AgentChat::adapterFolder());
         QFile::link(QStringLiteral(FAKE_AGENT), AgentChat::adapterFolder() + u"/claude-agent-acp"_s);
-        auto *panel = window.findChild<TerminalPanel *>();
-        panel->startChat(u"claude"_s, kettle.path, kettle.path);
+        button->click(); // The terminals are hidden again
+        ChatPanel *panel = window.chats();
+        panel->start(u"claude"_s, kettle.path, kettle.path);
         const ChatPage *chat = panel->findChild<ChatPage *>();
         QTest::qWait(700);
         for (const QString &text : {u"Plan how the kettle can stop when it boils"_s, u"Stop it at 100 degrees"_s}) {
             chat->chat()->send({text});
             QTest::qWait(500);
         }
+        const QSize size = main.size();
+        main.resize(1300, 720);
+        QTest::qWait(300);
         main.grab().save(to + u"chat.png"_s);
+        for (QToolButton *other : panel->findChildren<QToolButton *>()) {
+            if (other->toolTip().startsWith("Put the chats"_L1)) {
+                other->click();
+                break;
+            }
+        }
+        QTest::qWait(300);
+        main.grab().save(to + u"chat-below.png"_s);
+        window.terminals()->setOpen(true);
+        QTest::qWait(300);
+        main.grab().save(to + u"chat-beside.png"_s);
+        window.terminals()->setOpen(false);
+        main.resize(size);
         chat->chat()->stop();
         QTest::qWait(300);
+        panel->setOpen(false);
+        button->click();
 #endif
         button->click();
         QTest::qWait(300);
@@ -300,7 +320,7 @@ int main(int argc, char *argv[])
     QTest::qWait(700);
     search.grab().save(to + u"search.png"_s);
 
-    AskDialog ask(window.agents(), nullptr, window.viewer(), {place, other}, QString());
+    AskDialog ask(window.agents(), nullptr, nullptr, window.viewer(), {place, other}, QString());
     ask.setAttribute(Qt::WA_DeleteOnClose, false);
     ask.show();
     QTest::qWait(200);

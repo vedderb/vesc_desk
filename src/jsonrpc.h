@@ -36,6 +36,7 @@ public:
     explicit JsonRpc(QObject *parent = nullptr);
     ~JsonRpc() override;
     void close(); // It is told to end, and gets some time for it when this is deleted
+    void stop(); // Waits until it has ended. Not from an answer.
 
     void start(const QString &program, const QProcessEnvironment &environment, const QString &folder);
     bool isRunning() const { return mProcess.state() != QProcess::NotRunning; }

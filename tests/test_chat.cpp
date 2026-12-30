@@ -21,14 +21,20 @@
 #include "askdialog.h"
 #include "chatentries.h"
 #include "chatpage.h"
+#include "chatpanel.h"
 #include "diffview.h"
+#include "partsplitter.h"
 #include "repo.h"
 #include "repomodel.h"
 #include "tabbar.h"
 #include "temprepo.h"
+#include "terminal.h"
 #include "terminalpanel.h"
 #include "theme.h"
+#include "workspace.h"
+#include <QAbstractItemView>
 #include <QCheckBox>
+#include <QCompleter>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMimeData>
@@ -39,8 +45,10 @@
 #include <QSplitter>
 #include <QTest>
 #include <QThreadPool>
+#include <QTimer>
 #include <QToolButton>
 #include <csignal>
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -81,6 +89,7 @@ private slots:
     {
         QFile::remove(mDir.filePath(u"claude-agent-acp"_s));
         QFile::remove(mDir.filePath(u"loggedout"_s));
+        QFile::remove(mDir.filePath(u"other"_s));
     }
 
     void conversation()
@@ -162,6 +171,74 @@ private slots:
         QTRY_COMPARE(chat.state(), AgentChat::Idle);
     }
 
+    // What an agent can also do at other times than one expects
+    void strangeOrder()
+    {
+        AgentChat chat(u"claude"_s, mDir.path(), u"tab"_s);
+        chat.start();
+        QTRY_COMPARE(chat.state(), AgentChat::Idle);
+
+        // A question that it takes back is gone
+        chat.send({u"back"_s});
+        QTRY_COMPARE(chat.questions().size(), 1);
+        chat.setOption(u"model"_s, u"haiku"_s); // It goes on with any message
+        QTRY_VERIFY(chat.questions().isEmpty());
+        QTRY_COMPARE(chat.state(), AgentChat::Idle);
+
+        // One that comes after it was stopped is for the user, and not answered here
+        chat.send({u"wait and ask"_s});
+        QTRY_COMPARE(chat.entries().last().id, u"t4"_s);
+        chat.stop();
+        QTRY_COMPARE(chat.state(), AgentChat::Idle);
+        QTRY_COMPARE(chat.questions().size(), 1);
+        chat.answer(chat.questions()[0].id, u"yes"_s);
+        QTRY_COMPARE(lastText(chat), u"Later: yes"_s);
+
+        // It ends while something runs and a message waits. That one is sent when it goes on.
+        chat.send({u"end"_s});
+        chat.send({u"after"_s});
+        QTRY_COMPARE(chat.state(), AgentChat::Failed);
+        QCOMPARE(chat.waiting().size(), 1);
+        chat.start();
+        QTRY_COMPARE(lastText(chat), u"Got: after"_s);
+        QVERIFY(chat.waiting().isEmpty());
+        QTRY_COMPARE(chat.state(), AgentChat::Idle);
+
+        // A conversation that is only read in part
+        ChatPage page(u"claude"_s, mDir.path(), u"tab"_s);
+        page.show();
+        page.start();
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+        page.chat()->open(u"half"_s);
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Failed);
+        QCOMPARE(page.chat()->entries().size(), 2);
+        QCOMPARE(page.findChildren<ChatEntryView *>().size(), 2);
+        QVERIFY(page.chat()->options().isEmpty());
+        page.chat()->setOption(u"mode"_s, u"plan"_s); // Adds something, if only that it does not work
+        page.chat()->open(QString());
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+    }
+
+    void otherVersion()
+    {
+        QFile flag(mDir.filePath(u"other"_s));
+        QVERIFY(flag.open(QIODevice::WriteOnly));
+        AgentChat chat(u"claude"_s, mDir.path(), u"tab"_s);
+        chat.setSession(u"11111111-2222-3333-4444-555555555555"_s);
+        chat.start();
+        QTRY_COMPARE(chat.state(), AgentChat::Failed);
+        const QString problem = chat.problem();
+        QVERIFY(problem.contains(u"version"_s));
+        chat.start(); // At once, while it still ends
+        QTRY_COMPARE(chat.state(), AgentChat::Failed);
+        QTest::qWait(100);
+        QCOMPARE(chat.problem(), problem); // And not that it ended
+        QVERIFY(flag.remove()); // A new one was installed
+        chat.start();
+        QTRY_COMPARE(chat.state(), AgentChat::Idle);
+        QCOMPARE(chat.entries().size(), 5); // The conversation is not lost
+    }
+
     void goOn()
     {
         const QString id = u"11111111-2222-3333-4444-555555555555"_s;
@@ -172,6 +249,7 @@ private slots:
         QTRY_COMPARE(chat.state(), AgentChat::Idle);
         QCOMPARE(chat.entries().size(), 5);
         QCOMPARE(chat.entries()[0].text, u"What is 1 + 1?"_s);
+        QCOMPARE(chat.entries()[0].files, QStringList(u"/tmp/a b.txt"_s));
         QCOMPARE(chat.entries()[1].text, u"It is **2**."_s);
         QCOMPARE(chat.entries()[3].kind, Entry::Info); // It was stopped
         QCOMPARE(chat.entries()[4].status, u"cancelled"_s);
@@ -244,6 +322,7 @@ private slots:
         QTest::mouseClick(findWith<QPushButton>(question, u"Yes"_s), Qt::LeftButton);
         QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
         QTRY_VERIFY(!page.findChild<ChatQuestion *>());
+        QVERIFY(input->hasFocus()); // The user can go on writing
 
         // Links are only told to the window
         QSignalSpy links(&page, &ChatPage::linkClicked);
@@ -266,6 +345,56 @@ private slots:
         QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
         QCOMPARE(lastText(*page.chat()), u"accept blueor not"_s);
 
+        // Without fields it is only yes or no
+        QTRY_VERIFY(!page.findChild<ChatQuestion *>());
+        QVERIFY(page.send(u"confirm"_s));
+        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        findWith<QPushButton>(page.findChild<ChatQuestion *>(), u"Yes"_s)->click();
+        QTRY_COMPARE(lastText(*page.chat()), u"accept"_s);
+
+        // What is not a number is not sent as one
+        QTRY_VERIFY(!page.findChild<ChatQuestion *>());
+        QVERIFY(page.send(u"number"_s));
+        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        question = page.findChild<ChatQuestion *>();
+        question->findChild<QLineEdit *>()->setText(u"about 5"_s);
+        findWith<QPushButton>(question, u"Answer"_s)->click();
+        QCOMPARE(page.chat()->questions().size(), 1);
+        QVERIFY(question->findChild<QLineEdit *>()->property("missing").toBool());
+        question->findChild<QLineEdit *>()->setText(u"1.5"_s);
+        findWith<QPushButton>(question, u"Answer"_s)->click();
+        QTRY_COMPARE(lastText(*page.chat()), u"1.5"_s);
+
+        // The question for a command has everything that is allowed with it
+        QTRY_VERIFY(!page.findChild<ChatQuestion *>());
+        QVERIFY(page.send(u"command"_s));
+        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        question = page.findChild<ChatQuestion *>();
+        QStringList shown;
+        for (const ChatText *part : question->findChildren<ChatText *>()) {
+            shown.append(part->toPlainText().trimmed());
+        }
+        QCOMPARE(shown, QStringList({u"make [U+202E]flash"_s, u"host: production\nsandbox: false"_s}));
+        findWith<QPushButton>(question, u"No"_s)->click();
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+
+        // Pictures from the agent
+        QVERIFY(page.send(u"picture"_s));
+        QTRY_COMPARE(page.chat()->entries().last().pictures.size(), 1);
+        QTRY_VERIFY(!page.findChildren<ChatEntryView *>().last()->findChildren<QLabel *>().isEmpty());
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+
+        // The commands are there from the first slash on
+        QCOMPARE(page.chat()->commands().size(), 1);
+        input->setFocus();
+        QTest::keyClicks(input, u"/"_s);
+        QCOMPARE(input->toPlainText(), u"/"_s);
+        auto *completer = input->findChild<QCompleter *>();
+        QVERIFY(completer->popup()->isVisible());
+        QCOMPARE(completer->completionCount(), 1);
+        completer->popup()->hide();
+        input->clear();
+
         // Pictures and files
         QMimeData data;
         data.setImageData(QImage(300, 200, QImage::Format_RGB32));
@@ -285,9 +414,76 @@ private slots:
         QTest::keyClick(input, Qt::Key_Escape);
         QTRY_VERIFY(!page.isBusy());
         page.showAgain();
+
+        // Dropped anywhere in the chat
+        const auto drop = [&page](const QMimeData &what) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 12, 0)
+            const QPoint pos(200, 50);
+#else
+            const QPointF pos(200, 50);
+#endif
+            QDragEnterEvent enter(pos, Qt::CopyAction | Qt::MoveAction, &what, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&page, &enter);
+            QDropEvent dropped(QPointF(200, 50), Qt::CopyAction | Qt::MoveAction, &what, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&page, &dropped);
+            return enter.isAccepted() && dropped.dropAction() == Qt::CopyAction;
+        };
+        QVERIFY(!input->acceptDrops());
+        QVERIFY(drop(data) && drop(files));
+        QMimeData words;
+        words.setText(u"some words"_s);
+        QVERIFY(drop(words));
+        QCOMPARE(input->toPlainText(), u"some words"_s);
+        QMimeData address;
+        address.setUrls({QUrl(u"https://example.com/a"_s)});
+        address.setText(u" https://example.com/a"_s);
+        QVERIFY(drop(address));
+        QCOMPARE(input->toPlainText(), u"some words https://example.com/a"_s);
+        QTest::keyClick(input, Qt::Key_Return);
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+        QVERIFY(lastText(*page.chat()).contains(u"image/png"_s) && lastText(*page.chat()).contains(QFileInfo(QStringLiteral(FAKE_AGENT)).fileName()));
     }
 
-    // Beside the terminals, and it goes on after a restart
+    // They were saved among the terminals before
+    void fromTerminals()
+    {
+        TempRepo temp;
+        TempHome home;
+        QTemporaryDir dir;
+        const QString file = dir.filePath(u"state.ini"_s);
+        {
+            QSettings settings(file, QSettings::IniFormat);
+            settings.beginWriteArray("terminals"_L1, 3);
+            for (int i = 0; i < 3; i++) {
+                settings.setArrayIndex(i);
+                settings.setValue("repository"_L1, temp.path);
+                settings.setValue("folder"_L1, temp.path);
+            }
+            settings.setArrayIndex(1);
+            settings.setValue("chat"_L1, u"claude"_s);
+            settings.setValue("draft"_L1, u"half written"_s);
+            settings.endArray();
+        }
+        for (int i = 0; i < 2; i++) { // Also when it was saved as it is now
+            Workspace window(file);
+            QCOMPARE(window.terminals()->findChildren<Terminal *>().size(), 2);
+            QCOMPARE(window.chats()->chats().size(), 1);
+            QVERIFY(window.chats()->isOpen());
+            QCOMPARE(window.chats()->chats()[0].page->draft(), u"half written"_s);
+        }
+    }
+
+    static QToolButton *sideButton(const QWidget *of)
+    {
+        for (QToolButton *button : of->findChildren<QToolButton *>()) {
+            if (button->toolTip().startsWith("Put the chats"_L1)) {
+                return button;
+            }
+        }
+        return nullptr;
+    }
+
+    // Beside the files, and it goes on after a restart
     void inPanel()
     {
         TempRepo one;
@@ -298,51 +494,147 @@ private slots:
         QTemporaryDir dir;
         QSettings settings(dir.filePath(u"state"_s), QSettings::IniFormat);
         const auto make = [&](QSplitter &splitter) {
+            auto *files = new PartSplitter(0.36);
+            files->addWidget(new QWidget);
+            auto *terminals = new TerminalPanel(&model);
+            terminals->setSplitter(&splitter);
             splitter.setOrientation(Qt::Vertical);
-            splitter.addWidget(new QWidget);
-            auto *panel = new TerminalPanel(&model);
-            panel->setSplitter(&splitter);
-            splitter.addWidget(panel);
-            splitter.resize(800, 600);
-            splitter.show();
+            splitter.addWidget(files);
+            splitter.addWidget(terminals);
+            auto *panel = new ChatPanel(&model, u"tab"_s, files, terminals);
+            terminals->addButton(panel->button());
+            terminals->load(settings);
             panel->load(settings);
+            splitter.resize(900, 600);
+            splitter.show();
             return panel;
         };
         {
             QSplitter splitter;
-            TerminalPanel *panel = make(splitter);
-            panel->startChat(u"claude"_s, one.path, one.path);
+            ChatPanel *panel = make(splitter);
+            const QToolButton *button = panel->button();
+            auto *terminals = splitter.findChild<TerminalPanel *>();
+            panel->toggle(); // Nothing to show yet
+            QVERIFY(panel->isEmpty() && !panel->isVisible() && !button->isChecked());
+            panel->start(u"claude"_s, one.path, one.path);
+            QVERIFY(panel->isVisible() && button->isChecked());
             const auto *tabs = panel->findChild<TabBar *>();
-            QCOMPARE(tabs->count(), 2);
-            QTRY_VERIFY(tabs->tabText(1).endsWith(u" · Claude chat"_s));
+            QCOMPARE(tabs->count(), 1);
+            QCOMPARE(tabs->tabText(0), u"Claude · "_s + repo.name());
             ChatPage *page = panel->findChild<ChatPage *>();
             QTRY_COMPARE(page->chat()->state(), AgentChat::Idle);
-            QCOMPARE(panel->programs().size(), 1);
-            QVERIFY(panel->programs()[0].isAgent && !panel->programs()[0].isBusy);
-            QVERIFY(panel->mayEnd(QString())); // Nothing would be interrupted, so it does not ask
-            QVERIFY(panel->mayRestart());
+            QCOMPARE(panel->chats().size(), 1);
+            QVERIFY(panel->working().isEmpty() && panel->mayRestart()); // Nothing would be interrupted, so it does not ask
 
-            // Ask sends to it
-            auto *ask = new AskDialog(nullptr, panel, nullptr, {}, u"hello"_s); // Deletes itself
+            // At the right with its part of the room
+            const int width = panel->width();
+            QVERIFY(width > 250 && width < 450 && !terminals->isAncestorOf(panel) && !terminals->isOpen());
+            QToolButton *side = sideButton(&splitter);
+            side->click();
+
+            // Below it has all of the width when there is no terminal, and the buttons for both are in its bar
+            const auto *files = splitter.findChild<PartSplitter *>();
+            const auto isWithin = [](const QWidget *in, const QWidget *widget) { return in->isAncestorOf(widget); };
+            QVERIFY(isWithin(terminals, panel) && panel->isOpen() && panel->isVisible() && !terminals->isOpen());
+            QTRY_COMPARE(panel->width(), splitter.width());
+            QTRY_VERIFY(panel->height() > 200 && files->height() > 200);
+            QVERIFY(isWithin(panel, button));
+
+            // Beside the terminals, where each one is shown and hidden by itself
+            terminals->setOpen(true);
+            const auto *terminal = terminals->findChild<Terminal *>();
+            auto *parts = terminals->findChild<PartSplitter *>();
+            QVERIFY(terminal && terminal->isVisible() && panel->isVisible() && !isWithin(panel, button));
+            QTRY_VERIFY(qAbs(panel->width() - terminal->width()) < 5);
+            terminals->reset(); // One for each repository, and not less chats
+            QCOMPARE(terminals->findChildren<Terminal *>().size(), 1);
+            QCOMPARE(panel->chats().size(), 1);
+            panel->setOpen(false);
+            QVERIFY(terminals->isOpen() && !panel->isVisible());
+            QTRY_COMPARE(terminal->width(), splitter.width());
+            panel->setOpen(true);
+            QTRY_VERIFY(qAbs(panel->width() - terminal->width()) < 5);
+
+            // One that is dragged to nothing is hidden, and has its part again when it is shown
+            const auto drag = [](PartSplitter *in, int x) {
+                QWidget *handle = in->handle(1);
+                QTest::mousePress(handle, Qt::LeftButton, {}, handle->rect().center());
+                QTest::mouseMove(handle, handle->mapFrom(in, QPoint(x, 50)));
+                QTest::mouseRelease(handle, Qt::LeftButton, {}, handle->mapFrom(in, QPoint(x, 50)));
+            };
+            drag(parts, 540);
+            QTRY_VERIFY(qAbs(parts->part() - 0.4) < 0.01);
+            drag(parts, 0);
+            QTRY_VERIFY(!terminals->isOpen());
+            QVERIFY(panel->isOpen());
+            QTRY_COMPARE(panel->width(), splitter.width());
+            terminals->setOpen(true);
+            QTRY_VERIFY(qAbs(panel->width() - 360) < 5);
+            drag(parts, 899);
+            QTRY_VERIFY(!panel->isOpen());
+            QVERIFY(terminals->isOpen() && !button->isChecked());
+
+            // The last one takes the panel down with it
+            terminals->setOpen(false);
+            QTRY_VERIFY(terminals->height() < 50);
+            panel->setOpen(true);
+            QTRY_VERIFY(terminals->height() > 200);
+            panel->setOpen(false);
+            QTRY_VERIFY(terminals->height() < 50);
+            QTRY_VERIFY(button->isVisible() && !isWithin(panel, button));
+
+            // Back at the right
+            panel->setOpen(true);
+            side->click();
+            QVERIFY(!isWithin(terminals, panel) && !terminals->isOpen() && panel->isOpen() && !isWithin(panel, button));
+            QTRY_COMPARE(panel->width(), width);
+            QTRY_VERIFY(terminals->height() < 50);
+
+            // Ask sends to it, also when it is hidden
+            panel->setOpen(false);
+            QVERIFY(!panel->isVisible() && !button->isChecked());
+            auto *ask = new AskDialog(nullptr, nullptr, panel, nullptr, {}, u"hello"_s); // Deletes itself
             ask->show();
             auto *send = findWith<QPushButton>(ask, u"Send"_s);
             QVERIFY(send);
             send->click();
+            QVERIFY(panel->isVisible());
             QTRY_COMPARE(page->chat()->entries().size(), 2);
             QVERIFY(lastText(*page->chat()).startsWith("Got: hello"_L1));
+
+            // The button tells what goes on while it is hidden
+            QTRY_VERIFY(!page->isBusy());
+            QVERIFY(page->send(u"change"_s));
+            panel->setOpen(false);
+            QTRY_COMPARE(button->text(), u"Chat · asks you something"_s);
+            QVERIFY(button->property("marked").toBool());
+            QCOMPARE(panel->working(), QStringList(u"Claude in "_s + repo.name()));
+            panel->setOpen(true);
+            QCOMPARE(button->text(), u"Chat"_s);
+            page->chat()->stop();
+            QTRY_VERIFY(!page->isBusy());
             page->setDraft(u"half written"_s);
-            panel->reset(); // Only about terminals
-            QCOMPARE(tabs->count(), 2);
+            side->click();
+            terminals->save(settings);
             panel->save(settings);
         }
         {
             QSplitter splitter;
-            TerminalPanel *panel = make(splitter);
+            ChatPanel *panel = make(splitter);
+            auto *terminals = splitter.findChild<TerminalPanel *>();
+            QVERIFY(panel->isOpen());
+            QVERIFY(terminals->isAncestorOf(panel) && !terminals->isOpen());
+            sideButton(&splitter)->click();
+            // As much of the room as before, also in a window of another size
+            QTRY_COMPARE(panel->width(), qRound((900 - splitter.handleWidth()) * 0.36));
+            splitter.resize(1200, 800);
+            QTRY_COMPARE(panel->width(), qRound((1200 - splitter.handleWidth()) * 0.36));
+            sideButton(&splitter)->click();
             ChatPage *page = panel->findChild<ChatPage *>();
             QVERIFY(page);
             QCOMPARE(page->draft(), u"half written"_s);
             QTRY_COMPARE(page->chat()->entries().size(), 5); // As the agent has it
-            const QSignalSpy wanted(panel, &TerminalPanel::fileWanted);
+            const QSignalSpy wanted(panel, &ChatPanel::fileWanted);
             one.write(u"src/a b.cpp"_s, "x\n");
             for (const QString &link : {u"src/a%20b.cpp:3"_s, u"src/a b.cpp#L3"_s, QUrl::fromLocalFile(one.path + u"/src/a b.cpp"_s).toString(QUrl::FullyEncoded) + u":3"_s,
                                         u"src/none.cpp"_s, u"javascript:alert(1)"_s}) {
@@ -353,6 +645,20 @@ private slots:
                 QCOMPARE(arguments[0].toString(), one.path + u"/src/a b.cpp"_s);
                 QCOMPARE(arguments[1].toInt(), 3);
             }
+            // Something from outside is not opened without a question, also for a step
+            bool isAsked = false;
+            QTimer::singleShot(100, [&isAsked]() {
+                if (auto *box = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                    isAsked = true;
+                    box->reject();
+                }
+            });
+            emit page->fileWanted(one.path + u"/../outside.html"_s, 0);
+            QVERIFY(isAsked);
+            QCOMPARE(wanted.count(), 3);
+            panel->removeRepo(&repo);
+            QVERIFY(panel->isEmpty() && !panel->isOpen());
+            QTRY_VERIFY(!panel->isVisible()); // It slides down
         }
         model.removeRepo(&repo);
     }

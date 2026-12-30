@@ -25,6 +25,7 @@
 #include "theme.h"
 #include <QAbstractItemView>
 #include <QActionGroup>
+#include <QApplication>
 #include <QBoxLayout>
 #include <QCompleter>
 #include <QDesktopServices>
@@ -57,15 +58,6 @@ constexpr int changedMs = 50; // Text comes in very small parts
 constexpr int mostLines = 9; // Of the input
 constexpr qint64 largestFile = 30 * 1024 * 1024; // Of a picture
 
-QLabel *plainLabel(const QString &text, const char *name)
-{
-    auto *label = new QLabel(text);
-    label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
-    label->setObjectName(QLatin1StringView(name));
-    return label;
-}
-
 QVBoxLayout *makeColumn(int spacing)
 {
     auto *layout = new QVBoxLayout;
@@ -78,14 +70,13 @@ void clear(QBoxLayout *layout)
 {
     while (QLayoutItem *item = layout->takeAt(0)) {
         if (item->widget()) {
-            item->widget()->hide();
-            item->widget()->deleteLater(); // It can be what was clicked
+            removeWidget(item->widget());
         }
         delete item;
     }
 }
 
-bool isPicture(const QString &path)
+bool canBeSent(const QString &path) // As a picture
 {
     static const QList<QByteArray> formats{"png", "jpeg", "gif", "webp", "bmp"};
     return QFileInfo(path).size() <= largestFile && formats.contains(QImageReader::imageFormat(path));
@@ -105,6 +96,7 @@ ChatInput::ChatInput(QWidget *parent) : QPlainTextEdit(parent), mCompleter(new Q
 {
     setObjectName(u"chatInput"_s);
     setFrameShape(QFrame::NoFrame);
+    setAcceptDrops(false); // All of the chat takes them
     setTabChangesFocus(true);
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     document()->setDocumentMargin(2);
@@ -217,7 +209,27 @@ ChatPage::ChatPage(const QString &agent, const QString &folder, const QString &t
     setObjectName(u"chat"_s);
     setAttribute(Qt::WA_StyledBackground);
     setAcceptDrops(true);
+    makeColumnOfEntries();
+    makeInput();
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(mScroll, 1);
+    layout->addLayout(mInputPlace);
+    setFocusProxy(mInput);
 
+    mChangedTimer.setSingleShot(true);
+    mChangedTimer.setInterval(changedMs);
+    connect(&mChangedTimer, &QTimer::timeout, this, &ChatPage::updateChanged);
+    mWorkingTimer.setInterval(1000);
+    connect(&mWorkingTimer, &QTimer::timeout, this, &ChatPage::updateWorking);
+    followChat();
+    updateState();
+    updateNotice();
+}
+
+void ChatPage::makeColumnOfEntries()
+{
     mColumn = new QWidget;
     mColumn->setObjectName(u"chatColumn"_s);
     mOlder = new QPushButton(tr("Show Earlier"));
@@ -247,7 +259,11 @@ ChatPage::ChatPage(const QString &agent, const QString &folder, const QString &t
             bar->setValue(most);
         }
     });
+    connect(mOlder, &QPushButton::clicked, this, &ChatPage::showEarlier);
+}
 
+void ChatPage::makeInput()
+{
     mPlan = new QToolButton;
     mPlan->setObjectName(u"chatPlan"_s);
     mPlan->setCheckable(true);
@@ -263,7 +279,7 @@ ChatPage::ChatPage(const QString &agent, const QString &folder, const QString &t
     new QHBoxLayout(mAttached);
     mAttached->layout()->setContentsMargins(0, 0, 0, 2);
     mInput = new ChatInput;
-    mInput->setPlaceholderText(tr("Write to %1. You can also paste or drop pictures and files here.").arg(mChat->name()));
+    mInput->setPlaceholderText(tr("Write to %1, or drop files here").arg(mChat->name()));
     mAttach = new QToolButton;
     mAttach->setIcon(symbolIcon(u"plus"_s));
     mAttach->setToolTip(tr("Add files or pictures. They can also be pasted or dropped here."));
@@ -288,30 +304,28 @@ ChatPage::ChatPage(const QString &agent, const QString &folder, const QString &t
     buttons->addWidget(mAttach);
     buttons->addLayout(mOptions);
     buttons->addStretch();
-    buttons->addWidget(mWorking);
-    buttons->addWidget(mContext);
     buttons->addWidget(mStop);
     buttons->addWidget(mSend);
-    auto *box = new QFrame;
-    box->setObjectName(u"chatBox"_s);
-    auto *inside = new QVBoxLayout(box);
+    mBox = new QFrame;
+    mBox->setObjectName(u"chatBox"_s);
+    auto *inside = new QVBoxLayout(mBox);
     inside->setContentsMargins(6, 4, 4, 4);
     inside->setSpacing(2);
     inside->addWidget(mAttached);
     inside->addWidget(mInput);
     inside->addLayout(buttons);
     mInputPlace = makeColumn(2);
-    mInputPlace->addWidget(mPlan);
+    auto *status = new QHBoxLayout;
+    status->setContentsMargins(6, 0, 6, 0);
+    status->setSpacing(10);
+    status->addWidget(mWorking);
+    status->addWidget(mPlan, 1);
+    status->addStretch();
+    status->addWidget(mContext);
+    mInputPlace->addLayout(status);
     mInputPlace->addWidget(mTasks);
-    mInputPlace->addWidget(box);
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
-    layout->addWidget(mScroll, 1);
-    layout->addLayout(mInputPlace);
-    setFocusProxy(mInput);
+    mInputPlace->addWidget(mBox);
 
-    connect(mOlder, &QPushButton::clicked, this, &ChatPage::showEarlier);
     connect(mPlan, &QToolButton::toggled, mTasks, &QLabel::setVisible);
     connect(mAttach, &QToolButton::clicked, this, [this]() {
         attachFiles(QFileDialog::getOpenFileNames(this, tr("Add to the Message"), mFolder));
@@ -325,12 +339,10 @@ ChatPage::ChatPage(const QString &agent, const QString &folder, const QString &t
     });
     connect(mSend, &QPushButton::clicked, this, &ChatPage::sendDraft);
     connect(mStop, &QPushButton::clicked, mChat, &AgentChat::stop);
-    mChangedTimer.setSingleShot(true);
-    mChangedTimer.setInterval(changedMs);
-    connect(&mChangedTimer, &QTimer::timeout, this, &ChatPage::updateChanged);
-    mWorkingTimer.setInterval(1000);
-    connect(&mWorkingTimer, &QTimer::timeout, this, &ChatPage::updateWorking);
+}
 
+void ChatPage::followChat()
+{
     connect(mChat, &AgentChat::stateChanged, this, [this]() {
         updateState();
         updateNotice();
@@ -352,11 +364,10 @@ ChatPage::ChatPage(const QString &agent, const QString &folder, const QString &t
         updateOptions();
     });
     connect(mChat, &AgentChat::questionsChanged, this, &ChatPage::updateQuestions);
+    connect(mChat, &AgentChat::commandsChanged, this, [this]() { mInput->setCommands(mChat->commands()); });
     connect(mChat, &AgentChat::optionsChanged, this, &ChatPage::updateOptions);
     connect(mChat, &AgentChat::planChanged, this, &ChatPage::updatePlan);
     connect(mChat, &AgentChat::waitingChanged, this, &ChatPage::updateWaiting);
-    updateState();
-    updateNotice();
 }
 
 void ChatPage::start()
@@ -390,7 +401,7 @@ void ChatPage::rebuild()
 
 void ChatPage::addView(int index)
 {
-    auto *view = new ChatEntryView(mChat->entries()[index], mFolder);
+    auto *view = new ChatEntryView(mChat->entries()[index]);
     connect(view, &ChatEntryView::linkClicked, this, &ChatPage::linkClicked);
     connect(view, &ChatEntryView::fileWanted, this, &ChatPage::fileWanted);
     const int at = index - mFirst;
@@ -399,7 +410,9 @@ void ChatPage::addView(int index)
     if (mAtEnd && mViews.size() > mostShown) {
         const int gone = int(mViews.size()) - atOnce;
         for (int i = 0; i < gone; i++) {
-            delete mViews.takeFirst();
+            QWidget *first = mViews.takeFirst();
+            mEntries->removeWidget(first);
+            removeWidget(first);
         }
         mFirst += gone;
         mOlder->show();
@@ -437,9 +450,11 @@ void ChatPage::updateQuestions()
     for (int i = mQuestions->count() - 1; i >= 0; i--) {
         auto *widget = static_cast<ChatQuestion *>(mQuestions->itemAt(i)->widget());
         if (std::none_of(questions.cbegin(), questions.cend(), [&](const AgentChat::Question &question) { return question.id == widget->id(); })) {
+            if (widget->isAncestorOf(QApplication::focusWidget())) {
+                mInput->setFocus(); // To go on writing after the answer
+            }
             mQuestions->removeWidget(widget);
-            widget->hide();
-            widget->deleteLater();
+            removeWidget(widget);
         }
     }
     for (qsizetype i = mQuestions->count(); i < questions.size(); i++) {
@@ -514,7 +529,6 @@ void ChatPage::updateState()
     mSend->setText(isWorking ? tr("Send After") : tr("Send"));
     mContext->setVisible(mChat->contextUsed() >= 0.01);
     mContext->setText(tr("%1 % full").arg(qRound(mChat->contextUsed() * 100)));
-    mInput->setCommands(mChat->commands());
 }
 
 void ChatPage::updateWorking()
@@ -537,16 +551,13 @@ void ChatPage::updateNotice()
         return; // The buttons stay
     }
     clear(mNotice);
-    auto *row = new QWidget;
-    auto *buttons = new QHBoxLayout(row);
-    buttons->setContentsMargins(0, 0, 0, 0);
-    buttons->setSpacing(6);
+    auto *buttons = new ButtonRow;
     const auto addButton = [&](const QString &text, const QString &toolTip, auto function) {
         auto *button = new QPushButton(text);
         button->setAutoDefault(false);
         button->setToolTip(toolTip);
         connect(button, &QPushButton::clicked, this, function);
-        buttons->addWidget(button);
+        buttons->add(button);
     };
     const auto tryAgain = [this]() { mChat->start(); };
     const QString name = mChat->name();
@@ -588,10 +599,9 @@ void ChatPage::updateNotice()
         }
     }
     if (buttons->isEmpty()) {
-        delete row;
+        delete buttons;
     } else {
-        buttons->addStretch();
-        mNotice->addWidget(row);
+        mNotice->addWidget(buttons);
     }
 }
 
@@ -611,7 +621,9 @@ void ChatPage::updateOptions()
             button->setFocusPolicy(Qt::NoFocus);
             // The normal model has its name in the description
             const QString name = category == "model"_L1 && choice->value == "default"_L1 && !choice->about.isEmpty() ? choice->about : choice->name;
-            button->setText(QString(category == "thought_level"_L1 ? option.name + u": "_s + name : name).replace(u'&', "&&"_L1));
+            const QString shown = category == "thought_level"_L1 ? option.name + u": "_s + name : name;
+            constexpr int most = 22; // It can be at the side, where there is little room
+            button->setText(QString(shown.size() > most ? shown.left(most) + u"…"_s : shown).replace(u'&', "&&"_L1));
             button->setToolTip(plainTip(option.name + (choice->about.isEmpty() ? QString() : u": "_s + choice->about)));
             connect(button, &QToolButton::clicked, this, [this, id = option.id, button]() { showOptions(id, button); });
             mOptions->addWidget(button);
@@ -678,13 +690,16 @@ void ChatPage::attach(const QMimeData *data)
     } else if (const QImage image = qvariant_cast<QImage>(data->imageData()); !image.isNull()) {
         mDraft.pictures.append({image});
         updateAttached();
+    } else {
+        mInput->insertPlainText(data->text());
     }
+    mInput->setFocus();
 }
 
 void ChatPage::attachFiles(const QStringList &files)
 {
     for (const QString &file : files) {
-        const QImage image = mChat->takesPictures() && isPicture(file) ? QImage(file) : QImage();
+        const QImage image = mChat->takesPictures() && canBeSent(file) ? QImage(file) : QImage();
         if (image.isNull()) {
             mDraft.files.append(QDir::cleanPath(file));
         } else {
@@ -721,7 +736,7 @@ void ChatPage::updateAttached()
     constexpr int height = 48;
     for (qsizetype i = 0; i < mDraft.pictures.size(); i++) {
         const ChatMessage::Picture &picture = mDraft.pictures[i];
-        QLabel *label = makePicture(picture.image.scaledToHeight(qMin(height, picture.image.height()), Qt::SmoothTransformation));
+        QLabel *label = makePicture({picture.image.scaledToHeight(qMin(height, picture.image.height()), Qt::SmoothTransformation), picture.image.size()});
         label->setToolTip(QString());
         add(label, picture.path.isEmpty() ? tr("A picture from the clipboard") : QDir::toNativeSeparators(picture.path),
             [this, i]() { mDraft.pictures.removeAt(i); });
@@ -739,15 +754,22 @@ void ChatPage::updateAttached()
 
 void ChatPage::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (event->mimeData()->hasUrls() || event->mimeData()->hasImage()) {
-        event->setDropAction(Qt::LinkAction); // Never move what is dropped
+    if (event->mimeData()->hasUrls() || event->mimeData()->hasImage() || event->mimeData()->hasText()) {
+        event->setDropAction(event->possibleActions() & Qt::CopyAction ? Qt::CopyAction : Qt::LinkAction); // Never move what is dropped
         event->accept();
+        setStyleProperty(mBox, "dropping", true); // It goes there, also when it is dropped above it
     }
+}
+
+void ChatPage::dragLeaveEvent(QDragLeaveEvent *)
+{
+    setStyleProperty(mBox, "dropping", false);
 }
 
 void ChatPage::dropEvent(QDropEvent *event)
 {
-    event->setDropAction(Qt::LinkAction);
+    setStyleProperty(mBox, "dropping", false);
+    event->setDropAction(event->possibleActions() & Qt::CopyAction ? Qt::CopyAction : Qt::LinkAction);
     event->accept();
     attach(event->mimeData());
 }

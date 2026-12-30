@@ -87,13 +87,19 @@ public:
     struct Change {
         QString path;
         QString before, now; // The part of the file that is different, or all of it
+
+        bool operator==(const Change &) const = default;
+    };
+    struct Thumbnail { // A conversation can have very many of them
+        QImage image; // Smaller than it was
+        QSize size; // That it had
     };
     struct Entry {
         enum Kind { User, Agent, Thought, Step, Info };
         Kind kind;
         QString id = {};
         QString text = {}; // Markdown from the agent, and the title of a step
-        QList<QImage> pictures = {};
+        QList<Thumbnail> pictures = {};
         QStringList files = {};
 
         // Of a step
@@ -102,7 +108,7 @@ public:
         QString path = {}; // The file that it is about
         int line = 0;
         QString command = {}; // All of it, as the title can be shorter
-        QString input = {}; // What the tool was given
+        QJsonObject arguments = {}; // What the tool was given
         QString output = {}; // Markdown
         QList<Change> changes = {};
 
@@ -122,10 +128,11 @@ public:
             QList<Choice> choices = {};
         };
         QJsonValue id;
+        bool isPermission = false; // Or else a form, which can also be without fields
         QString step = {}; // The ID of the step that it is about
         QString text = {};
         QList<Choice> choices = {}; // To allow it or not, where about is the kind such as allow_once
-        QList<Field> fields = {}; // Or a form
+        QList<Field> fields = {}; // Of the form
     };
     const QList<Question> &questions() const { return mQuestions; }
     void answer(const QJsonValue &question, const QString &choice);
@@ -157,6 +164,7 @@ signals:
     void entryAdded();
     void entryChanged(int index);
     void replaced(); // All of it
+    void commandsChanged();
     void questionsChanged();
     void optionsChanged();
     void planChanged();
@@ -169,10 +177,12 @@ private:
     void opened(const QJsonObject &result, const QJsonObject &error);
     void readEarlier();
     void sendNow(const ChatMessage &message);
+    void endTurn(); // What it did not finish is over
+    void cancel(const Question &question);
     void request(const QJsonValue &id, const QString &method, const QJsonObject &params);
     void update(const QJsonObject &update);
     void addText(Entry::Kind kind, const QJsonObject &update);
-    int updateStep(const QJsonObject &update);
+    void updateStep(const QJsonObject &update);
     void add(const Entry &entry);
     void readOptions(const QJsonObject &from);
     void readModes(const QJsonObject &modes);
@@ -185,6 +195,7 @@ private:
     QString mWanted; // The session to go on with
     QString mSession; // The one that is open
     QString mTitle;
+    bool mIsReady = false; // The program runs and told what it can
     bool mLoading = false; // The agent repeats an earlier conversation
     bool mStopping = false;
     bool mTakesPictures = false, mCanLoad = false, mCanList = false, mCanClose = false, mTakesGuide = false;

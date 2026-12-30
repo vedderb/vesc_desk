@@ -53,6 +53,12 @@ JsonRpc::JsonRpc(QObject *parent) : QObject(parent)
 JsonRpc::~JsonRpc()
 {
     mProcess.disconnect(this);
+    stop();
+}
+
+void JsonRpc::stop()
+{
+    const QSignalBlocker blocker(this); // Nobody is told that it ended
     close();
     if (isRunning() && !mProcess.waitForFinished(endMs)) {
         mProcess.terminate();
@@ -61,6 +67,7 @@ JsonRpc::~JsonRpc()
             mProcess.waitForFinished(endMs);
         }
     }
+    mCalls.clear();
 }
 
 void JsonRpc::close()

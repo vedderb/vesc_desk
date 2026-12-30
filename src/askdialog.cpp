@@ -23,6 +23,8 @@
 #include "dialogs.h"
 #ifdef HAS_TERMINAL
 #include "terminal.h"
+#include "chatpage.h"
+#include "chatpanel.h"
 #include "terminalpanel.h"
 #include "theme.h"
 #endif
@@ -39,9 +41,9 @@
 
 using namespace Qt::StringLiterals;
 
-AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, const QList<Location> &places, const QString &wish,
+AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, ChatPanel *chats, Viewer *viewer, const QList<Location> &places, const QString &wish,
                      QWidget *parent, const QList<AskText> &texts)
-    : QDialog(parent), mAgents(agents), mTerminals(terminals), mViewer(viewer)
+    : QDialog(parent), mAgents(agents), mTerminals(terminals), mChats(chats), mViewer(viewer)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Ask an Agent"));
@@ -154,6 +156,9 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
     if (terminals) {
         connect(terminals, &TerminalPanel::programsChanged, this, &AskDialog::updateWaiting);
     }
+    if (chats) {
+        connect(chats, &ChatPanel::changed, this, &AskDialog::updateWaiting);
+    }
 #endif
     auto *enter = new QShortcut(Qt::CTRL | Qt::Key_Return, this);
     connect(enter, &QShortcut::activated, this, [this]() { mCopied || mTo->count() == 0 ? copy() : send(); });
@@ -173,12 +178,19 @@ void AskDialog::updateWaiting()
     }
     mPrograms.clear();
 #ifdef HAS_TERMINAL
+    const auto add = [this](const QString &name, const QString &tip, const std::function<bool(const QString &text)> &write) {
+        mTo->addItem(name, name);
+        mTo->setItemData(mTo->count() - 1, tip, Qt::ToolTipRole);
+        mPrograms.append(write);
+    };
+    for (const ChatPanel::Chat &chat : mChats ? mChats->chats() : QList<ChatPanel::Chat>()) {
+        add(tr("%1 in the chat %2").arg(chat.page->chat()->name(), mChats->nameOf(chat)), tr("It is sent there"),
+            [this, page = QPointer<ChatPage>(chat.page)](const QString &text) { return mChats && page && mChats->send(page, text); });
+    }
     for (const TerminalPanel::Program &program : mTerminals ? mTerminals->programs() : QList<TerminalPanel::Program>()) {
         if (program.isAgent) {
-            const bool isChat = !qobject_cast<Terminal *>(program.widget);
-            mTo->addItem((isChat ? tr("%1 in the chat %2") : tr("%1 in the terminal %2")).arg(program.name, program.place), quintptr(program.widget));
-            mTo->setItemData(mTo->count() - 1, isChat ? tr("It is sent there") : tr("It is written there, and you press Enter"), Qt::ToolTipRole);
-            mPrograms.append(program.widget);
+            add(tr("%1 in the terminal %2").arg(program.name, program.place), tr("It is written there, and you press Enter"),
+                [this, terminal = QPointer<Terminal>(program.terminal)](const QString &text) { return mTerminals && terminal && mTerminals->paste(terminal, text); });
         }
     }
 #endif
@@ -280,8 +292,8 @@ bool AskDialog::sendTo(int index)
         return mAgents && mAgents->send(mWaiting[index], text());
     }
 #ifdef HAS_TERMINAL
-    if (const QPointer<QWidget> program = mPrograms.value(index - mWaiting.size()); program && mTerminals) {
-        const bool isThere = mTerminals->paste(program, text().trimmed());
+    if (const auto write = mPrograms.value(index - mWaiting.size())) {
+        const bool isThere = write(text().trimmed());
         if (isThere) {
             emit sentToTerminal();
         }

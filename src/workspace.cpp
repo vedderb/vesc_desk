@@ -23,27 +23,32 @@
 #include "askdialog.h"
 #include "comments.h"
 #include "config.h"
+#include "dialogs.h"
 #include "diffview.h"
+#include "filespanel.h"
+#include "listbar.h"
 #include "menus.h"
+#include "offerdialog.h"
+#include "pagetab.h"
+#include "placespanel.h"
 #include "reposet.h"
+#include "reviewpanel.h"
 #include "searchdialog.h"
 #include "sidesplitter.h"
 #include "symbols.h"
+#include "theme.h"
 #ifdef HAS_TERMINAL
+#include "chatpanel.h"
+#include "partsplitter.h"
 #include "terminalpanel.h"
 #endif
-#include "pagetab.h"
-#include "reviewpanel.h"
-#include "theme.h"
-#include <QStackedWidget>
-#include <QRegularExpression>
-#include <QCryptographicHash>
-#include <QActionGroup>
-#include <QButtonGroup>
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDirIterator>
@@ -52,15 +57,12 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
-#include "dialogs.h"
-#include "filespanel.h"
-#include "listbar.h"
-#include "offerdialog.h"
-#include "placespanel.h"
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QStackedWidget>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
@@ -103,7 +105,18 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     mTerminals->setTab(tabIdFor(stateFile));
     connect(mTerminals, &TerminalPanel::agentStarted, this, [this]() { mAllowAgents->setChecked(true); });
     mTerminals->setSplitter(upper);
-    upper->addWidget(mSplitter);
+    auto *files = new PartSplitter(0.36);
+    files->addWidget(mSplitter);
+    mChats = new ChatPanel(&mModel, tabIdFor(stateFile), files, mTerminals);
+    connect(mChats->button(), &QToolButton::clicked, this, &Workspace::toggleChat);
+    connect(mChats, &ChatPanel::started, this, [this]() { mAllowAgents->setChecked(true); });
+    connect(mChats, &ChatPanel::changed, this, &Workspace::saveSoon);
+    connect(mChats, &ChatPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
+    connect(mChats, &ChatPanel::fileWanted, this, &Workspace::showFile);
+    connect(mChats, &ChatPanel::terminalWanted, mTerminals, &TerminalPanel::startAgent);
+    connect(mTerminals, &TerminalPanel::chatWanted, mChats, &ChatPanel::start);
+    mTerminals->addButton(mChats->button());
+    upper->addWidget(files);
     upper->addWidget(mTerminals);
     upper->setStretchFactor(0, 1);
     upper->setChildrenCollapsible(false);
@@ -125,6 +138,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     load();
 #ifdef HAS_TERMINAL
     mTerminals->load(mSettings);
+    mChats->load(mSettings);
 #endif
     mLoading = false;
     readSet(mSettings.value("openAll"_L1).toBool());
@@ -509,6 +523,7 @@ void Workspace::makeCommands()
     menu.add(u"commits"_s, tr("Review Commits"), Qt::CTRL | Qt::Key_R, [this]() { showList(mList == Review ? Changes : Review); });
 #ifdef HAS_TERMINAL
     menu.add(u"terminal"_s, tr("Terminal"), Qt::Key_F12, [this]() { mTerminals->toggle(); });
+    menu.add(u"comment"_s, tr("Chat with an Agent"), Qt::SHIFT | Qt::Key_F12, [this]() { toggleChat(); });
 #endif
     QAction *follow = menu.add(u"eye"_s, tr("Follow Changes"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
     follow->setCheckable(true);
@@ -550,7 +565,7 @@ void Workspace::ask()
         mDescription->ask(this);
         return;
     }
-    auto *dialog = new AskDialog(mAgents, mTerminals, mViewer, mPlaces->places(), mWish, this);
+    auto *dialog = new AskDialog(mAgents, mTerminals, mChats, mViewer, mPlaces->places(), mWish, this);
     connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) {
         mWish = wish;
         saveSoon();
@@ -568,6 +583,20 @@ void Workspace::writeCommand([[maybe_unused]] const QString &command, [[maybe_un
 #endif
 }
 
+void Workspace::toggleChat()
+{
+#ifdef HAS_TERMINAL
+    if (mChats->isEmpty() && !mModel.repos().isEmpty()) {
+        const QString path = shownRepo()->path();
+        mChats->start(u"claude"_s, path, path);
+    } else if (sender() == mChats->button()) {
+        mChats->setOpen(!mChats->isOpen());
+    } else {
+        mChats->toggle();
+    }
+#endif
+}
+
 void Workspace::cancelCommand()
 {
 #ifdef HAS_TERMINAL
@@ -579,7 +608,7 @@ bool Workspace::hasAgents() const
 {
 #ifdef HAS_TERMINAL
     const auto programs = mTerminals->programs();
-    if (std::any_of(programs.cbegin(), programs.cend(), [](const TerminalPanel::Program &program) { return program.isAgent; })) {
+    if (!mChats->isEmpty() || std::any_of(programs.cbegin(), programs.cend(), [](const TerminalPanel::Program &program) { return program.isAgent; })) {
         return true;
     }
 #endif
@@ -700,7 +729,7 @@ void Workspace::zoomChanged()
         mDescription->zoomChanged();
     }
 #ifdef HAS_TERMINAL
-    mTerminals->zoomChanged();
+    mChats->showAgain();
 #endif
 }
 
@@ -714,7 +743,7 @@ void Workspace::keepTerminals()
 bool Workspace::mayRestart()
 {
 #ifdef HAS_TERMINAL
-    return mTerminals->mayRestart();
+    return mChats->mayRestart();
 #else
     return true;
 #endif
@@ -723,7 +752,7 @@ bool Workspace::mayRestart()
 bool Workspace::mayEnd()
 {
 #ifdef HAS_TERMINAL
-    return mTerminals->mayEnd(tr("They end too. Go on?"));
+    return mTerminals->mayEnd(tr("They end too. Go on?"), mChats->working());
 #else
     return true;
 #endif
@@ -898,6 +927,7 @@ void Workspace::saveSession()
     mSettings.setValue("splitter"_L1, mSplitter->saveState());
 #ifdef HAS_TERMINAL
     mTerminals->save(mSettings);
+    mChats->save(mSettings);
 #endif
 
     mSettings.remove("tabs"_L1);
@@ -1026,6 +1056,7 @@ void Workspace::colorsChanged()
     mViewer->colorsChanged();
 #ifdef HAS_TERMINAL
     mTerminals->colorsChanged();
+    mChats->showAgain();
 #endif
     updateSymbols();
     updateFolders();
@@ -1263,6 +1294,7 @@ void Workspace::removeRepo(Repo *repo)
     mUpdatingTree = false;
 #ifdef HAS_TERMINAL
     mTerminals->removeRepo(repo);
+    mChats->removeRepo(repo);
 #endif
     if (mReview->repo() == repo) {
         hideDescription();
@@ -1613,10 +1645,10 @@ void Workspace::showRepoMenu(Repo *repo, const QPoint &pos)
     });
     QAction *chat = menu->addAction(tr("Chat with Claude"), this, [this, guarded]() {
         if (guarded) {
-            mTerminals->startChat(u"claude"_s, guarded->path(), guarded->path());
+            mChats->start(u"claude"_s, guarded->path(), guarded->path());
         }
     });
-    chat->setToolTip(tr("Below, where you see what it does and answer its questions. Agents is turned on for it."));
+    chat->setToolTip(tr("In a panel where you see what it does and answer its questions. Agents is turned on for it."));
     for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
         QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
             if (guarded) {

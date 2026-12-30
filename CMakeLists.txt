@@ -41,6 +41,9 @@ if(UNIX)
         src/agentchat.cpp src/agentchat.h
         src/chatentries.cpp src/chatentries.h
         src/chatpage.cpp src/chatpage.h
+        src/chatpanel.cpp src/chatpanel.h
+        src/filelink.cpp src/filelink.h
+        src/partsplitter.cpp src/partsplitter.h
         src/terminalpanel.cpp src/terminalpanel.h)
 endif()
 

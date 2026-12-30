@@ -31,13 +31,17 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHelpEvent>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QRegularExpression>
 #include <QScrollBar>
 #include <QStyle>
+#include <QThread>
+#include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
 #include <functional>
@@ -54,18 +58,6 @@ QString symbolOf(const QString &type)
     return type == "read"_L1 ? u"eye"_s : type == "edit"_L1 ? u"edit"_s : type == "search"_L1 ? u"search"_s : type == "execute"_L1 ? u"terminal"_s
            : type == "fetch"_L1 ? u"link"_s : type == "think"_L1 ? u"comment"_s : type == "delete"_L1 ? u"close"_s : type == "move"_L1 ? u"right"_s
            : u"agent"_s;
-}
-
-QLabel *plainLabel(const QString &text, const char *name = nullptr)
-{
-    auto *label = new QLabel(text);
-    label->setTextFormat(Qt::PlainText);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    label->setWordWrap(true);
-    if (name) {
-        label->setObjectName(QLatin1StringView(name));
-    }
-    return label;
 }
 
 QString fencedCode(const QString &text, const QString &language)
@@ -105,27 +97,71 @@ DiffView *makeDiff(const AgentChat::Change &change, int line)
 
 } // namespace
 
-QLabel *makePicture(const QImage &image)
+QLabel *plainLabel(const QString &text, const char *name)
+{
+    auto *label = new QLabel(text);
+    label->setTextFormat(Qt::PlainText);
+    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    label->setWordWrap(true);
+    if (name) {
+        label->setObjectName(QLatin1StringView(name));
+    }
+    return label;
+}
+
+void removeWidget(QWidget *widget)
+{
+    widget->hide();
+    // While something is dragged there is an event loop inside of the function of the widget where that started
+    if (QThread::currentThread()->loopLevel() > 1) {
+        QTimer::singleShot(200, widget, [widget]() { removeWidget(widget); });
+    } else {
+        widget->deleteLater();
+    }
+}
+
+QLabel *makePicture(const AgentChat::Thumbnail &picture)
 {
     auto *label = new QLabel;
     const double ratio = label->devicePixelRatioF();
-    QPixmap pixmap = QPixmap::fromImage(image);
-    if (image.width() > pictureSize * ratio || image.height() > pictureSize * ratio) {
+    QPixmap pixmap = QPixmap::fromImage(picture.image);
+    if (pixmap.width() > pictureSize * ratio || pixmap.height() > pictureSize * ratio) {
         pixmap = pixmap.scaled(QSize(pictureSize, pictureSize) * ratio, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
     pixmap.setDevicePixelRatio(ratio);
     label->setPixmap(pixmap);
-    label->setToolTip(QObject::tr("%1 × %2 pixels").arg(image.width()).arg(image.height()));
+    label->setToolTip(QObject::tr("%1 × %2 pixels").arg(picture.size.width()).arg(picture.size.height()));
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     return label;
 }
 
-QWidget *makeDetails(const AgentChat::Entry &step, QWidget *parent)
+// The arguments that are not shown in another way already
+static QString otherArguments(const AgentChat::Entry &step)
 {
-    auto *widget = new QWidget(parent);
+    QStringList shown{step.path};
+    for (const AgentChat::Change &change : step.changes) {
+        shown += {change.path, change.before, change.now};
+    }
+    QStringList lines;
+    for (auto it = step.arguments.begin(); it != step.arguments.end(); ++it) {
+        if (it.key() == "command"_L1 && it->isString()) {
+            continue;
+        }
+        const QString value = it->isString() ? it->toString() : QString::fromUtf8(QJsonDocument(QJsonArray{*it}).toJson(QJsonDocument::Compact)).chopped(1).sliced(1);
+        if (!it->isString() || !shown.contains(value)) {
+            lines.append(visibleText(it.key() + u": "_s + value));
+        }
+    }
+    return lines.join(u'\n');
+}
+
+QWidget *makeDetails(const AgentChat::Entry &step, bool isQuestion)
+{
+    auto *widget = new QWidget;
     QVBoxLayout *layout = makeColumn(widget);
-    const auto addText = [&](const QString &markdown) {
+    const auto addText = [&](const QString &markdown, const char *name = "") {
         auto *text = new ChatText;
+        text->setObjectName(QLatin1StringView(name));
         text->setMostLines(mostLines);
         text->setMarkdown(markdown);
         layout->addWidget(text);
@@ -139,16 +175,16 @@ QWidget *makeDetails(const AgentChat::Entry &step, QWidget *parent)
         }
         layout->addWidget(makeDiff(change, step.changes.size() == 1 ? step.line : 0));
     }
-    if (!step.output.isEmpty() && step.changes.isEmpty()) {
-        addText(step.output);
+    if (!step.output.isEmpty() && (step.changes.isEmpty() || isQuestion)) {
+        addText(step.output, "output");
     }
-    for (const QImage &picture : step.pictures) {
+    for (const AgentChat::Thumbnail &picture : step.pictures) {
         layout->addWidget(makePicture(picture));
     }
-    if (layout->isEmpty() && !step.input.isEmpty()) {
-        addText(fencedCode(step.input, u"json"_s));
+    if (const QString arguments = isQuestion || layout->isEmpty() ? otherArguments(step) : QString(); !arguments.isEmpty()) {
+        addText(fencedCode(arguments, QString()), "arguments");
     }
-    if (layout->isEmpty()) {
+    if (layout->isEmpty() && !isQuestion) {
         layout->addWidget(plainLabel(QObject::tr("Nothing more is known about it"), "hint"));
     }
     return widget;
@@ -178,19 +214,14 @@ void ChatText::setMarkdown(const QString &text)
 
 void ChatText::showAgain()
 {
-    MarkdownPage page = renderMarkdown(mText, pageLook());
-    static const QRegularExpression pictures(u"<img src=\"picture:(\\d+)\">"_s);
-    QString html;
-    qsizetype pos = 0;
-    for (auto it = pictures.globalMatchView(page.html); it.hasNext();) { // Only their names
-        const QRegularExpressionMatch match = it.next();
-        const MarkdownPage::Picture picture = page.pictures.value(match.capturedView(1).toInt());
-        html += QStringView(page.html).sliced(pos, match.capturedStart() - pos) + u"<i>["_s
-                + (picture.alt.isEmpty() ? picture.address : picture.alt).toHtmlEscaped() + u"]</i>"_s;
-        pos = match.capturedEnd();
-    }
-    setHtml(html + QStringView(page.html).sliced(pos));
+    const MarkdownPage page = renderMarkdown(mText, pageLook());
+    const int top = verticalScrollBar()->value();
+    setHtml(withPictures(page, [&page](int index) { // Only their names
+        const MarkdownPage::Picture &picture = page.pictures[index];
+        return u"<i>["_s + (picture.alt.isEmpty() ? picture.address : picture.alt).toHtmlEscaped() + u"]</i>"_s;
+    }));
     fit();
+    verticalScrollBar()->setValue(top);
 }
 
 void ChatText::fit()
@@ -255,28 +286,16 @@ bool ChatText::event(QEvent *event)
 
 // ---- An entry ----
 
-ChatEntryView::ChatEntryView(const AgentChat::Entry &entry, const QString &folder, QWidget *parent)
-    : QFrame(parent), mEntry(entry), mFolder(folder), mLayout(makeColumn(this))
+ChatEntryView::ChatEntryView(const AgentChat::Entry &entry, QWidget *parent) : QFrame(parent), mEntry(entry), mLayout(makeColumn(this))
 {
     using Entry = AgentChat::Entry;
     if (entry.kind == Entry::User) {
         setObjectName(u"chatUser"_s);
         mLayout->setContentsMargins(10, 6, 10, 6);
         if (!entry.text.isEmpty()) {
-            mPlain = plainLabel(entry.text);
-            mLayout->addWidget(mPlain);
+            mLayout->addWidget(plainLabel(entry.text));
         }
-        if (!entry.pictures.isEmpty()) {
-            auto *row = new QHBoxLayout;
-            for (const QImage &picture : entry.pictures) {
-                row->addWidget(makePicture(picture));
-            }
-            row->addStretch();
-            mLayout->addLayout(row);
-        }
-        for (const QString &file : entry.files) {
-            mLayout->addWidget(plainLabel(visibleText(QDir::toNativeSeparators(file)), "hint"));
-        }
+        updateAttached();
     } else if (entry.kind == Entry::Info) {
         mLayout->addWidget(plainLabel(entry.text, "hint"));
     } else if (entry.kind == Entry::Agent) {
@@ -284,6 +303,7 @@ ChatEntryView::ChatEntryView(const AgentChat::Entry &entry, const QString &folde
         mText->setMarkdown(entry.text);
         connect(mText, &ChatText::linkClicked, this, &ChatEntryView::linkClicked);
         mLayout->addWidget(mText);
+        updateAttached();
     } else {
         auto *row = new QHBoxLayout;
         row->setSpacing(6);
@@ -310,16 +330,50 @@ ChatEntryView::ChatEntryView(const AgentChat::Entry &entry, const QString &folde
 
 void ChatEntryView::setEntry(const AgentChat::Entry &entry)
 {
-    mEntry = entry;
+    const AgentChat::Entry before = std::exchange(mEntry, entry);
     if (mText) {
         mText->setMarkdown(entry.text);
+        updateAttached();
     } else if (mHead) {
         updateStep();
-        if (mMore) {
-            setOpen(false);
-            setOpen(true);
-        }
     }
+    if (!mMore) {
+        return;
+    }
+    // While it is read, only what is different is made again
+    const bool isSame = before.command == entry.command && before.arguments == entry.arguments && before.path == entry.path && before.line == entry.line
+                        && before.changes == entry.changes && before.pictures.size() == entry.pictures.size();
+    auto *output = mMore->findChild<ChatText *>(u"output"_s);
+    if (entry.kind == AgentChat::Entry::Thought) {
+        static_cast<ChatText *>(mMore)->setMarkdown(entry.text);
+    } else if (isSame && output && !entry.output.isEmpty()) {
+        output->setMarkdown(entry.output);
+    } else if (!isSame || before.output != entry.output) {
+        setOpen(true);
+    }
+}
+
+void ChatEntryView::updateAttached()
+{
+    const qsizetype count = mEntry.pictures.size() + mEntry.files.size();
+    if (count == std::exchange(mAttachedCount, count)) {
+        return;
+    }
+    if (mAttached) {
+        removeWidget(mAttached);
+    }
+    mAttached = new QWidget;
+    QVBoxLayout *layout = makeColumn(mAttached);
+    auto *row = new QHBoxLayout;
+    for (const AgentChat::Thumbnail &picture : std::as_const(mEntry.pictures)) {
+        row->addWidget(makePicture(picture));
+    }
+    row->addStretch();
+    layout->addLayout(row);
+    for (const QString &file : std::as_const(mEntry.files)) {
+        layout->addWidget(plainLabel(visibleText(QDir::toNativeSeparators(file)), "hint"));
+    }
+    mLayout->addWidget(mAttached);
 }
 
 void ChatEntryView::setAsking(const QStringList &steps)
@@ -360,8 +414,9 @@ void ChatEntryView::updateStep()
 
 void ChatEntryView::setOpen(bool open)
 {
-    delete mMore;
-    mMore = nullptr;
+    if (mMore) {
+        removeWidget(std::exchange(mMore, nullptr));
+    }
     if (open) {
         if (mEntry.kind == AgentChat::Entry::Thought) {
             auto *text = new ChatText;
@@ -369,7 +424,7 @@ void ChatEntryView::setOpen(bool open)
             connect(text, &ChatText::linkClicked, this, &ChatEntryView::linkClicked);
             mMore = text;
         } else {
-            mMore = makeDetails(mEntry);
+            mMore = makeDetails(mEntry, false);
             for (const ChatText *text : mMore->findChildren<ChatText *>()) {
                 connect(text, &ChatText::linkClicked, this, &ChatEntryView::linkClicked);
             }
@@ -383,11 +438,48 @@ void ChatEntryView::showAgain()
     if (mText) {
         mText->showAgain();
     } else if (mHead) {
-        setEntry(mEntry);
+        updateStep();
+        if (mMore) {
+            setOpen(true);
+        }
     }
 }
 
 // ---- A question ----
+
+ButtonRow::ButtonRow(QWidget *parent) : QWidget(parent), mLayout(new QHBoxLayout(this))
+{
+    mLayout->setContentsMargins(0, 0, 0, 0);
+    mLayout->setSpacing(6);
+    mLayout->addStretch();
+}
+
+void ButtonRow::add(QWidget *button)
+{
+    mLayout->insertWidget(mLayout->count() - 1, button, 0, Qt::AlignLeft);
+}
+
+// As wide as the widest one, so that it can get that narrow
+QSize ButtonRow::minimumSizeHint() const
+{
+    QSize size = QWidget::minimumSizeHint();
+    int widest = 0;
+    for (int i = 0; i < mLayout->count(); i++) {
+        widest = qMax(widest, mLayout->itemAt(i)->sizeHint().width());
+    }
+    size.setWidth(widest);
+    return size;
+}
+
+void ButtonRow::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    int needed = 0;
+    for (int i = 0; i < mLayout->count(); i++) {
+        needed += mLayout->itemAt(i)->sizeHint().width() + mLayout->spacing();
+    }
+    mLayout->setDirection(needed > width() ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+}
 
 ChatQuestion::ChatQuestion(const AgentChat::Question &question, const AgentChat::Entry *step, const QString &agent, QWidget *parent)
     : QFrame(parent), mId(question.id)
@@ -395,32 +487,31 @@ ChatQuestion::ChatQuestion(const AgentChat::Question &question, const AgentChat:
     setObjectName(u"chatQuestion"_s);
     QVBoxLayout *layout = makeColumn(this, 6);
     layout->setContentsMargins(10, 8, 10, 8);
-    const QString what = !question.fields.isEmpty() ? question.text
+    const QString what = !question.isPermission ? question.text
                          : step && !step->command.isEmpty() ? tr("%1 wants to run this").arg(agent) // The title is the start of it
                          : tr("%1 asks: %2").arg(agent, step ? step->text : question.text);
     layout->addWidget(plainLabel(what.trimmed(), "chatAsks"));
-    if (step && question.fields.isEmpty()) {
+    if (step && question.isPermission) {
         if (!step->path.isEmpty()) { // All of it, as the title only has the name
             layout->addWidget(plainLabel(visibleText(QDir::toNativeSeparators(step->path)), "hint"));
         }
-        layout->addWidget(makeDetails(*step));
+        layout->addWidget(makeDetails(*step, true));
     }
-    question.fields.isEmpty() ? addChoices(question, layout) : addForm(question, layout);
+    question.isPermission ? addChoices(question, layout) : addForm(question, layout);
 }
 
 void ChatQuestion::addChoices(const AgentChat::Question &question, QBoxLayout *layout)
 {
-    auto *row = new QHBoxLayout;
-    row->setSpacing(6);
+    auto *row = new ButtonRow;
+    row->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     for (const AgentChat::Choice &choice : question.choices) {
         auto *button = new QPushButton(QString(choice.name).replace(u'&', "&&"_L1));
         button->setAutoDefault(false);
         setStyleProperty(button, "primary", choice.about == "allow_once"_L1);
         connect(button, &QPushButton::clicked, this, [this, value = choice.value]() { emit chosen(value); });
-        row->addWidget(button);
+        row->add(button);
     }
-    row->addStretch();
-    layout->addLayout(row);
+    layout->addWidget(row);
 }
 
 void ChatQuestion::addForm(const AgentChat::Question &question, QBoxLayout *layout)
@@ -467,25 +558,37 @@ void ChatQuestion::addForm(const AgentChat::Question &question, QBoxLayout *layo
             layout->addWidget(edit);
             values.append({field.name, [edit, isNumber = field.type == Field::Number]() {
                 const QString text = edit->text().trimmed();
-                return text.isEmpty() ? QJsonValue() : isNumber ? QJsonValue(text.toDouble()) : QJsonValue(text);
+                if (text.isEmpty() || !isNumber) {
+                    return text.isEmpty() ? QJsonValue() : QJsonValue(text);
+                }
+                bool isKnown = false;
+                double number = text.toDouble(&isKnown);
+                if (!isKnown) {
+                    number = QLocale().toDouble(text, &isKnown); // Such as 1,5
+                }
+                setStyleProperty(edit, "missing", !isKnown);
+                return isKnown ? QJsonValue(number) : QJsonValue(QJsonValue::Undefined);
             }});
         }
     }
     auto *row = new QHBoxLayout;
     row->setSpacing(6);
-    auto *send = new QPushButton(tr("Answer"));
+    auto *send = new QPushButton(question.fields.isEmpty() ? tr("Yes") : tr("Answer"));
     send->setAutoDefault(false);
     setStyleProperty(send, "primary", true);
     connect(send, &QPushButton::clicked, this, [this, values]() {
         QJsonObject fields;
         for (const auto &[name, value] : values) {
-            if (const QJsonValue one = value(); !one.isNull()) {
+            const QJsonValue one = value();
+            if (one.isUndefined()) {
+                return; // The user sees which one it is
+            } else if (!one.isNull()) {
                 fields.insert(name, one);
             }
         }
         emit filled(fields);
     });
-    auto *skip = new QPushButton(tr("Skip"));
+    auto *skip = new QPushButton(question.fields.isEmpty() ? tr("No") : tr("Skip"));
     skip->setAutoDefault(false);
     skip->setToolTip(tr("Go on without an answer"));
     connect(skip, &QPushButton::clicked, this, &ChatQuestion::skipped);

@@ -298,7 +298,7 @@ private slots:
         viewer->view()->setTextCursor(cursor);
 
         mWindow->agents()->setAllowed(false);
-        AskDialog copy(mWindow->agents(), nullptr, viewer, {}, QString(), nullptr);
+        AskDialog copy(mWindow->agents(), nullptr, nullptr, viewer, {}, QString(), nullptr);
         copy.setAttribute(Qt::WA_DeleteOnClose, false);
         copy.findChild<QPlainTextEdit *>()->setPlainText(u"Make this faster"_s);
         copy.show();
@@ -339,7 +339,7 @@ private slots:
         QVERIFY(hint->text().contains(u"connected now"_s));
         button->click();
         QVERIFY(!copy.isVisible());
-        AskDialog ask(mWindow->agents(), nullptr, viewer, {}, QString(), nullptr);
+        AskDialog ask(mWindow->agents(), nullptr, nullptr, viewer, {}, QString(), nullptr);
         ask.setAttribute(Qt::WA_DeleteOnClose, false);
         ask.findChild<QPlainTextEdit *>()->setPlainText(u"And å now?"_s);
         QCOMPARE(ask.findChild<QComboBox *>()->currentText(), u"Tester in tree"_s);
@@ -369,7 +369,7 @@ private slots:
         QCOMPARE(waiting.state(), QProcess::Running);
 
         // While the access is off it gets nothing, and then it is there again
-        AskDialog other(mWindow->agents(), nullptr, mWindow->viewer(), {}, QString(), nullptr);
+        AskDialog other(mWindow->agents(), nullptr, nullptr, mWindow->viewer(), {}, QString(), nullptr);
         other.setAttribute(Qt::WA_DeleteOnClose, false);
         mWindow->agents()->setAllowed(false);
         QVERIFY(mWindow->agents()->waiting().isEmpty());
@@ -421,14 +421,14 @@ private slots:
         mRepo->write(u"src/net.cpp"_s, "new\nnew\n" + numbered(1, 100) + "retry\n" + numbered(101, 300));
         QTRY_COMPARE(viewer->comments()[0].location.firstLine, 103);
 
-        AskDialog dialog(mWindow->agents(), nullptr, viewer, {}, QString());
+        AskDialog dialog(mWindow->agents(), nullptr, nullptr, viewer, {}, QString());
         QVERIFY(dialog.text().contains(u"net.cpp lines 103-104"_s));
         QVERIFY(dialog.text().contains(u"```\n+ retry\n  line 101\n```\nOnly three times"_s));
         dialog.setAttribute(Qt::WA_DeleteOnClose, false);
         dialog.findChildren<QPushButton *>().last()->click(); // Copy
         QVERIFY(QGuiApplication::clipboard()->text().contains(u"Only three times"_s));
         QVERIFY(viewer->comments()[0].sent);
-        QVERIFY(!AskDialog(mWindow->agents(), nullptr, viewer, {}, QString()).text().contains(u"Only three times"_s));
+        QVERIFY(!AskDialog(mWindow->agents(), nullptr, nullptr, viewer, {}, QString()).text().contains(u"Only three times"_s));
 
         // Also after a restart
         mMain->close();

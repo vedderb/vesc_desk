@@ -30,6 +30,7 @@
 class ChatEntryView;
 class QBoxLayout;
 class QCompleter;
+class QFrame;
 class QLabel;
 class QPushButton;
 class QScrollArea;
@@ -89,10 +90,14 @@ signals:
 
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
 
 private:
+    void makeColumnOfEntries();
+    void makeInput(); // And what is around it
+    void followChat();
     void sendDraft();
     void attach(const QMimeData *data);
     void attachFiles(const QStringList &files);
@@ -129,6 +134,7 @@ private:
     QToolButton *mPlan;
     QLabel *mTasks;
     QWidget *mAttached;
+    QFrame *mBox; // The input and what belongs to it
     ChatInput *mInput;
     QToolButton *mAttach;
     QBoxLayout *mOptions;
