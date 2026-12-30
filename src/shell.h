@@ -51,6 +51,7 @@ public:
 
     bool isInFront() const; // And no program that was started in it
     QString running() const; // The name of the program that is in front instead, if any
+    qint64 programInFront() const; // Its process, which can be the shell. 0 or less when there is none
     QString folder() const; // Where the shell is now
 
 signals:
@@ -61,7 +62,6 @@ private:
     void useTerminal(int file);
     void writeMore();
     void checkEnd(); // Of a shell that was taken over
-    qint64 programInFront() const;
 
     QProcess *mProcess = nullptr; // Not for one that was taken over
     qint64 mShell = 0; // Its process, 0 when it is not running

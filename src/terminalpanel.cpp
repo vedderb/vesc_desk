@@ -49,11 +49,8 @@ constexpr int slideMs = 120;
 constexpr int programMs = 1000;
 constexpr double normalPart = 0.4; // Of the tab
 
-bool isAgent(const QString &program)
-{
-    static const QStringList agents{u"claude"_s, u"codex"_s, u"gemini"_s, u"aider"_s, u"opencode"_s, u"copilot"_s, u"goose"_s, u"amp"_s};
-    return agents.contains(program);
-}
+constexpr int agentStartMs = 30000;
+constexpr int agentGoneMs = 3000;
 
 } // namespace
 
@@ -297,8 +294,15 @@ void TerminalPanel::reset()
 void TerminalPanel::start(int index)
 {
     Page &page = mPages[index];
-    if (!page.shell->isStarted() && !page.shell->start(page.folder, page.terminal->cells())) {
+    const bool isNew = !page.shell->isStarted();
+    if (isNew && !page.shell->start(page.folder, page.terminal->cells())) {
         page.terminal->receive(tr("The shell does not start: %1").arg(page.shell->error()).toUtf8());
+    } else if (isNew && !resumeCommand(page.session).isEmpty()) {
+        // As if the user wrote it, when the shell is there
+        page.resuming.setRemainingTime(agentStartMs);
+        connect(page.shell, &Shell::received, page.shell, [shell = page.shell, command = resumeCommand(page.session)]() {
+            QTimer::singleShot(50, shell, [shell, command]() { shell->write(command.toUtf8() + '\r'); });
+        }, Qt::SingleShotConnection);
     }
     mTimer.start();
 }
@@ -321,6 +325,24 @@ void TerminalPanel::currentChanged()
     emit changed();
 }
 
+QString TerminalPanel::updateSession(Page &page)
+{
+    if (!page.shell->isStarted()) {
+        return QString();
+    }
+    const AgentSession now = page.shell->isInFront() ? AgentSession() : findAgent(page.shell->programInFront());
+    if (!now.agent.isEmpty()) {
+        page.resuming.setRemainingTime(agentGoneMs);
+    } else if (!page.resuming.hasExpired()) {
+        return QString(); // It starts, or everything ends now and it was just the first
+    }
+    if (now != page.session) {
+        page.session = now;
+        emit changed(); // The computer can also just be turned off
+    }
+    return now.agent;
+}
+
 // The names of the tabs, with the programs that run in them
 void TerminalPanel::updatePages()
 {
@@ -328,7 +350,9 @@ void TerminalPanel::updatePages()
     QStringList summary;
     for (int i = 0; i < mPages.size(); i++) {
         Page &page = mPages[i];
-        const QString program = page.shell->running();
+        const QString agent = updateSession(page);
+        const bool isWaiting = !page.shell->isStarted() && !page.session.agent.isEmpty();
+        const QString program = agent.isEmpty() ? page.shell->running() : agent;
         isDifferent = isDifferent || program != page.program;
         page.program = program;
         QString name = QFileInfo(page.folder).fileName();
@@ -339,12 +363,17 @@ void TerminalPanel::updatePages()
                 icon = colorIcon(repo->color());
             }
         }
-        const QString text = (program.isEmpty() ? name : name + u" · "_s + program).replace(u'&', "&&"_L1);
+        const QString shown = isWaiting ? page.session.agent : program;
+        const QString text = (shown.isEmpty() ? name : name + u" · "_s + shown).replace(u'&', "&&"_L1);
         if (mTabs->tabText(i) != text) {
             mTabs->setTabText(i, text);
             mTabs->setTabIcon(i, icon);
         }
-        mTabs->setTabToolTip(i, QDir::toNativeSeparators(page.shell->folder().isEmpty() ? page.folder : page.shell->folder()));
+        mTabs->setTabToolTip(i, QDir::toNativeSeparators(page.shell->folder().isEmpty() ? page.folder : page.shell->folder())
+                                + (isWaiting ? u'\n' + tr("%1 goes on with its session when you open this").arg(shown) : QString()));
+        if (isWaiting) {
+            summary.append(tr("%1 in %2 goes on when you open it").arg(shown, name));
+        }
         if (!program.isEmpty()) {
             summary.append(tr("%1 in %2").arg(program, name));
         }
@@ -442,6 +471,10 @@ void TerminalPanel::load(QSettings &settings)
         for (int i = 0; i < count; i++) {
             settings.setArrayIndex(i);
             add(settings.value("repository"_L1).toString(), settings.value("folder"_L1).toString());
+            const AgentSession session{settings.value("agent"_L1).toString(), settings.value("session"_L1).toString()};
+            if (!resumeCommand(session).isEmpty()) {
+                mPages.last().session = session;
+            }
             if (const KeptTerminal kept = takeKeptTerminal(settings.fileName(), i); kept.file >= 0) { // From before a restart
                 mPages.last().terminal->restore(kept.screen);
                 mPages.last().shell->takeOver(kept);
@@ -454,6 +487,7 @@ void TerminalPanel::load(QSettings &settings)
             add(repo->path(), repo->path());
         }
     }
+    updatePages();
     mTabs->setCurrentIndex(qBound(0, settings.value("terminal"_L1, 0).toInt(), qMax(0, mTabs->count() - 1)));
     mHeight = settings.value("terminalHeight"_L1, 0).toInt();
     if (settings.value("terminalOpen"_L1, false).toBool()) {
@@ -490,6 +524,10 @@ void TerminalPanel::save(QSettings &settings) const
         settings.setArrayIndex(i);
         settings.setValue("repository"_L1, mPages[i].repo);
         settings.setValue("folder"_L1, mPages[i].shell->isStarted() ? mPages[i].shell->folder() : mPages[i].folder);
+        if (!mPages[i].session.agent.isEmpty()) {
+            settings.setValue("agent"_L1, mPages[i].session.agent);
+            settings.setValue("session"_L1, mPages[i].session.id);
+        }
     }
     settings.endArray();
 }
@@ -500,9 +538,10 @@ QList<TerminalPanel::Program> TerminalPanel::programs() const
 {
     QList<Program> list;
     for (int i = 0; i < mPages.size(); i++) {
-        if (const QString name = mPages[i].shell->running(); !name.isEmpty()) {
+        if (QString name = mPages[i].shell->running(); !name.isEmpty()) {
+            name = isCodingAgent(mPages[i].program) ? mPages[i].program : name; // It can run in another program
             const QString text = mTabs->tabText(i).section(u" · "_s, 0, 0).replace("&&"_L1, "&"_L1);
-            list.append({mPages[i].terminal, name, text, isAgent(name)});
+            list.append({mPages[i].terminal, name, text, isCodingAgent(name)});
         }
     }
     return list;
@@ -527,7 +566,11 @@ bool TerminalPanel::mayEnd(const QString &question)
     for (const Program &program : programs()) {
         names.append(tr("%1 in %2").arg(program.name, program.place));
     }
-    return names.isEmpty() || QMessageBox::question(this, tr("Terminal"), tr("Still running: %1.\n%2").arg(names.join(", "_L1), question))
+    const bool resumes = std::any_of(mPages.cbegin(), mPages.cend(), [](const Page &page) {
+        return !page.program.isEmpty() && !resumeCommand(page.session).isEmpty();
+    });
+    return names.isEmpty() || QMessageBox::question(this, tr("Terminal"), tr("Still running: %1.\n%2").arg(names.join(", "_L1),
+                                                    resumes ? question + u'\n' + tr("Claude and Codex go on with their session the next time.") : question))
                                   == QMessageBox::Yes;
 }
 

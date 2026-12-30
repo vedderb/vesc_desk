@@ -446,6 +446,99 @@ private slots:
         QTRY_COMPARE(ended.size(), 1);
     }
 
+    void commands()
+    {
+        const QString id = u"0b1c2d3e-0000-4111-8222-abcdefabcdef"_s;
+        QCOMPARE(resumeCommand({u"claude"_s, id}), u"claude --resume "_s + id);
+        QCOMPARE(resumeCommand({u"claude"_s, QString()}), u"claude --continue"_s);
+        QCOMPARE(resumeCommand({u"codex"_s, id}), u"codex resume "_s + id);
+        QCOMPARE(resumeCommand({u"claude"_s, id + u"; ls"_s}), u"claude --continue"_s); // Nothing else is ever run
+        QCOMPARE(resumeCommand({u"claude"_s, id + u'\n'}), u"claude --continue"_s);
+        QCOMPARE(resumeCommand({u"ls"_s, id}), QString());
+    }
+
+    // An agent that ran when the program was closed goes on with its session
+    void agent()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath(u"config/sessions"_s);
+        const QString id = u"0b1c2d3e-0000-4111-8222-abcdefabcdef"_s;
+        QFile script(dir.filePath(u"claude"_s));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\necho \"started $*\" >> \"$CLAUDE_CONFIG_DIR/log\"\n"
+                     "echo \"{\\\"sessionId\\\":\\\"" + id.toLatin1() + "\\\"}\" > \"$CLAUDE_CONFIG_DIR/sessions/$$.json\"\n"
+                     "echo ready\nread line\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("SHELL", "/bin/sh");
+        qputenv("CLAUDE_CONFIG_DIR", dir.filePath(u"config"_s).toUtf8());
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", dir.path().toUtf8() + ':' + path);
+        auto log = [&]() {
+            QFile file(dir.filePath(u"config/log"_s));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+
+        TempRepo one;
+        QThreadPool pool;
+        Repo repo(one.path, {}, &pool);
+        RepoModel model;
+        model.addRepo(&repo);
+        QSettings settings(dir.filePath(u"state"_s), QSettings::IniFormat);
+        auto run = [&](auto check) {
+            QSplitter splitter(Qt::Vertical);
+            splitter.addWidget(new QWidget);
+            auto *panel = new TerminalPanel(&model);
+            panel->setSplitter(&splitter);
+            splitter.addWidget(panel);
+            splitter.resize(800, 600);
+            splitter.show();
+            panel->load(settings);
+            check(panel);
+            panel->save(settings);
+        };
+        auto terminal = [](TerminalPanel *panel) { return qobject_cast<Terminal *>(panel->findChild<QStackedWidget *>()->currentWidget()); };
+        auto session = [&]() { return settings.value("terminals/1/session"_L1).toString(); };
+        run([&](TerminalPanel *panel) {
+            panel->setOpen(true);
+            QTest::qWait(200);
+            QTest::keyClicks(terminal(panel), u"claude\r"_s);
+            QTRY_COMPARE(panel->programs().size(), 1);
+            QTRY_VERIFY(panel->findChild<TabBar *>()->tabText(0).contains(u"claude"_s));
+        });
+        QCOMPARE(log(), "started \n");
+        QCOMPARE(session(), id);
+        run([&](TerminalPanel *panel) {
+            QTRY_COMPARE(log(), "started \nstarted --resume " + id.toLatin1() + '\n');
+            QTRY_COMPARE(panel->programs().size(), 1);
+            QVERIFY(panel->programs()[0].isAgent);
+            panel->setOpen(false);
+        });
+
+        // Not before the terminal is seen
+        run([&](TerminalPanel *panel) {
+            QTest::qWait(300);
+            QCOMPARE(log().count("started"), 2);
+            QVERIFY(panel->findChild<TabBar *>()->tabText(0).contains(u"claude"_s));
+        });
+        QCOMPARE(session(), id);
+
+        // And not when the user ended it
+        run([&](TerminalPanel *panel) {
+            panel->setOpen(true);
+            QTRY_COMPARE(log().count("started"), 3);
+            QTRY_COMPARE(panel->programs().size(), 1);
+            QTest::qWait(1500); // Until it was seen, or it would still count as starting
+            QTest::keyClicks(terminal(panel), u"\r"_s);
+            QTRY_VERIFY(panel->programs().isEmpty());
+            QTRY_VERIFY_WITH_TIMEOUT((panel->save(settings), session().isEmpty()), 9000);
+        });
+        run([&](TerminalPanel *) { QTest::qWait(300); });
+        QCOMPARE(log().count("started"), 3);
+        qputenv("PATH", path);
+        model.removeRepo(&repo);
+    }
+
     void panel()
     {
         qputenv("SHELL", "/bin/sh");

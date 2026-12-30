@@ -20,6 +20,8 @@
 #ifndef TERMINALPANEL_H
 #define TERMINALPANEL_H
 
+#include "codingagents.h"
+#include <QDeadlineTimer>
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QWidget>
@@ -83,6 +85,8 @@ private:
         QString repo; // Its path, empty when it is for none
         QString folder;
         QString program;
+        AgentSession session = {}; // Of the agent that runs in it, or that goes on when it is started
+        QDeadlineTimer resuming = QDeadlineTimer(0); // Until then the session stays, also when no agent is seen
     };
 
     void add(const QString &repo, const QString &folder, int at = -1);
@@ -91,6 +95,7 @@ private:
     void start(int index);
     void currentChanged();
     void updatePages();
+    QString updateSession(Page &page); // The agent that runs in it now
     void openLink(const Terminal *terminal, const QString &link);
     int find(const Terminal *terminal) const;
     int barHeight() const;

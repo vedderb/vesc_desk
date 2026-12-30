@@ -118,6 +118,10 @@ on while they are hidden, and the bottom line tells what that is. Each repositor
 **Restart**, when there is a newer RepoWatch, keeps what runs in the terminals: Claude and all others go on in the new window, with what
 they wrote. When you close the tab or RepoWatch the programs end too, after a question, so none of them stay behind.
 
+**Claude Code and Codex** that ran when RepoWatch was closed, or when the computer was turned off, go on with their session the next time,
+each in its own terminal. They start when you see that terminal, so that many of them do not take memory at once. When it is not known which
+session it was, the latest one of the folder is used.
+
 They run what other Linux terminals do, also Claude Code, Codex and editors such as vim. **Ask** can send to an agent that runs in
 one: the text is written there, and you press Enter.
 
