@@ -19,8 +19,12 @@
 
 #include "remotehost.h"
 #include "agentclient.h"
+#include "chatpage.h"
+#include "chatpanel.h"
 #include "config.h"
+#include "filelink.h"
 #include "mainwindow.h"
+#include "remotechat.h"
 #include "remotesource.h"
 #include "shell.h"
 #include "terminal.h"
@@ -31,6 +35,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QUrl>
 #include <QUuid>
 #ifdef Q_OS_LINUX
 #include <sys/socket.h>
@@ -45,7 +50,7 @@ constexpr int screenMs = 500; // It takes some time with much history, which the
 constexpr int goneMs = 25000; // Without a sign of life
 constexpr int comeBackMs = 15000;
 constexpr qint64 mostOnTheWay = 256 * 1024; // Then it gets how the terminal looks and not all that was written
-constexpr qsizetype largestMessage = 16 << 20;
+constexpr qsizetype largestMessage = 64 << 20; // With files for an agent
 constexpr int longestName = 60;
 
 #ifdef Q_OS_LINUX
@@ -325,6 +330,16 @@ void RemoteHost::update()
         for (const int id : ids) {
             sendScreen(client.get(), id);
         }
+        const auto isClosed = [&](const QString &id) {
+            return std::none_of(mPlaces.cbegin(), mPlaces.cend(), [&](const RemotePlace &place) { return place.id == id; });
+        };
+        client->open.removeIf([&](const auto &one) { return isClosed(one.key()); });
+        client->chats.removeIf([&](const QString &one) { return isClosed(one.section(u' ', 0, 0)); });
+        for (Workspace *tab : tabs) {
+            if (client->open.contains(tabIdFor(tab->file()))) {
+                shareChats(client.get(), tab);
+            }
+        }
     }
 }
 
@@ -380,7 +395,7 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
 {
     client->sinceAlive.start();
     qint32 id = 0;
-    if (handleTab(client, type, bytes) || type == MessageLink::Alive || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
+    if (handleTab(client, type, bytes) || handleChat(client, type, bytes) || type == MessageLink::Alive || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
         return; // It can have been closed meanwhile
     }
     Terminal *terminal = mKnown[id].terminal;
@@ -435,6 +450,11 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
         }
     } else if (type == MessageLink::Reset) {
         terminal->reset();
+    } else if (type == MessageLink::Close) {
+        if (QString program; readMessage(bytes, id, program)) {
+            panel->closeShared(terminal, program);
+            update();
+        }
     } else if (type == MessageLink::Link) {
         QString link;
         if (readMessage(bytes, id, link)) {
@@ -463,6 +483,7 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
             client->open[id].wasTaken(taken);
             const QVariantMap merged = client->open[id].merge(number, state, tab->shared());
             shared->take(merged);
+            shareChats(client, tab);
             for (const auto &one : std::as_const(mClients)) {
                 if (one->open.contains(id) && (one.get() != client || merged != state)) {
                     sendState(one.get(), id, merged);
@@ -477,10 +498,11 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
             client->open[id].wasTaken(number);
         }
     } else if (type == MessageLink::OpenTerminal) {
-        QString repo;
+        QString repo, agent, folder;
         Workspace *tab = nullptr;
-        if (readMessage(bytes, id, repo) && (tab = mWindow->workspaceFor(id, QString()))) {
-            if (Terminal *terminal = tab->terminals()->sharedFor(repo)) {
+        if (readMessage(bytes, id, repo, agent, folder) && (tab = mWindow->workspaceFor(id, QString()))) {
+            const bool isAgent = !AgentChat::nameOf(agent).isEmpty();
+            if (Terminal *terminal = isAgent ? tab->terminals()->startAgent(agent, repo, folder) : tab->terminals()->sharedFor(repo)) {
                 const int terminalId = idOf(terminal, tab->terminals());
                 tab->terminals()->noticeShown(terminal);
                 update();
@@ -513,10 +535,101 @@ void RemoteHost::openTab(Client *client, const QString &id)
     shared->tellNow(); // The others would not get it any more
     client->open.insert(id, {});
     sendState(client, id, shared->state());
+    client->agents.remove(id);
+    client->chats.removeIf([&](const QString &one) { return one.section(u' ', 0, 0) == id; });
+    for (const ChatPanel::Chat &chat : tab->chats()->chats()) {
+        SharedChat::of(chat.page->chat())->forget(client->link); // It can have been open before
+    }
+    shareChats(client, tab);
     for (const Repo *repo : tab->model()->repos()) {
         if (repo->hasState()) { // Otherwise it comes when it was read
             sendRepo(client, id, repo);
         }
+    }
+}
+
+void RemoteHost::shareChats(Client *client, Workspace *tab)
+{
+    const QString id = tabIdFor(tab->file());
+    const QList<ChatPanel::Chat> chats = tab->chats()->chats();
+    for (const ChatPanel::Chat &chat : chats) {
+        SharedChat *shared = SharedChat::of(chat.page->chat());
+        shared->add(client->link, id, chat.id);
+        if (client->chats.contains(id + u' ' + chat.id)) {
+            chat.page->start();
+            shared->watch(client->link);
+        }
+    }
+    Agents::State state = tab->agentsState();
+    const QList<TerminalPanel::Program> programs = tab->terminals()->programs();
+    for (const TerminalPanel::Program &program : programs) {
+        if (program.isAgent) {
+            state.waiting.append({nullptr, tr("%1 in the terminal %2").arg(program.name, program.place), QString(),
+                                  quint64(idOf(program.terminal, tab->terminals())), true});
+        }
+    }
+    if (const QByteArray bytes = packMessage(id, state); client->agents.value(id) != bytes) {
+        client->agents.insert(id, bytes);
+        client->link->sendLarge(MessageLink::AgentsNow, bytes, id + u" agents"_s);
+    }
+}
+
+bool RemoteHost::handleChat(Client *client, MessageLink::Type type, const QByteArray &bytes)
+{
+    QString id, chatId, text;
+    QByteArray values;
+    quint32 number = 0;
+    quint64 agent = 0;
+    bool isInTerminal = false;
+    if (type != MessageLink::WatchChat && type != MessageLink::ChatAction && type != MessageLink::ToAgent) {
+        return false;
+    }
+    Workspace *tab = readMessage(bytes, id) && !id.isEmpty() ? mWindow->workspaceFor(id, QString()) : nullptr;
+    if (!tab) {
+        return true;
+    } else if (type == MessageLink::ToAgent) {
+        if (readMessage(bytes, id, number, agent, isInTerminal, text)) {
+            sendTo(client, tab, number, agent, isInTerminal, text);
+        }
+        return true;
+    } else if (!readMessage(bytes, id, chatId, values)) {
+        return true;
+    } else if (type == MessageLink::WatchChat) {
+        client->chats.insert(id + u' ' + chatId);
+        if (const ChatPanel::Chat *chat = tab->chats()->find(chatId)) {
+            SharedChat::of(chat->page->chat())->forget(client->link); // What came before it was there is lost
+        }
+        shareChats(client, tab);
+        return true;
+    }
+    if (const ChatPanel::Chat *found = tab->chats()->find(chatId)) {
+        const ChatPanel::Chat chat = *found;
+        const QString link = SharedChat::of(chat.page->chat())->act(client->link, values);
+        if (const FileLink file = link.isEmpty() ? FileLink() : FileLink::find(QUrl::fromPercentEncoding(link.toUtf8()), {chat.folder, chat.repo}); !file.path.isEmpty()) {
+            client->link->send(MessageLink::File, file.path, qint32(file.line));
+        }
+    }
+    return true;
+}
+
+void RemoteHost::sendTo(Client *client, Workspace *tab, quint32 number, quint64 agent, bool isInTerminal, const QString &text)
+{
+    const auto done = [client, id = tabIdFor(tab->file()), number](Agents::Result result) { client->link->send(MessageLink::AgentTold, id, number, result == Agents::Taken); };
+    if (isInTerminal) {
+        Terminal *terminal = mKnown.value(int(agent)).terminal;
+        const bool isTaken = terminal && tab->terminals()->paste(terminal, text.trimmed());
+        done(isTaken ? Agents::Taken : Agents::NotTaken);
+        if (isTaken) {
+            client->link->send(MessageLink::Added, qint32(agent)); // The user presses Enter there
+        }
+        return;
+    }
+    const QList<Agents::Waiting> waiting = tab->agents()->waiting();
+    const auto one = std::find_if(waiting.cbegin(), waiting.cend(), [&](const Agents::Waiting &one) { return one.id == agent; });
+    if (one == waiting.cend()) {
+        done(Agents::NotTaken);
+    } else {
+        tab->agents()->send(*one, text, done);
     }
 }
 

@@ -21,8 +21,10 @@
 #define AGENTS_H
 
 #include "viewer.h"
+#include <QHash>
 #include <QJsonObject>
 #include <QThreadPool>
+#include <functional>
 
 class Workspace;
 class QLocalSocket;
@@ -41,12 +43,28 @@ public:
     ~Agents() override;
 
     struct Waiting {
-        QLocalSocket *socket;
+        QLocalSocket *socket; // nullptr on another computer
         QString name; // Such as "Claude in vesc_tool"
         QString folder;
+        quint64 id;
+        bool isInTerminal = false; // On another computer, and does not wait
     };
-    QList<Waiting> waiting() const { return mAllowed ? mWaiting : QList<Waiting>(); }
-    bool send(const Waiting &to, const QString &text); // False when it is not there any more
+    QList<Waiting> waiting() const { return mAllowed || mIsCopy ? mWaiting : QList<Waiting>(); }
+    enum Result { Taken, NotTaken, NotKnown }; // The last one when the connection to the other computer was lost
+    using Done = std::function<void(Result result)>;
+    void send(const Waiting &to, const QString &text, const Done &done); // Not taken when it is not there any more
+
+    // For the same tab in a window on another computer
+    struct State {
+        QList<Waiting> waiting;
+        QString lastAction;
+        QString connectText;
+        QString asked; // The one that wants to be allowed, or nothing
+        quint32 timesAsked = 0;
+    };
+    void take(const State &state); // This is only a copy then
+    void sent(quint32 number, Result result);
+    void disconnected(); // There is no answer any more
 
     bool allowed() const { return mAllowed; }
     void setAllowed(bool allowed);
@@ -66,6 +84,7 @@ public:
 
 signals:
     void changed(); // Who waits and what was done last
+    void sendWanted(quint32 number, const Agents::Waiting &to, const QString &text); // On the other computer
     void asked(const QString &name); // An agent that is not allowed yet
 
 private:
@@ -86,6 +105,12 @@ private:
     QList<QPointer<QLocalSocket>> mUnanswered; // Those of commands that take some time
     CancelFlag mClosed = std::make_shared<std::atomic_bool>(false);
     QString mLastAction;
+    bool mIsCopy = false;
+    QString mConnectText; // Of the other computer
+    QHash<quint32, Done> mSent; // There
+    quint32 mLastNumber = 0;
 };
+QDataStream &operator<<(QDataStream &stream, const Agents::State &state);
+QDataStream &operator>>(QDataStream &stream, Agents::State &state);
 
 #endif // AGENTS_H

@@ -18,11 +18,9 @@
     */
 
 #include "agentclient.h"
-#include "agentserver.h"
 #include "config.h"
 #include "diffview.h"
 #include "mainwindow.h"
-#include "remotehost.h"
 #include "remotesource.h"
 #include "remotetab.h"
 #include "searchdialog.h"
@@ -31,6 +29,7 @@
 #include "temprepo.h"
 #include "terminal.h"
 #include "terminalpanel.h"
+#include "twowindows.h"
 #include "viewer.h"
 #include "workspace.h"
 #include <QLabel>
@@ -39,19 +38,12 @@
 
 using namespace Qt::StringLiterals;
 
-// The repositories in the window on another computer. Both windows are in this process, and a script connects them instead of SSH.
-class TestRemoteRepos : public QObject
+// The repositories in the window on another computer
+class TestRemoteRepos : public QObject, private TwoWindows
 {
     Q_OBJECT
 
-private:
-    QTemporaryDir mDir;
     std::unique_ptr<TempRepo> mFirst, mSecond;
-    std::unique_ptr<MainWindow> mMain;
-    std::unique_ptr<RemoteTab> mTab;
-
-    Workspace *here() const { return mMain->workspaces()[0]; }
-    Workspace *there() const { return mTab->workspace(); }
     static QStringList files(const Workspace *tab, int repo = 0)
     {
         QStringList list;
@@ -74,39 +66,16 @@ private:
         const Location now = tab->viewer()->current();
         return now.repo ? now.repo->name() + u'/' + now.path + (now.wholeFile ? u" all"_s : QString()) + now.commit : QString();
     }
-    static void act(Workspace *tab) // As the user, who does not work in both at the same time
-    {
-        QTest::qWait(300);
-        QTest::mouseClick(tab->viewer()->view()->viewport(), Qt::LeftButton);
-    }
     static void open(Workspace *tab, const QString &file, bool whole = false, int repo = 0)
     {
         act(tab);
         tab->viewer()->open({tab->model()->repos()[repo], file, whole}, Viewer::Keep);
     }
-    void cut()
-    {
-        QFile file(mDir.path() + u"/pid"_s);
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        QProcess::execute(u"kill"_s, {QString::fromUtf8(file.readAll()).trimmed()});
-    }
 
 private slots:
     void initTestCase()
     {
-        for (const char *name : {"XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "HOME"}) {
-            qputenv(name, mDir.path().toUtf8());
-        }
-        qputenv("SHELL", "/bin/sh");
-        qputenv("PS1", "$ ");
-        QDir(mDir.path()).mkpath(u"bin"_s);
-        qputenv("PATH", mDir.path().toUtf8() + "/bin:" + qgetenv("PATH"));
-        QFile ssh(mDir.path() + u"/bin/ssh"_s);
-        QVERIFY(ssh.open(QIODevice::WriteOnly));
-        ssh.write("#!/bin/sh\necho $$ > " + mDir.path().toUtf8() + "/pid\nexec " PROGRAM " link\n");
-        ssh.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-        ssh.close();
-
+        QVERIFY(prepare());
         mFirst = std::make_unique<TempRepo>(u"first"_s);
         mFirst->write(u"src/long.cpp"_s, numbered(1, 3000));
         mFirst->write(u"src/other.cpp"_s, "int other = 1;\n");
@@ -118,24 +87,15 @@ private slots:
         mSecond->commit("Second start");
         mFirst->write(u"src/other.cpp"_s, "int other = 2;\n");
 
-        mMain = std::make_unique<MainWindow>();
-        new AgentServer(mMain.get());
-        mMain->host()->comesFromSsh = [](qintptr) { return true; };
-        mMain->host()->setAllowed(true);
-        mMain->resize(1200, 800);
-        mMain->show();
-        mMain->open({mFirst->path, mSecond->path});
+        openHere({mFirst->path, mSecond->path});
         QTRY_COMPARE(repos(here()).size(), 2);
         QTRY_COMPARE(files(here()), QStringList{u"Msrc/other.cpp"_s});
 
-        mTab = std::make_unique<RemoteTab>(RemoteTab::newState(u"ben@desk"_s));
-        mTab->resize(1000, 600);
-        mTab->show();
+        openThere();
     }
     void cleanupTestCase()
     {
-        mTab.reset();
-        mMain.reset();
+        closeBoth();
     }
 
     void sameAsThere()

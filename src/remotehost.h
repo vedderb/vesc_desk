@@ -83,6 +83,8 @@ private:
         QList<RemotePlace> places = {}; // The same for the tabs
         QHash<QString, SharedPeer> open = {}; // The tabs that it shows
         QHash<quint32, CancelFlag> questions = {}; // That are not answered yet
+        QSet<QString> chats = {}; // That it shows. They can come here before the tab has them.
+        QHash<QString, QByteArray> agents = {}; // The last state of the agents in each tab that it got
     };
     struct Known {
         QPointer<Terminal> terminal;
@@ -100,7 +102,10 @@ private:
     void sendOutput(int id, const QByteArray &bytes);
     void sendScreen(Client *client, int id); // When it needs one and can take it
     bool handleTab(Client *client, MessageLink::Type type, const QByteArray &bytes); // Whether it is about one
+    bool handleChat(Client *client, MessageLink::Type type, const QByteArray &bytes);
     void openTab(Client *client, const QString &id);
+    void shareChats(Client *client, Workspace *tab); // And the agents
+    void sendTo(Client *client, Workspace *tab, quint32 number, quint64 agent, bool isInTerminal, const QString &text);
     SharedTab *share(Workspace *tab);
     void sendState(Client *client, const QString &tab, const QVariantMap &state);
     void sendRepo(Client *client, const QString &tab, const Repo *repo);

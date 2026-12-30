@@ -259,22 +259,25 @@ With **Show in Network** on the work computer the other one lists it on its Home
 the names of the computer and of your user are sent to all computers in the network, but no names of repositories. It is off each time
 that RepoWatch starts. Anybody in the network can send such a name, so look at the question of SSH the first time that you open one.
 
-![The repositories and a terminal of another computer](doc/computer.png)
+![The repositories, a chat and a terminal of another computer](doc/computer.png)
 
-- **Everything is on the work computer**: the repositories, git and the terminals. The other one only shows them and copies nothing.
-- **Both windows show the same**: open files and where they are scrolled to, the lists, what is compared, comments and places. What
-  you do in one is in the other one right after that. Each has its own tab in front, and its own sizes and zoom.
+- **Everything is on the work computer**: the repositories, git, the terminals and the agents. The other one only shows them.
+- **Both windows show the same**: open files and where they are scrolled to, the lists, what is compared, comments, places and chats.
+  What you do in one is in the other one right after that. Each has its own tab in front, and its own sizes and zoom.
+- **Chats go on in either window.** You can write, answer questions, start and close them in both, and begin a message in one and
+  finish it in the other. Files and pictures that you add on the other computer are copied to the work computer, 32 MB for each
+  message, and are removed there when RepoWatch is closed.
 - **With a key it just connects.** Otherwise SSH asks for your password in the tab. RepoWatch does not keep it.
 - **It is the same terminal in both windows**, and everything runs on the work computer. A terminal can only have one size, which is
   that of the window you typed in last. In the other one there is empty space beside it, or a part of it can not be seen.
 - **When the connection is lost** the programs go on. All of it is gray until it is back, and then shows what is open on the work
-  computer and what was written meanwhile.
+  computer and what was written meanwhile. What you sent to an agent just before arrives then, and only once.
 - **Agents are kept out.** Only a RepoWatch that the SSH server of the computer started is let in, so that nothing but you presses
   Enter. That is for agents that use the commands of RepoWatch. It does not stop a program that runs as you and wants to get around
   it, for example one that can log in with SSH itself, as that one can change your files and run what it wants anyway.
 
-Not from the other computer yet: chats and the switches for agents, Markdown pages and the description of a pull request, and programs
-with windows, which open on the work computer. **Ask…** copies there and does not send. Both need the same version of RepoWatch.
+Not from the other computer yet: Markdown pages and the description of a pull request, and programs with windows, which open on the
+work computer. Chats are always at the right side there. Both need the same version of RepoWatch.
 
 ### The log
 

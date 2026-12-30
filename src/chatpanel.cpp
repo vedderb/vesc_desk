@@ -25,6 +25,7 @@
 #include "location.h"
 #include "menus.h"
 #include "partsplitter.h"
+#include "remotechat.h"
 #include "repo.h"
 #include "repomodel.h"
 #include "symbols.h"
@@ -40,6 +41,7 @@
 #include <QStackedWidget>
 #include <QToolButton>
 #include <QUrl>
+#include <QUuid>
 
 using namespace Qt::StringLiterals;
 
@@ -102,7 +104,11 @@ ChatPanel::ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *s
             mSplitter->place(); // The files are always there
         }
     });
-    connect(mTerminals, &TerminalPanel::guestDraggedAway, this, [this]() { setOpen(false); });
+    if (mTerminals) {
+        connect(mTerminals, &TerminalPanel::guestDraggedAway, this, [this]() { setOpen(false); });
+    } else {
+        mSide->hide(); // It is always at the right side
+    }
     setAtRight(true);
     showAgain();
     updateTabs();
@@ -124,10 +130,14 @@ int ChatPanel::find(const ChatPage *page) const
     return one == mChats.cend() ? -1 : int(one - mChats.cbegin());
 }
 
-ChatPage *ChatPanel::add(const QString &agent, const QString &repo, const QString &folder, const QString &session)
+ChatPage *ChatPanel::add(const QString &agent, const QString &repo, const QString &folder, const QString &session, const QString &id)
 {
-    auto *page = new ChatPage(agent, folder, mTab);
+    auto *copy = mTerminals ? nullptr : new RemoteChat(agent, folder);
+    auto *page = new ChatPage(copy ? copy : new AgentChat(agent, folder, mTab));
     page->chat()->setSession(session);
+    if (copy) {
+        connect(copy, &RemoteChat::wanted, this, [this, id](MessageLink::Type type, const QByteArray &bytes) { emit sendWanted(id, type, bytes); });
+    }
     connect(page->chat(), &AgentChat::attention, this, [this, page]() { point(page); });
     connect(page->chat(), &AgentChat::stateChanged, this, &ChatPanel::updateTabs);
     connect(page->chat(), &AgentChat::questionsChanged, this, &ChatPanel::updateTabs);
@@ -135,7 +145,7 @@ ChatPage *ChatPanel::add(const QString &agent, const QString &repo, const QStrin
     connect(page, &ChatPage::fileWanted, this, &ChatPanel::openFile);
     connect(page, &ChatPage::linkClicked, this, [this, page](const QString &link) { openLink(mChats.value(find(page)), link); });
     connect(page, &ChatPage::terminalWanted, this, [this, agent, repo, folder]() { emit terminalWanted(agent, repo, folder); });
-    mChats.append({page, repo, folder});
+    mChats.append({page, repo, folder, id});
     mStack->addWidget(page);
     mTabs->addTab(QString());
     updateTabs();
@@ -146,7 +156,7 @@ void ChatPanel::start(const QString &agent, const QString &repo, const QString &
 {
     ActionLog::add(u"chat"_s, {{u"agent"_s, agent}});
     emit started();
-    ChatPage *page = add(agent, repo, folder, QString());
+    ChatPage *page = add(agent, repo, folder, QString(), QUuid::createUuid().toString(QUuid::Id128));
     mTabs->setCurrentIndex(find(page));
     setOpen(true);
     page->setFocus();
@@ -173,7 +183,7 @@ void ChatPanel::remove(int index)
     mTabs->removeTab(index);
     updateTabs();
     if (mChats.isEmpty()) {
-        setOpen(false);
+        setOpen(false, hadFocus); // It can be closed in another window, while the user is somewhere else
     } else {
         currentChanged();
         if (hadFocus) {
@@ -219,7 +229,7 @@ void ChatPanel::updateTabs()
     for (int i = 0; i < mChats.size(); i++) {
         const Chat &chat = mChats[i];
         const AgentChat *agent = chat.page->chat();
-        asks = asks || !agent->questions().isEmpty();
+        asks = asks || agent->isAsking();
         isWorking = isWorking || chat.page->isBusy();
         mTabs->setTabText(i, QString(agent->name() + u" · "_s + nameOf(chat)).replace(u'&', "&&"_L1));
         QColor color;
@@ -269,6 +279,21 @@ bool ChatPanel::send(ChatPage *page, const QString &text)
     return true;
 }
 
+const ChatPanel::Chat *ChatPanel::find(const QString &id) const
+{
+    const auto one = std::find_if(mChats.cbegin(), mChats.cend(), [&](const Chat &chat) { return chat.id == id; });
+    return one == mChats.cend() ? nullptr : &*one;
+}
+
+void ChatPanel::connected()
+{
+    for (const Chat &chat : std::as_const(mChats)) {
+        if (auto *copy = qobject_cast<RemoteChat *>(chat.page->chat())) {
+            copy->connected();
+        }
+    }
+}
+
 QStringList ChatPanel::working() const
 {
     QStringList names;
@@ -291,6 +316,8 @@ void ChatPanel::openLink(const Chat &chat, const QString &link)
 {
     if (link.startsWith("http://"_L1) || link.startsWith("https://"_L1)) {
         QDesktopServices::openUrl(QUrl(link));
+    } else if (auto *copy = chat.page ? qobject_cast<RemoteChat *>(chat.page->chat()) : nullptr) {
+        copy->openLink(link); // Only the other computer knows the files
     } else if (const FileLink file = FileLink::find(QUrl::fromPercentEncoding(link.toUtf8()), {chat.folder, chat.repo}); !file.path.isEmpty()) {
         openFile(file.path, file.line);
     }
@@ -302,7 +329,7 @@ void ChatPanel::openFile(const QString &path, int line)
     const auto repos = mModel->repos();
     const bool isShownHere = std::any_of(repos.cbegin(), repos.cend(), [&](const Repo *repo) { return repo->contains(clean); });
     // The text of a link can say something else, and the program for the file can do more than show it
-    if (isShownHere || confirm(this, tr("Open a File"), tr("Open this file? It is not in a repository of this tab, so the program that the system has for it "
+    if (isShownHere || !mTerminals || confirm(this, tr("Open a File"), tr("Open this file? It is not in a repository of this tab, so the program that the system has for it "
                                                            "is started.\n%1").arg(visibleText(QDir::toNativeSeparators(clean))))) {
         emit fileWanted(clean, line);
     }
@@ -310,7 +337,7 @@ void ChatPanel::openFile(const QString &path, int line)
 
 // ---- Where it is ----
 
-void ChatPanel::setOpen(bool open)
+void ChatPanel::setOpen(bool open, bool giveFocus)
 {
     open = open && !mChats.isEmpty();
     if (open != mOpen) {
@@ -319,7 +346,7 @@ void ChatPanel::setOpen(bool open)
         setStyleProperty(mButton, "marked", false);
         if (open) {
             currentChanged();
-        } else {
+        } else if (giveFocus) {
             emit closed();
         }
         emit changed();
@@ -397,11 +424,13 @@ void ChatPanel::load(QSettings &settings)
     for (int i = 0; i < count; i++) {
         settings.setArrayIndex(i);
         if (const QString agent = settings.value(isOld ? "chat"_L1 : "agent"_L1).toString(); !AgentChat::nameOf(agent).isEmpty()) {
-            add(agent, settings.value("repository"_L1).toString(), settings.value("folder"_L1).toString(), settings.value("session"_L1).toString())
-                ->setDraft(settings.value("draft"_L1).toString());
+            const QString id = settings.value("id"_L1).toString();
+            add(agent, settings.value("repository"_L1).toString(), settings.value("folder"_L1).toString(), settings.value("session"_L1).toString(),
+                id.isEmpty() || find(id) ? QUuid::createUuid().toString(QUuid::Id128) : id)->setDraft(settings.value("draft"_L1).toString());
         }
     }
     settings.endArray();
+    takeDrafts(settings);
     mSplitter->setPart(settings.value("chatWidth"_L1, mSplitter->part()).toDouble());
     setAtRight(settings.value("chatAtRight"_L1, true).toBool());
     mTabs->setCurrentIndex(qBound(0, settings.value("chat"_L1, 0).toInt(), qMax(0, mTabs->count() - 1)));
@@ -422,7 +451,55 @@ void ChatPanel::save(QSettings &settings) const
         settings.setValue("repository"_L1, mChats[i].repo);
         settings.setValue("folder"_L1, mChats[i].folder);
         settings.setValue("session"_L1, mChats[i].page->chat()->session());
-        settings.setValue("draft"_L1, mChats[i].page->draft());
+        settings.setValue("id"_L1, mChats[i].id);
     }
     settings.endArray();
+    settings.remove("drafts"_L1);
+    for (const Chat &chat : mChats) {
+        if (!chat.page->draft().isEmpty()) {
+            settings.setValue(u"drafts/"_s + chat.id, chat.page->draft());
+        }
+    }
+}
+
+void ChatPanel::takeDrafts(const QSettings &settings)
+{
+    for (const Chat &chat : std::as_const(mChats)) {
+        const QString key = u"drafts/"_s + chat.id;
+        if (const QString draft = settings.value(key).toString(); settings.contains(key) && draft != chat.page->draft()) {
+            chat.page->setDraft(draft);
+        }
+    }
+}
+
+void ChatPanel::take(QSettings &settings)
+{
+    QList<Chat> wanted;
+    QStringList agents;
+    const int count = settings.beginReadArray("chats"_L1);
+    for (int i = 0; i < count; i++) {
+        settings.setArrayIndex(i);
+        if (const QString agent = settings.value("agent"_L1).toString(); !AgentChat::nameOf(agent).isEmpty()) {
+            wanted.append({nullptr, settings.value("repository"_L1).toString(), settings.value("folder"_L1).toString(), settings.value("id"_L1).toString()});
+            agents.append(agent);
+        }
+    }
+    settings.endArray();
+    for (int i = int(mChats.size()) - 1; i >= 0; i--) {
+        if (std::none_of(wanted.cbegin(), wanted.cend(), [&](const Chat &chat) { return chat.id == mChats[i].id; })) {
+            remove(i);
+        }
+    }
+    for (int i = 0; i < wanted.size(); i++) {
+        if (!find(wanted[i].id)) {
+            add(agents[i], wanted[i].repo, wanted[i].folder, QString(), wanted[i].id);
+        }
+        mTabs->moveTab(find(find(wanted[i].id)->page), i);
+    }
+    for (const Chat &chat : std::as_const(mChats)) {
+        if (!settings.contains(u"drafts/"_s + chat.id) && !chat.page->draft().isEmpty()) {
+            chat.page->setDraft(QString()); // It was sent
+        }
+    }
+    takeDrafts(settings);
 }

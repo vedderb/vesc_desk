@@ -29,7 +29,7 @@
 // "repowatch link" here with SSH, which only connects its input and output to the local socket. So SSH does all that has to do with
 // who may connect, and no other port is open. The first thing in each direction is a line with JSON, and then messages come.
 
-constexpr int linkVersion = 2; // Both have to have the same one
+constexpr int linkVersion = 3; // Both have to have the same one
 constexpr char linkStart[] = "\nrepowatch link\n"; // What the shell there writes before it is not for us
 
 QString linkProgram(); // A link to this program, at a place that the other computer knows
@@ -71,6 +71,12 @@ public:
         Repository, // RemoteState, when something in it changes
         Answer, // To a question
         File, // That a link in a terminal is for
+        ChatHead, // What there is to know about a chat besides what was said, see SharedChat
+        ChatEntries, // What was said
+        ChatQuestions, // That the user has to answer
+        ChatTaken, // What the user wrote
+        AgentsNow, // Agents::State of a tab
+        AgentTold, // Whether it took what was sent to it
         // In both directions
         State, // What is open in a tab, see SharedPeer
         StateTaken, // Its number
@@ -88,6 +94,10 @@ public:
         Question, // See RemoteSource
         Cancel, // A question
         Link, // The user clicked it in a terminal
+        Close, // A terminal
+        WatchChat, // Everything in it from now on
+        ChatAction, // RemoteChat::Action
+        ToAgent, // One that waits, or runs in a terminal
         Alive // Again and again
     };
 

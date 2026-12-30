@@ -42,6 +42,7 @@ if(UNIX)
         src/chatentries.cpp src/chatentries.h
         src/chatpage.cpp src/chatpage.h
         src/chatpanel.cpp src/chatpanel.h
+        src/remotechat.cpp src/remotechat.h
         src/filelink.cpp src/filelink.h
         src/nearby.cpp src/nearby.h
         src/partsplitter.cpp src/partsplitter.h
@@ -145,7 +146,7 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     set(tests git highlight actionlog search reposet live window page agents)
     if(UNIX)
-        list(APPEND tests terminal chat remote remoterepos)
+        list(APPEND tests terminal chat remote remoterepos remotechat)
     endif()
     foreach(test ${tests})
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
@@ -174,11 +175,11 @@ if(BUILD_TESTING)
     if(UNIX)
         add_executable(fakeagent tests/fakeagent.cpp) # Instead of a coding agent
         target_link_libraries(fakeagent PRIVATE Qt6::Core)
-        foreach(user test_chat picture)
+        foreach(user test_chat test_remotechat picture)
             target_compile_definitions(${user} PRIVATE FAKE_AGENT="$<TARGET_FILE:fakeagent>")
             add_dependencies(${user} fakeagent)
         endforeach()
-        foreach(user test_remote test_remoterepos picture)
+        foreach(user test_remote test_remoterepos test_remotechat picture)
             target_compile_definitions(${user} PRIVATE PROGRAM="$<TARGET_FILE:${PROGRAM}>")
             add_dependencies(${user} ${PROGRAM})
         endforeach()

@@ -20,6 +20,7 @@
 #ifndef CHATPANEL_H
 #define CHATPANEL_H
 
+#include "remotelink.h"
 #include <QWidget>
 
 class ChatPage;
@@ -40,18 +41,20 @@ class ChatPanel : public QWidget
     Q_OBJECT
 
 public:
-    ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *splitter, TerminalPanel *terminals); // The splitter has the files
+    // The splitter has the files. Without terminals the agents run on another computer, where those are too.
+    ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *splitter, TerminalPanel *terminals);
     ~ChatPanel() override;
 
     QToolButton *button() const { return mButton; } // Shows and hides the panel. It is for another place, where it is always seen.
     void load(QSettings &settings); // When the repositories are there
     void save(QSettings &settings) const;
+    void take(QSettings &settings); // Which chats there are and what is written in them, from a window on another computer
 
     void start(const QString &agent, const QString &repo, const QString &folder); // In a new chat, for claude or codex
     void removeRepo(const Repo *repo); // Not a chat that works
     bool isEmpty() const { return mChats.isEmpty(); }
     bool isOpen() const { return mOpen; }
-    void setOpen(bool open); // Only with a chat in it
+    void setOpen(bool open, bool giveFocus = true); // Only with a chat in it
     void toggle(); // With the keyboard: also goes to the chat when it is open already
     void showAgain(); // With other colors or another size of the text
 
@@ -59,10 +62,13 @@ public:
         ChatPage *page;
         QString repo; // Its path, empty when it is for none
         QString folder;
+        QString id; // Stays the same, also in the window on another computer
     };
     const QList<Chat> &chats() const { return mChats; } // As the tabs
     QString nameOf(const Chat &chat) const; // Of its repository or folder
     bool send(ChatPage *page, const QString &text); // False when it is gone or not ready
+    const Chat *find(const QString &id) const;
+    void connected(); // To the other computer, also when it was before
     QStringList working() const; // Such as "Claude in kettle"
     bool mayRestart(); // Asks when some are working, as the program that replaces this one starts them again
 
@@ -72,9 +78,11 @@ signals:
     void fileWanted(const QString &path, int line); // 0 for no line
     void terminalWanted(const QString &agent, const QString &repo, const QString &folder); // Instead of a chat
     void closed(); // The focus has to go somewhere else
+    void sendWanted(const QString &chat, MessageLink::Type type, const QByteArray &bytes); // To the computer where it runs
 
 private:
-    ChatPage *add(const QString &agent, const QString &repo, const QString &folder, const QString &session);
+    ChatPage *add(const QString &agent, const QString &repo, const QString &folder, const QString &session, const QString &id);
+    void takeDrafts(const QSettings &settings);
     void close(int index); // Asks when it is working
     void remove(int index);
     void currentChanged();
@@ -92,7 +100,7 @@ private:
     const RepoModel *mModel;
     const QString mTab;
     PartSplitter *mSplitter;
-    TerminalPanel *mTerminals;
+    TerminalPanel *mTerminals; // nullptr for another computer
     QBoxLayout *mBar;
     QToolButton *mButton;
     TabBar *mTabs;

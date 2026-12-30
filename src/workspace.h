@@ -84,6 +84,8 @@ public:
     QVariantMap shared(); // What is open, for the same tab in a window on another computer
     void setShared(const QVariantMap &state);
     static bool isShared(const QString &key); // Of the settings
+    Agents::State agentsState() const; // For the same window
+    void takeAgents(const Agents::State &state);
     void showFile(const QString &path, int line); // From a terminal. One in no repository gets a tab or another program.
     void readSet(bool all); // The file with the repositories, and also those that the user removed when it is opened by name
     void saveAll() override;
@@ -105,14 +107,15 @@ public:
     void showDescription();
     void ask(); // An agent, about what is open
     PageTab *description() const { return mDescription; } // When it is open
-    TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows and for another computer, as the next one
-    ChatPanel *chats() const { return mChats; }
+    TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows and for another computer
+    ChatPanel *chats() const { return mChats; } // Nothing on Windows
 
 signals:
     void stateChanged(); // Something in shared()
     void repoChanged(Repo *repo); // It was read again
     void placesShown(); // By an agent or from a search
-    void terminalWanted(const QString &repo); // On the other computer. Without a repository they are shown or hidden.
+    void terminalWanted(const QString &repo, const QString &agent = QString(), const QString &folder = QString()); // On the other computer, and to start
+                                                         // the agent in it. Without any of them the terminals are shown or hidden.
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -125,6 +128,7 @@ private:
     void connectParts();
     void makeCommands();
     void load();
+    void loadAgents();
     void loadChoices();
     void loadRepos();
     void loadList(); // Which one is shown at the left
@@ -144,6 +148,7 @@ private:
     void addShowInFiles(QMenu *menu, Repo *repo, const QString &file);
     void showFolderMenu(Repo *repo, const QString &path, const QPoint &pos);
     void toggleChat(); // Starts one when there is none
+    void startAgent(const QString &agent, const QString &repo, const QString &folder); // In a terminal
     void showRepoMenu(Repo *repo, const QPoint &pos);
     Repo *shownRepo() const;
     void showListMenu(Repo *repo, const QList<Branch> &branches); // What the list has, and in which order
@@ -201,6 +206,8 @@ private:
     QPushButton *mAllowAgents;
     QPushButton *mAllowPictures; // Only for when agents are allowed
     QLabel *mAgentStatus;
+    quint32 mTimesAsked = 0;
+    QString mAskedName;
     QWidget *mAskedBar; // When an agent that is not allowed yet wants something
     QLabel *mAsked;
     PlacesPanel *mPlaces;

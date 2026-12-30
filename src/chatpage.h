@@ -21,7 +21,6 @@
 #define CHATPAGE_H
 
 #include "agentchat.h"
-#include <QElapsedTimer>
 #include <QPlainTextEdit>
 #include <QSet>
 #include <QTimer>
@@ -72,7 +71,7 @@ class ChatPage : public QWidget
     Q_OBJECT
 
 public:
-    ChatPage(const QString &agent, const QString &folder, const QString &tab, QWidget *parent = nullptr);
+    explicit ChatPage(AgentChat *chat, QWidget *parent = nullptr); // Which belongs to this then
 
     AgentChat *chat() const { return mChat; }
     void start(); // When it is seen for the first time
@@ -101,6 +100,8 @@ private:
     void sendDraft();
     void attach(const QMimeData *data);
     void attachFiles(const QStringList &files);
+    bool mayAttach(const QString &file); // To a chat on another computer
+    void tell(const QString &title, const QString &text);
     void updateAttached();
     void updateState();
     void updateNotice();
@@ -140,7 +141,6 @@ private:
     QBoxLayout *mOptions;
     QLabel *mWorking, *mContext;
     QPushButton *mStop, *mSend;
-    QElapsedTimer mSince;
     QTimer mWorkingTimer;
 };
 

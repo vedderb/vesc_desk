@@ -320,6 +320,15 @@ Terminal *TerminalPanel::addShared(const Terminal *terminal)
     return mPages[index + 1].terminal;
 }
 
+void TerminalPanel::closeShared(const Terminal *terminal, const QString &program)
+{
+    const int index = find(terminal);
+    const QString now = index < 0 ? QString() : programIn(mPages[index]);
+    if (now.isEmpty() || now == program) {
+        remove(index);
+    }
+}
+
 Terminal *TerminalPanel::sharedFor(const QString &repo)
 {
     if (mPages.isEmpty()) {
@@ -699,7 +708,7 @@ void TerminalPanel::showAgents()
     popupBelow(menu, mAgent);
 }
 
-void TerminalPanel::startAgent(const QString &agent, const QString &repo, const QString &folder)
+Terminal *TerminalPanel::startAgent(const QString &agent, const QString &repo, const QString &folder)
 {
     emit agentStarted();
     int index = findUntouched(folder);
@@ -718,6 +727,7 @@ void TerminalPanel::startAgent(const QString &agent, const QString &repo, const 
     setOpen(true);
     currentChanged();
     mStack->currentWidget()->setFocus();
+    return mPages[index].terminal;
 }
 
 void TerminalPanel::openAt(const Repo *repo)

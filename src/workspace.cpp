@@ -112,8 +112,8 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent, const std::share
 #ifdef HAS_TERMINAL
     if (mTerminals) {
         mTerminals->load(mSettings);
-        mChats->load(mSettings);
     }
+    mChats->load(mSettings);
 #endif
     mLoading = false;
     readSet(mSettings.value("openAll"_L1).toBool());
@@ -141,40 +141,44 @@ Workspace::~Workspace()
     qDeleteAll(findChildren<Repo *>()); // This also stops git, so that the pools do not have to wait
 }
 
-// Below what is there until now, or around it. Those of another computer are not in here.
+// And the chats, with what is there until now. The terminals of another computer are not in here.
 QWidget *Workspace::makeTerminals()
 {
 #ifdef HAS_TERMINAL
     if (isLocal()) {
-        auto *upper = new QSplitter(Qt::Vertical);
         mTerminals = new TerminalPanel(&mModel);
         mTerminals->setTab(tabIdFor(file()));
         connect(mTerminals, &TerminalPanel::agentStarted, this, [this]() { mAllowAgents->setChecked(true); });
-        mTerminals->setSplitter(upper);
-        auto *files = new PartSplitter(0.36);
-        files->addWidget(mSplitter);
-        mChats = new ChatPanel(&mModel, tabIdFor(file()), files, mTerminals);
-        connect(mChats->button(), &QToolButton::clicked, this, &Workspace::toggleChat);
-        connect(mChats, &ChatPanel::started, this, [this]() { mAllowAgents->setChecked(true); });
-        connect(mChats, &ChatPanel::changed, this, &Workspace::saveSoon);
-        connect(mChats, &ChatPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
-        connect(mChats, &ChatPanel::fileWanted, this, &Workspace::showFile);
-        connect(mChats, &ChatPanel::terminalWanted, mTerminals, &TerminalPanel::startAgent);
-        connect(mTerminals, &TerminalPanel::chatWanted, mChats, &ChatPanel::start);
-        mTerminals->addButton(mChats->button());
-        upper->addWidget(files);
-        upper->addWidget(mTerminals);
-        upper->setStretchFactor(0, 1);
-        upper->setChildrenCollapsible(false);
-        upper->handle(1)->setEnabled(false);
-        connect(upper, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
-        connect(mTerminals, &TerminalPanel::changed, this, &Workspace::saveSoon);
-        connect(mTerminals, &TerminalPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
-        connect(mTerminals, &TerminalPanel::fileWanted, this, &Workspace::showFile);
-        return upper;
     }
-#endif
+    auto *files = new PartSplitter(0.36);
+    files->addWidget(mSplitter);
+    mChats = new ChatPanel(&mModel, tabIdFor(file()), files, mTerminals);
+    connect(mChats->button(), &QToolButton::clicked, this, &Workspace::toggleChat);
+    connect(mChats, &ChatPanel::started, this, [this]() { mAllowAgents->setChecked(true); });
+    connect(mChats, &ChatPanel::changed, this, &Workspace::saveSoon);
+    connect(mChats, &ChatPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
+    connect(mChats, &ChatPanel::fileWanted, this, &Workspace::showFile);
+    connect(mChats, &ChatPanel::terminalWanted, this, &Workspace::startAgent);
+    if (!mTerminals) {
+        return files;
+    }
+    auto *upper = new QSplitter(Qt::Vertical);
+    mTerminals->setSplitter(upper);
+    connect(mTerminals, &TerminalPanel::chatWanted, mChats, &ChatPanel::start);
+    mTerminals->addButton(mChats->button());
+    upper->addWidget(files);
+    upper->addWidget(mTerminals);
+    upper->setStretchFactor(0, 1);
+    upper->setChildrenCollapsible(false);
+    upper->handle(1)->setEnabled(false);
+    connect(upper, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
+    connect(mTerminals, &TerminalPanel::changed, this, &Workspace::saveSoon);
+    connect(mTerminals, &TerminalPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
+    connect(mTerminals, &TerminalPanel::fileWanted, this, &Workspace::showFile);
+    return upper;
+#else
     return mSplitter;
+#endif
 }
 
 QWidget *Workspace::makeLeft()
@@ -222,13 +226,15 @@ QWidget *Workspace::makeLeft()
     mAllowAgents = new QPushButton(tr("Agents"));
     mAllowAgents->setAccessibleName(mAllowAgents->text());
     mAllowAgents->setCheckable(true);
-    mAllowAgents->setToolTip(tr("Agents: let those on this computer see what is open here and show you places in this window"));
+    mAllowAgents->setToolTip(isLocal() ? tr("Agents: let those on this computer see what is open here and show you places in this window")
+                                       : tr("Agents: let those on the other computer see what is open and show you places"));
     mAllowPictures = new QPushButton;
     mAllowPictures->setAccessibleName(tr("Pictures"));
     mAllowPictures->setCheckable(true);
     mAllowPictures->setEnabled(false); // Always there, so that nothing moves
-    mAllowPictures->setToolTip(tr("Pictures: let agents also take pictures of this window, so that you can talk about what you see. For this Agents has to be on.\n"
-                                  "They show everything in it while this tab is open, also comments that you did not send."));
+    mAllowPictures->setToolTip(tr("Pictures: let agents also take pictures of %1, so that you can talk about what you see. For this Agents has to be on.\n"
+                                  "They show everything in it while this tab is open, also comments that you did not send.")
+                               .arg(isLocal() ? tr("this window") : tr("the window on the other computer")));
     mAgentStatus = new QLabel;
     mAgentStatus->setObjectName(u"agents"_s);
     mAgentStatus->setContentsMargins(6, 2, 6, 2);
@@ -251,8 +257,6 @@ QWidget *Workspace::makeLeft()
     leftBar->addWidget(mFollow);
     leftBar->addWidget(mAllowAgents);
     leftBar->addWidget(mAllowPictures);
-    mAllowAgents->setVisible(isLocal()); // They run where the repositories are
-    mAllowPictures->setVisible(isLocal());
     QSizePolicy policy = mFollow->sizePolicy();
     policy.setRetainSizeWhenHidden(true); // It is not for all lists, but the others stay where they are
     mFollow->setSizePolicy(policy);
@@ -441,6 +445,8 @@ void Workspace::connectParts()
     });
     connect(mAgents, &Agents::changed, this, &Workspace::updateAgents);
     connect(mAgents, &Agents::asked, this, [this](const QString &name) {
+        mAskedName = name;
+        mTimesAsked++;
         mAsked->setText(tr("%1 wants to see what is open here and to show you places.").arg(name));
         mAskedBar->show();
         emit attention(false);
@@ -527,9 +533,7 @@ void Workspace::makeCommands()
     menu.add(u"commits"_s, tr("Review Commits"), Qt::CTRL | Qt::Key_R, [this]() { showList(mList == Review ? Changes : Review); });
 #ifdef HAS_TERMINAL
     menu.add(u"terminal"_s, tr("Terminal"), Qt::Key_F12, [this]() { mTerminals ? mTerminals->toggle() : emit terminalWanted(QString()); });
-    if (isLocal()) {
-        menu.add(u"comment"_s, tr("Chat with an Agent"), Qt::SHIFT | Qt::Key_F12, [this]() { toggleChat(); });
-    }
+    menu.add(u"comment"_s, tr("Chat with an Agent"), Qt::SHIFT | Qt::Key_F12, [this]() { toggleChat(); });
 #endif
     QAction *follow = menu.add(u"eye"_s, tr("Follow Changes"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
     follow->setCheckable(true);
@@ -576,7 +580,7 @@ void Workspace::ask()
         mDescription->ask(this);
         return;
     }
-    auto *dialog = new AskDialog(isLocal() ? mAgents : nullptr, mTerminals, mChats, mViewer, mPlaces->places(), mWish, this);
+    auto *dialog = new AskDialog(mAgents, mTerminals, mChats, mViewer, mPlaces->places(), mWish, this);
     connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) {
         mWish = wish;
         saveSoon();
@@ -613,14 +617,28 @@ void Workspace::toggleChat()
 void Workspace::cancelCommand()
 {
 #ifdef HAS_TERMINAL
-    mTerminals->cancelCommand();
+    if (mTerminals) {
+        mTerminals->cancelCommand();
+    }
+#endif
+}
+
+void Workspace::startAgent([[maybe_unused]] const QString &agent, [[maybe_unused]] const QString &repo, [[maybe_unused]] const QString &folder)
+{
+#ifdef HAS_TERMINAL
+    if (mTerminals) {
+        mTerminals->startAgent(agent, repo, folder);
+    } else {
+        mAllowAgents->setChecked(true);
+        emit terminalWanted(repo, agent, folder);
+    }
 #endif
 }
 
 bool Workspace::hasAgents() const
 {
 #ifdef HAS_TERMINAL
-    const auto programs = mTerminals->programs();
+    const auto programs = mTerminals ? mTerminals->programs() : QList<TerminalPanel::Program>();
     if (!mChats->isEmpty() || std::any_of(programs.cbegin(), programs.cend(), [](const TerminalPanel::Program &program) { return program.isAgent; })) {
         return true;
     }
@@ -796,7 +814,9 @@ void Workspace::updateAgents()
     mAllowAgents->setChecked(mAgents->allowed());
     QStringList names;
     for (const Agents::Waiting &waiting : mAgents->waiting()) {
-        names.append(waiting.name);
+        if (!waiting.isInTerminal) {
+            names.append(waiting.name);
+        }
     }
     QStringList lines;
     if (!names.isEmpty()) {
@@ -854,10 +874,15 @@ void Workspace::changeFile(int step)
 void Workspace::load()
 {
     mSplitter->restore(mSettings.value("splitter"_L1).toByteArray());
-    mAllowPictures->setChecked(mSettings.value("pictures"_L1, false).toBool());
-    mAllowAgents->setChecked(mSettings.value("agents"_L1, false).toBool());
+    loadAgents();
     loadChoices();
     loadRepos();
+}
+
+void Workspace::loadAgents()
+{
+    mAllowPictures->setChecked(mSettings.value("pictures"_L1, false).toBool());
+    mAllowAgents->setChecked(mSettings.value("agents"_L1, false).toBool());
 }
 
 void Workspace::loadChoices()
@@ -919,13 +944,13 @@ void Workspace::loadRepos()
 
 // ---- The same tab in a window on another computer ----
 
-// Not how large the parts are, and nothing about agents and terminals
+// Not how large the parts are, nothing about terminals, and not the sessions of the agents, which only go on where they are
 bool Workspace::isShared(const QString &key)
 {
-    static const QSet<QString> groups{u"before"_s, u"comments"_s, u"currentTab"_s, u"files"_s, u"find"_s, u"findOpen"_s, u"folders"_s, u"follow"_s,
-        u"followBefore"_s, u"history"_s, u"historyIndex"_s, u"markdownSides"_s, u"olderHours"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s,
+    static const QSet<QString> groups{u"agents"_s, u"before"_s, u"chats"_s, u"comments"_s, u"currentTab"_s, u"drafts"_s, u"files"_s, u"find"_s, u"findOpen"_s, u"folders"_s, u"follow"_s,
+        u"followBefore"_s, u"history"_s, u"historyIndex"_s, u"markdownSides"_s, u"olderHours"_s, u"pictures"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s,
         u"repositories"_s, u"reviewed"_s, u"reviewing"_s, u"search"_s, u"sides"_s, u"sortByName"_s, u"tabs"_s, u"untracked"_s, u"wish"_s};
-    return groups.contains(key.section(u'/', 0, 0));
+    return groups.contains(key.section(u'/', 0, 0)) && !(key.startsWith("chats/"_L1) && key.endsWith("/session"_L1));
 }
 
 QVariantMap Workspace::shared()
@@ -987,6 +1012,15 @@ void Workspace::setShared(const QVariantMap &state)
             loadRepos();
             mUpdatingTree = false;
         }
+        if (isWanted({u"agents"_s, u"pictures"_s})) {
+            loadAgents();
+        }
+#ifdef HAS_TERMINAL
+        if (isWanted({u"chats"_s, u"drafts"_s})) {
+            mChats->take(mSettings);
+            mChats->save(mSettings); // The sessions are only known here
+        }
+#endif
         if (isWanted({u"tabs"_s, u"currentTab"_s})) {
             hideDescription();
         }
@@ -1008,6 +1042,22 @@ void Workspace::setShared(const QVariantMap &state)
     }
 #endif
     emit titleChanged();
+}
+
+Agents::State Workspace::agentsState() const
+{
+    return {mAgents->waiting(), mAgents->lastAction(), mAgents->connectText(), mAskedBar->isHidden() ? QString() : mAskedName, mTimesAsked};
+}
+
+void Workspace::takeAgents(const Agents::State &state)
+{
+    mAgents->take(state);
+    if (state.asked.isEmpty()) {
+        mAskedBar->hide();
+    } else if (state.timesAsked != mTimesAsked) {
+        emit mAgents->asked(state.asked);
+    }
+    mTimesAsked = state.timesAsked;
 }
 
 // What is open in the window. The repositories are in the list already.
@@ -1080,8 +1130,8 @@ void Workspace::saveSession()
 #ifdef HAS_TERMINAL
     if (mTerminals) {
         mTerminals->save(mSettings);
-        mChats->save(mSettings);
     }
+    mChats->save(mSettings);
 #endif
 
     mSettings.remove("tabs"_L1);
@@ -1214,8 +1264,8 @@ void Workspace::colorsChanged()
 #ifdef HAS_TERMINAL
     if (mTerminals) {
         mTerminals->colorsChanged();
-        mChats->showAgain();
     }
+    mChats->showAgain();
 #endif
     updateSymbols();
     updateFolders();
@@ -1441,8 +1491,8 @@ void Workspace::removeRepo(Repo *repo)
 #ifdef HAS_TERMINAL
     if (mTerminals) {
         mTerminals->removeRepo(repo);
-        mChats->removeRepo(repo);
     }
+    mChats->removeRepo(repo);
 #endif
     if (mReview->repo() == repo) {
         hideDescription();
@@ -1796,21 +1846,19 @@ void Workspace::showRepoMenu(Repo *repo, const QPoint &pos)
             mTerminals ? mTerminals->openAt(guarded) : emit terminalWanted(guarded->path());
         }
     });
-    if (isLocal()) {
-        QAction *chat = menu->addAction(tr("Chat with Claude"), this, [this, guarded]() {
+    QAction *chat = menu->addAction(tr("Chat with Claude"), this, [this, guarded]() {
+        if (guarded) {
+            mChats->start(u"claude"_s, guarded->path(), guarded->path());
+        }
+    });
+    chat->setToolTip(tr("In a panel where you see what it does and answer its questions. Agents is turned on for it."));
+    for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
+        QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
             if (guarded) {
-                mChats->start(u"claude"_s, guarded->path(), guarded->path());
+                startAgent(agent, guarded->path(), guarded->path());
             }
         });
-        chat->setToolTip(tr("In a panel where you see what it does and answer its questions. Agents is turned on for it."));
-        for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
-            QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
-                if (guarded) {
-                    mTerminals->startAgent(agent, guarded->path(), guarded->path());
-                }
-            });
-            start->setToolTip(tr("In a terminal, where it knows how to show you things in this window. Agents is turned on for it."));
-        }
+        start->setToolTip(tr("In a terminal, where it knows how to show you things in this window. Agents is turned on for it."));
     }
 #endif
     if (isLocal()) {

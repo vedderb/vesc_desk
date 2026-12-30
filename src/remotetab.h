@@ -100,7 +100,8 @@ private:
     void fillTabs();
     void select(int id, bool byUser = true);
     void showCurrent(bool byUser = false);
-    void askForTerminal(MessageLink::Type type, const QString &tab, const QString &repo); // Or for another one beside the current one
+    void askForTerminal(MessageLink::Type type, const QString &tab, const QString &repo, const QString &agent = QString(),
+                        const QString &folder = QString()); // Or for another one beside the current one
     void showHint();
     bool hasKeyboard() const; // And not only the last time that this tab was in front
     void giveKeyboard(QWidget *widget, bool now);
@@ -108,12 +109,15 @@ private:
     void removeTerminals();
     void step(int by);
     void add();
+    void closeTerminal(int index); // Asks when something runs in it
+    void showButton(); // For the chats of the tab in front
 
     QString mFile;
     QString mId; // For the other program, also when it connects again
     QString mAddress;
     TabBar *mPlaceTabs;
     QToolButton *mButton;
+    QWidget *mButtons; // It, and the one for the chats of each tab
     TabBar *mTabs; // The terminals of the one in front
     QToolButton *mAdd;
     QLabel *mState;

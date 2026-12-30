@@ -212,22 +212,70 @@ void Agents::sayRestart()
     }
 }
 
-bool Agents::send(const Waiting &to, const QString &text)
+void Agents::send(const Waiting &to, const QString &text, const Done &done)
 {
-    if (!mAllowed) {
-        return false;
+    if (mIsCopy) {
+        mSent.insert(++mLastNumber, done);
+        emit sendWanted(mLastNumber, to, text);
+        return;
     }
-    for (qsizetype i = 0; i < mWaiting.size(); i++) {
+    for (qsizetype i = 0; mAllowed && i < mWaiting.size(); i++) {
         if (mWaiting[i].socket == to.socket) {
             const Waiting waiting = mWaiting.takeAt(i);
             answer(waiting.socket, true, text + u"\n\nTo get what the user sends next, run this in the background again:\n%1\n"_s
                    .arg(command(u"wait"_s)));
             setLastAction(tr("%1 got your request").arg(waiting.name));
             emit changed();
-            return true;
+            done(Taken);
+            return;
         }
     }
-    return false;
+    done(NotTaken);
+}
+
+void Agents::take(const State &state)
+{
+    mIsCopy = true;
+    mWaiting = state.waiting;
+    mLastAction = state.lastAction;
+    mConnectText = state.connectText;
+    emit changed();
+}
+
+void Agents::sent(quint32 number, Result result)
+{
+    if (const Done done = mSent.take(number)) {
+        done(result);
+    }
+}
+
+void Agents::disconnected()
+{
+    const QList<quint32> numbers = mSent.keys();
+    for (const quint32 number : numbers) {
+        sent(number, NotKnown);
+    }
+}
+
+QDataStream &operator<<(QDataStream &stream, const Agents::State &state)
+{
+    stream << state.lastAction << state.connectText << state.asked << state.timesAsked << qint32(state.waiting.size());
+    for (const Agents::Waiting &one : state.waiting) {
+        stream << one.name << one.folder << one.id << one.isInTerminal;
+    }
+    return stream;
+}
+
+QDataStream &operator>>(QDataStream &stream, Agents::State &state)
+{
+    qint32 count = 0;
+    stream >> state.lastAction >> state.connectText >> state.asked >> state.timesAsked >> count;
+    for (qint32 i = 0; i < count && stream.status() == QDataStream::Ok; i++) {
+        Agents::Waiting one{nullptr, {}, {}, 0};
+        stream >> one.name >> one.folder >> one.id >> one.isInTerminal;
+        state.waiting.append(one);
+    }
+    return stream;
 }
 
 void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
@@ -268,7 +316,7 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
         emit changed();
     } else if (command == "wait"_L1) {
         mUnanswered.removeOne(socket); // It is with the others that wait
-        mWaiting.append({socket, name, folder});
+        mWaiting.append({socket, name, folder, quint64(quintptr(socket))});
         connect(socket, &QLocalSocket::disconnected, this, [this, socket]() {
             if (mWaiting.removeIf([&](const Waiting &waiting) { return waiting.socket == socket; })) {
                 emit changed();
@@ -533,6 +581,9 @@ QString Agents::status() const
 
 QString Agents::connectText() const
 {
+    if (mIsCopy) {
+        return mConnectText;
+    }
     return u"You can work on the files without RepoWatch. To see what I have open now and to show me places in its window, "
            "connect to it with:\n%1 attach %2\nThen run this in the background, so that I can send you more from the window. It ends when I do:\n%3\nIf that does not work, for example in a sandbox, go on without it.\n"_s
            .arg(shellQuoted(programPath()), mTabId, command(u"wait"_s));

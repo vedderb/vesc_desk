@@ -132,6 +132,7 @@ QVariantMap SharedPeer::merge(quint32 number, const QVariantMap &theirs, const Q
     // What belongs together, and in a list how to find one of it again
     struct Part { QStringList groups; QString key; };
     static const QList<Part> parts{{{u"repositories"_s}, u"path"_s}, {{u"comments"_s}, u"text"_s}, {{u"wish"_s}, {}},
+                                   {{u"chats"_s}, u"id"_s}, {{u"agents"_s, u"pictures"_s}, {}},
                                    {{u"before"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s, u"followBefore"_s}, {}}};
     const QVariantMap before = std::exchange(mAgreed, theirs);
     mTaken = number;
@@ -173,6 +174,16 @@ QVariantMap SharedPeer::merge(quint32 number, const QVariantMap &theirs, const Q
                 }
             }
             merged.insert(size, QString::number(count));
+        }
+    }
+    // Each chat has its own draft
+    const QString drafts = u"drafts/"_s;
+    for (const QVariantMap *state : {&before, &mine}) {
+        for (auto it = state->lowerBound(drafts); it != state->cend() && it.key().startsWith(drafts); ++it) {
+            const QVariant old = before.value(it.key()), here = mine.value(it.key());
+            if (theirs.value(it.key()) == old && here != old) {
+                here.isValid() ? void(merged.insert(it.key(), here)) : void(merged.remove(it.key()));
+            }
         }
     }
     return merged;

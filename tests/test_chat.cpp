@@ -40,6 +40,7 @@
 #include <QMimeData>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSplitter>
@@ -47,6 +48,7 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <csignal>
 #include <memory>
 
@@ -205,7 +207,7 @@ private slots:
         QTRY_COMPARE(chat.state(), AgentChat::Idle);
 
         // A conversation that is only read in part
-        ChatPage page(u"claude"_s, mDir.path(), u"tab"_s);
+        ChatPage page(new AgentChat(u"claude"_s, mDir.path(), u"tab"_s));
         page.show();
         page.start();
         QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
@@ -296,7 +298,7 @@ private slots:
 
     void page()
     {
-        ChatPage page(u"claude"_s, mDir.path(), u"tab"_s);
+        ChatPage page(new AgentChat(u"claude"_s, mDir.path(), u"tab"_s));
         page.resize(700, 600);
         page.show();
         QVERIFY(QTest::qWaitForWindowActive(&page));
@@ -445,6 +447,38 @@ private slots:
     }
 
     // They were saved among the terminals before
+    // The bars of the changes came and went for ever at some widths, and the window did not answer any more
+    void changesAtEachWidth()
+    {
+        for (const int lines : {4, 200}) {
+            QString before, now;
+            for (int i = 0; i < lines; i++) {
+                before += u"    setPower(%1); // A line that does not fit in a narrow window\n"_s.arg(i);
+                now += u"    setPower(%1);\n"_s.arg(i + 1);
+            }
+            const AgentChat::Entry step{AgentChat::Entry::Step, u"1"_s, u"Edit"_s, {}, {}, u"edit"_s, u"pending"_s, {}, 0, false, {}, {}, {}, {{u"a.cpp"_s, before, now}}};
+            QWidget window;
+            auto *layout = new QVBoxLayout(&window);
+            layout->addWidget(new ChatQuestion({QJsonValue(1), true, u"1"_s}, &step, u"Claude"_s));
+            layout->addStretch();
+            window.resize(300, 700);
+            window.show();
+            QScrollBar *bar = window.findChild<DiffView *>()->horizontalScrollBar();
+            int changes = 0;
+            connect(bar, &QScrollBar::rangeChanged, this, [&]() {
+                if (++changes > 200) {
+                    bar->blockSignals(true); // Or it would not end
+                }
+            });
+            for (int width = 300; width < 900; width++) {
+                changes = 0;
+                window.resize(width, 700);
+                QCoreApplication::processEvents();
+                QVERIFY2(changes < 20, qPrintable(u"%1 lines, %2 wide"_s.arg(lines).arg(width)));
+            }
+        }
+    }
+
     void fromTerminals()
     {
         TempRepo temp;

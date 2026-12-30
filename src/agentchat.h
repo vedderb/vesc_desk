@@ -22,6 +22,7 @@
 
 #include "jsonrpc.h"
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QJsonArray>
 #include <QList>
@@ -42,6 +43,7 @@ struct ChatMessage {
 // A conversation with a coding agent. The agent runs as a program of its own, and another small program, the adapter, translates
 // between it and the Agent Client Protocol, which is the same for all agents: https://agentclientprotocol.com
 // The agent has its own login and settings, which nothing here reads or changes.
+// RemoteChat is a copy of one that runs on another computer.
 class AgentChat : public QObject
 {
     Q_OBJECT
@@ -71,8 +73,10 @@ public:
     QString folder() const { return mFolder; }
     QString title() const { return mTitle; } // From the agent
 
-    void start(); // Goes on with the session when there is one
-    void close(); // Before this is deleted, when several are
+    virtual bool isCopy() const { return false; }
+    virtual void watch(); // It is seen from now on, which starts it
+    virtual void start(); // Goes on with the session when there is one
+    virtual void close(); // Before this is deleted, when several are
     QString session() const { return mEntries.isEmpty() ? mWanted : mSession; } // To go on with. Empty when nothing was said.
     void setSession(const QString &id) { mWanted = id; } // Before start
 
@@ -80,9 +84,10 @@ public:
     struct Earlier {
         QString id, title;
         QDateTime time;
+        bool operator==(const Earlier &) const = default;
     };
     const QList<Earlier> &earlier() const { return mEarlier; }
-    void open(const QString &session); // Instead of this one. Empty for a new one.
+    virtual void open(const QString &session); // Instead of this one. Empty for a new one.
 
     struct Change {
         QString path;
@@ -93,6 +98,7 @@ public:
     struct Thumbnail { // A conversation can have very many of them
         QImage image; // Smaller than it was
         QSize size; // That it had
+        bool operator==(const Thumbnail &) const = default;
     };
     struct Entry {
         enum Kind { User, Agent, Thought, Step, Info };
@@ -107,18 +113,21 @@ public:
         QString status = {}; // pending, in_progress, completed, failed or cancelled
         QString path = {}; // The file that it is about
         int line = 0;
+        bool isThere = false; // The file, on the other computer
         QString command = {}; // All of it, as the title can be shorter
         QJsonObject arguments = {}; // What the tool was given
         QString output = {}; // Markdown
         QList<Change> changes = {};
 
         bool isDone() const;
+        bool operator==(const Entry &) const = default;
     };
     const QList<Entry> &entries() const { return mEntries; }
 
     // What the agent wants to know before it goes on
     struct Choice {
         QString value, name, about;
+        bool operator==(const Choice &) const = default;
     };
     struct Question {
         struct Field {
@@ -133,31 +142,37 @@ public:
         QString text = {};
         QList<Choice> choices = {}; // To allow it or not, where about is the kind such as allow_once
         QList<Field> fields = {}; // Of the form
+        QString key = {}; // The ID is used again when the agent is started again, and this one never
     };
     const QList<Question> &questions() const { return mQuestions; }
-    void answer(const QJsonValue &question, const QString &choice);
-    void answer(const QJsonValue &question, const QJsonObject &fields);
-    void skip(const QJsonValue &question); // A form
+    virtual bool isAsking() const { return !mQuestions.isEmpty(); }
+    virtual void answer(const QJsonValue &question, const QString &choice);
+    virtual void answer(const QJsonValue &question, const QJsonObject &fields);
+    virtual void skip(const QJsonValue &question); // A form
 
     // What can be chosen, such as the model
     struct Option {
         QString id, name, about, category, value;
         QList<Choice> choices;
+        bool operator==(const Option &) const = default;
     };
     const QList<Option> &options() const { return mOptions; }
-    void setOption(const QString &id, const QString &value);
+    virtual void setOption(const QString &id, const QString &value);
 
     struct Task {
         QString text, status; // pending, in_progress or completed
+        bool operator==(const Task &) const = default;
     };
     const QList<Task> &plan() const { return mPlan; }
     const QList<Choice> &commands() const { return mCommands; } // That can be written after a slash
     double contextUsed() const { return mContextUsed; } // The part of what the agent can keep in mind, or 0 when it is not known
 
+    qint64 workedMs() const { return mWorked.isValid() ? mWorkedBefore + mWorked.elapsed() : 0; } // On what it does now
+
     bool takesPictures() const { return mTakesPictures; }
-    void send(const ChatMessage &message); // After what it works on now
+    virtual void send(const ChatMessage &message); // After what it works on now
     const QList<ChatMessage> &waiting() const { return mWaiting; } // To be sent
-    void stop(); // What it works on
+    virtual void stop(); // What it works on
 
 signals:
     void stateChanged();
@@ -170,6 +185,23 @@ signals:
     void planChanged();
     void waitingChanged();
     void attention(); // It is done or wants something
+    void refused(const ChatMessage &message, const QString &reason); // It was not sent
+
+protected: // For a copy
+    State mState = Stopped;
+    QString mProblem;
+    QString mTitle;
+    bool mTakesPictures = false;
+    QList<Entry> mEntries;
+    QList<Question> mQuestions;
+    QList<Option> mOptions;
+    QList<Task> mPlan;
+    QList<Choice> mCommands;
+    QList<Earlier> mEarlier;
+    QList<ChatMessage> mWaiting;
+    double mContextUsed = 0;
+    QElapsedTimer mWorked;
+    qint64 mWorkedBefore = 0;
 
 private:
     void setState(State state, const QString &problem = QString());
@@ -190,24 +222,15 @@ private:
 
     JsonRpc mRpc;
     QString mAgent, mFolder, mTab;
-    State mState = Stopped;
-    QString mProblem;
     QString mWanted; // The session to go on with
     QString mSession; // The one that is open
-    QString mTitle;
     bool mIsReady = false; // The program runs and told what it can
     bool mLoading = false; // The agent repeats an earlier conversation
     bool mStopping = false;
-    bool mTakesPictures = false, mCanLoad = false, mCanList = false, mCanClose = false, mTakesGuide = false;
+    bool mCanLoad = false, mCanList = false, mCanClose = false, mTakesGuide = false;
     bool mHasModes = false; // The mode is not one of the options of the agent, but set in the older way
-    QList<Entry> mEntries;
-    QList<Question> mQuestions;
-    QList<Option> mOptions;
-    QList<Task> mPlan;
-    QList<Choice> mCommands;
-    QList<Earlier> mEarlier;
-    QList<ChatMessage> mWaiting;
-    double mContextUsed = 0;
 };
+
+QByteArray packedPicture(const QImage &image, bool &isPhoto); // As it is sent, which can be smaller
 
 #endif // AGENTCHAT_H

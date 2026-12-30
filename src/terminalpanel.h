@@ -66,7 +66,7 @@ public:
     void setOpen(bool open, bool takeFocus = true);
     void toggle(); // With the keyboard: also goes to the terminal when it is open already
     void openAt(const Repo *repo);
-    void startAgent(const QString &agent, const QString &repo, const QString &folder); // claude or codex, in a terminal that is not used
+    Terminal *startAgent(const QString &agent, const QString &repo, const QString &folder); // claude or codex, in a terminal that is not used
     void setTab(const QString &id) { mTab = id; } // Before load
     void colorsChanged();
 
@@ -99,6 +99,7 @@ public:
     void noticeShown(const Terminal *terminal); // On another computer, where the user can be about to type in it
     void noticeUse(const Terminal *terminal); // The user typed in it, here or there
     Terminal *addShared(const Terminal *terminal);
+    void closeShared(const Terminal *terminal, const QString &program); // Not when another program runs in it than the user knows
     Terminal *sharedFor(const QString &repo); // Any one when it is empty
     FileLink find(const Terminal *terminal, const QString &link) const; // That the program in it wrote
     bool mayEnd(const QString &question, const QStringList &chats); // Asks the user when programs run or chats work

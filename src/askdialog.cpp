@@ -146,7 +146,7 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, ChatPanel *chats,
     });
     connect(mList, &QListWidget::itemChanged, this, [this]() { setCopied(false); });
     connect(this, &QDialog::accepted, this, [this]() { emit wishChanged(QString()); });
-    connect(mTo, &QComboBox::currentIndexChanged, this, [this](int index) { mSend->setEnabled(index >= 0); });
+    connect(mTo, &QComboBox::currentIndexChanged, this, [this](int index) { mSend->setEnabled(index >= 0 && !mIsSending); });
     connect(mSend, &QPushButton::clicked, this, &AskDialog::send);
     connect(mCopy, &QPushButton::clicked, this, &AskDialog::copy);
     if (agents) {
@@ -171,26 +171,42 @@ void AskDialog::updateWaiting()
     const bool wasEmpty = mTo->count() == 0;
     const QVariant before = mTo->currentData();
     mTo->clear();
-    mWaiting = mAgents ? mAgents->waiting() : QList<Agents::Waiting>();
-    for (const Agents::Waiting &waiting : std::as_const(mWaiting)) {
-        mTo->addItem(waiting.name, quintptr(waiting.socket));
-        mTo->setItemData(mTo->count() - 1, plainTip(waiting.folder), Qt::ToolTipRole);
-    }
-    mPrograms.clear();
-#ifdef HAS_TERMINAL
-    const auto add = [this](const QString &name, const QString &tip, const std::function<bool(const QString &text)> &write) {
-        mTo->addItem(name, name);
+    mTargets.clear();
+    const auto add = [this](const QString &name, const QVariant &data, const QString &tip, const Send &send) {
+        mTo->addItem(name, data);
         mTo->setItemData(mTo->count() - 1, tip, Qt::ToolTipRole);
-        mPrograms.append(write);
+        mTargets.append(send);
+    };
+    const QString terminalTip = tr("It is written there, and you press Enter");
+    const auto addWaiting = [&](bool inTerminals) {
+        for (const Agents::Waiting &waiting : mAgents ? mAgents->waiting() : QList<Agents::Waiting>()) {
+            if (waiting.isInTerminal == inTerminals) {
+                add(waiting.name, waiting.id, inTerminals ? terminalTip : plainTip(waiting.folder), [this, waiting](const QString &text, const Agents::Done &done) {
+                    mAgents ? mAgents->send(waiting, text, done) : done(Agents::NotTaken);
+                });
+            }
+        }
+    };
+    addWaiting(false);
+#ifdef HAS_TERMINAL
+    const auto addProgram = [&](const QString &name, const QString &tip, const std::function<bool(const QString &text)> &write) {
+        add(name, name, tip, [this, write](const QString &text, const Agents::Done &done) {
+            const bool isThere = write(text.trimmed());
+            if (isThere) {
+                emit sentToTerminal();
+            }
+            done(isThere ? Agents::Taken : Agents::NotTaken);
+        });
     };
     for (const ChatPanel::Chat &chat : mChats ? mChats->chats() : QList<ChatPanel::Chat>()) {
-        add(tr("%1 in the chat %2").arg(chat.page->chat()->name(), mChats->nameOf(chat)), tr("It is sent there"),
-            [this, page = QPointer<ChatPage>(chat.page)](const QString &text) { return mChats && page && mChats->send(page, text); });
+        addProgram(tr("%1 in the chat %2").arg(chat.page->chat()->name(), mChats->nameOf(chat)), tr("It is sent there"),
+                   [this, page = QPointer<ChatPage>(chat.page)](const QString &text) { return mChats && page && mChats->send(page, text); });
     }
+    addWaiting(true);
     for (const TerminalPanel::Program &program : mTerminals ? mTerminals->programs() : QList<TerminalPanel::Program>()) {
         if (program.isAgent) {
-            add(tr("%1 in the terminal %2").arg(program.name, program.place), tr("It is written there, and you press Enter"),
-                [this, terminal = QPointer<Terminal>(program.terminal)](const QString &text) { return mTerminals && terminal && mTerminals->paste(terminal, text); });
+            addProgram(tr("%1 in the terminal %2").arg(program.name, program.place), terminalTip,
+                       [this, terminal = QPointer<Terminal>(program.terminal)](const QString &text) { return mTerminals && terminal && mTerminals->paste(terminal, text); });
         }
     }
 #endif
@@ -207,7 +223,7 @@ void AskDialog::updateWaiting()
     mHint->setVisible(!any);
     mTo->setVisible(any);
     mSend->setVisible(any);
-    mSend->setEnabled(mTo->currentIndex() >= 0);
+    mSend->setEnabled(mTo->currentIndex() >= 0 && !mIsSending);
     (any ? mSend : mCopy)->setDefault(true);
 }
 
@@ -286,35 +302,31 @@ void AskDialog::markSent(const QString &to)
     mViewer->setComments(comments);
 }
 
-bool AskDialog::sendTo(int index)
-{
-    if (index >= 0 && index < mWaiting.size()) {
-        return mAgents && mAgents->send(mWaiting[index], text());
-    }
-#ifdef HAS_TERMINAL
-    if (const auto write = mPrograms.value(index - mWaiting.size())) {
-        const bool isThere = write(text().trimmed());
-        if (isThere) {
-            emit sentToTerminal();
-        }
-        return isThere;
-    }
-#endif
-    return false;
-}
-
 void AskDialog::send()
 {
     const QString name = mTo->currentText();
-    if (sendTo(mTo->currentIndex())) {
-        markSent(name);
-        accept();
-    } else {
-        updateWaiting();
-        mHint->setText(tr("%1 did not take it").arg(name));
-        mHint->setToolTip(tr("It ended, or it can not take several lines now. Choose another one, or try again."));
-        mHint->show();
+    const Send send = mTargets.value(mTo->currentIndex());
+    if (!send || mIsSending) {
+        return;
     }
+    mIsSending = true;
+    mSend->setEnabled(false);
+    send(text(), [guarded = QPointer<AskDialog>(this), name](Agents::Result result) {
+        if (!guarded) {
+            return;
+        }
+        guarded->mIsSending = false;
+        if (result == Agents::Taken) {
+            guarded->markSent(name);
+            guarded->accept();
+            return;
+        }
+        guarded->updateWaiting();
+        guarded->mHint->setText(result == Agents::NotKnown ? tr("It is not known if %1 got it").arg(name) : tr("%1 did not take it").arg(name));
+        guarded->mHint->setToolTip(result == Agents::NotKnown ? tr("The connection was lost just then. Look at what it does before you send it again.")
+                                   : tr("It ended, or it can not take several lines now. Choose another one, or try again."));
+        guarded->mHint->show();
+    });
 }
 
 void AskDialog::copy()

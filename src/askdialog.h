@@ -59,7 +59,6 @@ signals:
 private:
     void updateWaiting();
     void send();
-    bool sendTo(int index);
     void copy();
 
     void markSent(const QString &to);
@@ -68,8 +67,9 @@ private:
     QPointer<Agents> mAgents; // Can be nullptr as the viewer, and then it can only be copied
     QPointer<TerminalPanel> mTerminals; // nullptr where there are none
     QPointer<ChatPanel> mChats;
-    QList<Agents::Waiting> mWaiting; // As they are in mTo
-    QList<std::function<bool(const QString &text)>> mPrograms; // Write to the chats and the terminals, as they are in the list after those
+    using Send = std::function<void(const QString &text, const Agents::Done &done)>;
+    QList<Send> mTargets; // As they are in mTo
+    bool mIsSending = false; // It can take a moment on another computer
     QPointer<Viewer> mViewer;
     QPlainTextEdit *mWish;
     QListWidget *mList;

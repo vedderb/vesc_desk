@@ -256,29 +256,6 @@ int main(int argc, char *argv[])
         window.writeCommand(u"make test"_s, window.model()->repos()[0]->path(), u"Claude"_s, [](const QString &) {});
         QTest::qWait(1500);
         main.grab().save(to + u"command.png"_s);
-#ifdef PROGRAM
-        // The same in the window of another computer. A script connects them instead of SSH.
-        kettle.write(u"../bin/ssh"_s, "#!/bin/sh\nexec " PROGRAM " link\n");
-        const QString folder = QFileInfo(kettle.path).path();
-        QFile::setPermissions(folder + u"/bin/ssh"_s, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-        const QByteArray path = qgetenv("PATH"), runtime = qgetenv("XDG_RUNTIME_DIR");
-        qputenv("PATH", folder.toUtf8() + "/bin:" + path);
-        qputenv("XDG_RUNTIME_DIR", folder.toUtf8());
-        new AgentServer(&main);
-        main.host()->comesFromSsh = [](qintptr) { return true; };
-        main.host()->setAllowed(true);
-        main.openComputer(u"ben@workshop"_s);
-        QTest::qWait(1500);
-        qobject_cast<RemoteTab *>(main.currentTab())->showTerminals(true);
-        QTest::qWait(700);
-        main.grab().save(to + u"computer.png"_s);
-        main.closeTab(2);
-        main.host()->setAllowed(false);
-        qputenv("PATH", path);
-        qputenv("XDG_RUNTIME_DIR", runtime);
-        main.setCurrent(&window);
-        QTest::qWait(300);
-#endif
 #ifdef FAKE_AGENT
         // A chat, with the agent of the tests
         QDir().mkpath(AgentChat::adapterFolder());
@@ -308,6 +285,29 @@ int main(int argc, char *argv[])
         QTest::qWait(300);
         main.grab().save(to + u"chat-beside.png"_s);
         window.terminals()->setOpen(false);
+#ifdef PROGRAM
+        // The same in the window of another computer. A script connects them instead of SSH.
+        kettle.write(u"../bin/ssh"_s, "#!/bin/sh\nexec " PROGRAM " link\n");
+        const QString folder = QFileInfo(kettle.path).path();
+        QFile::setPermissions(folder + u"/bin/ssh"_s, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QByteArray path = qgetenv("PATH"), runtime = qgetenv("XDG_RUNTIME_DIR");
+        qputenv("PATH", folder.toUtf8() + "/bin:" + path);
+        qputenv("XDG_RUNTIME_DIR", folder.toUtf8());
+        new AgentServer(&main);
+        main.host()->comesFromSsh = [](qintptr) { return true; };
+        main.host()->setAllowed(true);
+        main.openComputer(u"ben@workshop"_s);
+        QTest::qWait(1500);
+        qobject_cast<RemoteTab *>(main.currentTab())->showTerminals(true);
+        QTest::qWait(700);
+        main.grab().save(to + u"computer.png"_s);
+        main.closeTab(2);
+        main.host()->setAllowed(false);
+        qputenv("PATH", path);
+        qputenv("XDG_RUNTIME_DIR", runtime);
+        main.setCurrent(&window);
+        QTest::qWait(300);
+#endif
         main.resize(size);
         chat->chat()->stop();
         QTest::qWait(300);

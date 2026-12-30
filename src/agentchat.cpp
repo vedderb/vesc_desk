@@ -29,6 +29,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QUuid>
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
@@ -112,22 +113,9 @@ QString errorText(const QJsonObject &error)
 
 QJsonObject blockOf(const ChatMessage::Picture &picture)
 {
-    QImage image = picture.image;
-    if (qMax(image.width(), image.height()) > widestPicture) {
-        image = image.scaled(widestPicture, widestPicture, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
-    QByteArray data;
-    QString type = u"image/png"_s;
-    QBuffer buffer(&data);
-    buffer.open(QIODevice::WriteOnly);
-    image.save(&buffer, "PNG");
-    if (data.size() > largestPicture) { // A photo
-        buffer.seek(0);
-        data.clear();
-        image.save(&buffer, "JPG", 85);
-        type = u"image/jpeg"_s;
-    }
-    QJsonObject block{{u"type"_s, u"image"_s}, {u"mimeType"_s, type}, {u"data"_s, QString::fromLatin1(data.toBase64())}};
+    bool isPhoto = false;
+    const QByteArray data = packedPicture(picture.image, isPhoto);
+    QJsonObject block{{u"type"_s, u"image"_s}, {u"mimeType"_s, isPhoto ? u"image/jpeg"_s : u"image/png"_s}, {u"data"_s, QString::fromLatin1(data.toBase64())}};
     if (!picture.path.isEmpty()) {
         block.insert("uri"_L1, QUrl::fromLocalFile(picture.path).toString(QUrl::FullyEncoded));
     }
@@ -162,6 +150,26 @@ QList<AgentChat::Choice> choicesIn(const QJsonObject &schema)
 }
 
 } // namespace
+
+QByteArray packedPicture(const QImage &picture, bool &isPhoto)
+{
+    QImage image = picture;
+    isPhoto = false;
+    if (qMax(image.width(), image.height()) > widestPicture) {
+        image = image.scaled(widestPicture, widestPicture, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    QByteArray data;
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    if (data.size() > largestPicture) { // A photo
+        buffer.seek(0);
+        data.clear();
+        image.save(&buffer, "JPG", 85);
+        isPhoto = true;
+    }
+    return data;
+}
 
 bool AgentChat::Entry::isDone() const
 {
@@ -218,12 +226,24 @@ void AgentChat::close()
 
 void AgentChat::setState(State state, const QString &problem)
 {
+    if (state != Working) {
+        mWorked.invalidate();
+    } else if (mState != Working) {
+        mWorked.start();
+    }
     mState = state;
     mProblem = visibleText(problem);
     emit stateChanged();
 }
 
 // ---- The session ----
+
+void AgentChat::watch()
+{
+    if (mState == Stopped) {
+        start();
+    }
+}
 
 void AgentChat::start()
 {
@@ -537,6 +557,7 @@ void AgentChat::request(const QJsonValue &id, const QString &method, const QJson
         cancel(question);
         return;
     }
+    question.key = QUuid::createUuid().toString(QUuid::Id128);
     mQuestions.append(question);
     emit questionsChanged();
     emit attention();

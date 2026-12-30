@@ -21,6 +21,7 @@
 #include "chatentries.h"
 #include "dialogs.h"
 #include "menus.h"
+#include "remotechat.h"
 #include "symbols.h"
 #include "theme.h"
 #include <QAbstractItemView>
@@ -38,12 +39,14 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMimeData>
+#include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStandardItemModel>
 #include <QTextBlock>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 
@@ -203,9 +206,9 @@ void ChatInput::changeEvent(QEvent *event)
 
 // ---- The page ----
 
-ChatPage::ChatPage(const QString &agent, const QString &folder, const QString &tab, QWidget *parent)
-    : QWidget(parent), mChat(new AgentChat(agent, folder, tab, this)), mFolder(folder)
+ChatPage::ChatPage(AgentChat *chat, QWidget *parent) : QWidget(parent), mChat(chat), mFolder(chat->folder())
 {
+    chat->setParent(this);
     setObjectName(u"chat"_s);
     setAttribute(Qt::WA_StyledBackground);
     setAcceptDrops(true);
@@ -328,7 +331,11 @@ void ChatPage::makeInput()
 
     connect(mPlan, &QToolButton::toggled, mTasks, &QLabel::setVisible);
     connect(mAttach, &QToolButton::clicked, this, [this]() {
-        attachFiles(QFileDialog::getOpenFileNames(this, tr("Add to the Message"), mFolder));
+        const QPointer<ChatPage> self(this); // The chat can be closed in another window meanwhile
+        const QStringList files = QFileDialog::getOpenFileNames(this, tr("Add to the Message"), mChat->isCopy() ? QString() : mFolder);
+        if (self) {
+            attachFiles(files);
+        }
     });
     connect(mInput, &ChatInput::sent, this, &ChatPage::sendDraft);
     connect(mInput, &ChatInput::pasted, this, &ChatPage::attach);
@@ -368,13 +375,20 @@ void ChatPage::followChat()
     connect(mChat, &AgentChat::optionsChanged, this, &ChatPage::updateOptions);
     connect(mChat, &AgentChat::planChanged, this, &ChatPage::updatePlan);
     connect(mChat, &AgentChat::waitingChanged, this, &ChatPage::updateWaiting);
+    connect(mChat, &AgentChat::refused, this, [this](const ChatMessage &message, const QString &reason) {
+        mDraft.pictures = message.pictures + mDraft.pictures;
+        mDraft.files = message.files + mDraft.files;
+        setDraft(message.text + (draft().isEmpty() ? QString() : u'\n' + draft()));
+        updateAttached();
+        if (!reason.isEmpty()) {
+            tell(tr("Send"), reason);
+        }
+    });
 }
 
 void ChatPage::start()
 {
-    if (mChat->state() == AgentChat::Stopped) {
-        mChat->start();
-    }
+    mChat->watch();
 }
 
 void ChatPage::setDraft(const QString &text)
@@ -457,8 +471,11 @@ void ChatPage::updateQuestions()
             removeWidget(widget);
         }
     }
-    for (qsizetype i = mQuestions->count(); i < questions.size(); i++) {
+    for (int i = 0; i < questions.size(); i++) {
         const AgentChat::Question &question = questions[i];
+        if (i < mQuestions->count() && static_cast<ChatQuestion *>(mQuestions->itemAt(i)->widget())->id() == question.id) {
+            continue;
+        }
         const QList<AgentChat::Entry> &entries = mChat->entries();
         const auto step = std::find_if(entries.crbegin(), entries.crend(), [&](const AgentChat::Entry &entry) {
             return entry.kind == AgentChat::Entry::Step && entry.id == question.step;
@@ -468,7 +485,7 @@ void ChatPage::updateQuestions()
         connect(widget, &ChatQuestion::chosen, mChat, [this, id](const QString &choice) { mChat->answer(id, choice); });
         connect(widget, &ChatQuestion::filled, mChat, [this, id](const QJsonObject &fields) { mChat->answer(id, fields); });
         connect(widget, &ChatQuestion::skipped, mChat, [this, id]() { mChat->skip(id); });
-        mQuestions->addWidget(widget);
+        mQuestions->insertWidget(i, widget);
         mAtEnd = true;
     }
     QStringList steps;
@@ -516,7 +533,6 @@ void ChatPage::updateState()
     const AgentChat::State state = mChat->state();
     const bool isWorking = state == AgentChat::Working;
     if (isWorking && !mWorkingTimer.isActive()) {
-        mSince.start();
         mWorkingTimer.start();
     } else if (!isWorking) {
         mWorkingTimer.stop();
@@ -536,8 +552,8 @@ void ChatPage::updateWorking()
     const bool isWorking = isBusy();
     mWorking->setVisible(isWorking);
     if (isWorking) {
-        const qint64 seconds = mSince.elapsed() / 1000;
-        mWorking->setText(!mChat->questions().isEmpty() ? tr("Waits for your answer")
+        const qint64 seconds = mChat->workedMs() / 1000;
+        mWorking->setText(mChat->isAsking() ? tr("Waits for your answer")
                           : seconds < 60 ? tr("Working, %1 s").arg(seconds) : tr("Working, %1 min").arg(seconds / 60));
     }
 }
@@ -565,14 +581,17 @@ void ChatPage::updateNotice()
         mNotice->addWidget(plainLabel(tr("Starting %1…").arg(name), "hint"));
     } else if (state == AgentChat::Missing) {
         mNotice->addWidget(plainLabel(tr("The chat needs a small program between %1 and this window").arg(name), "chatAsks"));
-        mNotice->addWidget(plainLabel(tr("Download its archive for your system from the page of the program, unpack it into the folder and try again. "
+        mNotice->addWidget(plainLabel(mChat->isCopy() ? tr("Start the chat on the other computer once, where it says how to get it. In a terminal %1 works without this.").arg(name)
+                                      : tr("Download its archive for your system from the page of the program, unpack it into the folder and try again. "
                                          "It uses the %1 that you have, with the login of it. In a terminal %1 works without this.").arg(name), "hint"));
-        addButton(tr("Download Page"), plainTip(AgentChat::pageOf(mChat->agent())),
-                  [this]() { QDesktopServices::openUrl(QUrl(AgentChat::pageOf(mChat->agent()))); });
-        addButton(tr("Open the Folder"), plainTip(QDir::toNativeSeparators(AgentChat::adapterFolder())), []() {
-            QDir().mkpath(AgentChat::adapterFolder());
-            QDesktopServices::openUrl(QUrl::fromLocalFile(AgentChat::adapterFolder()));
-        });
+        if (!mChat->isCopy()) {
+            addButton(tr("Download Page"), plainTip(AgentChat::pageOf(mChat->agent())),
+                      [this]() { QDesktopServices::openUrl(QUrl(AgentChat::pageOf(mChat->agent()))); });
+            addButton(tr("Open the Folder"), plainTip(QDir::toNativeSeparators(AgentChat::adapterFolder())), []() {
+                QDir().mkpath(AgentChat::adapterFolder());
+                QDesktopServices::openUrl(QUrl::fromLocalFile(AgentChat::adapterFolder()));
+            });
+        }
         addButton(tr("Try Again"), {}, tryAgain);
         addButton(tr("Use a Terminal"), tr("Start %1 in a terminal instead").arg(name), [this]() { emit terminalWanted(); });
     } else if (state == AgentChat::LoggedOut) {
@@ -700,7 +719,9 @@ void ChatPage::attachFiles(const QStringList &files)
 {
     for (const QString &file : files) {
         const QImage image = mChat->takesPictures() && canBeSent(file) ? QImage(file) : QImage();
-        if (image.isNull()) {
+        if (image.isNull() && !mayAttach(file)) {
+            break;
+        } else if (image.isNull()) {
             mDraft.files.append(QDir::cleanPath(file));
         } else {
             mDraft.pictures.append({image, file});
@@ -708,6 +729,32 @@ void ChatPage::attachFiles(const QStringList &files)
     }
     updateAttached();
     mInput->setFocus();
+}
+
+// They are copied to the other computer, as the agent can not read them here
+bool ChatPage::mayAttach(const QString &file)
+{
+    if (!mChat->isCopy()) {
+        return true;
+    }
+    qint64 bytes = QFileInfo(file).size();
+    for (const QString &other : std::as_const(mDraft.files)) {
+        bytes += QFileInfo(other).size();
+    }
+    const bool isFile = QFileInfo(file).isFile();
+    if (!isFile || bytes > RemoteChat::mostBytes) {
+        tell(tr("Add to the Message"),
+             isFile ? tr("The files are too large to be copied to the other computer. All of them can have %1.").arg(QLocale().formattedDataSize(RemoteChat::mostBytes, 0))
+                    : tr("Folders can not be copied to the other computer. Add the files in it, or write where it is there."));
+        return false;
+    }
+    return true;
+}
+
+// Not at once, as the chat can be closed in another window while it is shown, and the one who called goes on after this
+void ChatPage::tell(const QString &title, const QString &text)
+{
+    QTimer::singleShot(0, this, [this, title, text]() { showMessage(this, QMessageBox::Information, title, text); });
 }
 
 void ChatPage::updateAttached()
@@ -745,7 +792,7 @@ void ChatPage::updateAttached()
         const QString &file = mDraft.files[i];
         auto *label = new QLabel(visibleText(QFileInfo(file).fileName()));
         label->setTextFormat(Qt::PlainText);
-        add(label, tr("%1 reads it itself: %2").arg(mChat->name(), visibleText(QDir::toNativeSeparators(file))), [this, i]() { mDraft.files.removeAt(i); });
+        add(label, (mChat->isCopy() ? tr("It is copied to the other computer, where %1 reads it: %2") : tr("%1 reads it itself: %2")).arg(mChat->name(), visibleText(QDir::toNativeSeparators(file))), [this, i]() { mDraft.files.removeAt(i); });
     }
     layout->addStretch();
     mAttached->setVisible(!mDraft.pictures.isEmpty() || !mDraft.files.isEmpty());

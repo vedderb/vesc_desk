@@ -85,6 +85,8 @@ DiffView *makeDiff(const AgentChat::Change &change, int line)
     view->setCommentable(false);
     view->setDiff(diff);
     view->setFocusPolicy(Qt::ClickFocus);
+    // Never as needed. The width would depend on the height, which depends on the width, and at some widths that never ends.
+    view->setVerticalScrollBarPolicy(diff.lines.size() > mostLines ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAlwaysOff);
     const auto fit = [view, lines = int(diff.lines.size())]() {
         view->setFixedHeight(qBound(1, lines, mostLines) * view->fontMetrics().lineSpacing() + 6
                              + (view->horizontalScrollBar()->maximum() > 0 ? view->horizontalScrollBar()->sizeHint().height() : 0));
@@ -408,7 +410,7 @@ void ChatEntryView::updateStep()
     mStatus->setObjectName(status == "failed"_L1 ? u"chatFailed"_s : status == "cancelled"_L1 ? u"hint"_s : u"chatRunning"_s);
     mStatus->style()->unpolish(mStatus);
     mStatus->style()->polish(mStatus);
-    mPlace->setVisible(!mEntry.path.isEmpty() && QFileInfo(mEntry.path).isFile());
+    mPlace->setVisible(!mEntry.path.isEmpty() && (mEntry.isThere || QFileInfo(mEntry.path).isFile()));
     mPlace->setToolTip(plainTip(tr("Show %1 in this window").arg(visibleText(QDir::toNativeSeparators(mEntry.path)))));
 }
 
