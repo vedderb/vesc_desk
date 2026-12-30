@@ -21,21 +21,28 @@
 #define REMOTETAB_H
 
 #include "remotelink.h"
+#include "sharedtab.h"
 #include "tab.h"
-#include <QElapsedTimer>
 #include <QHash>
+#include <QPointer>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QTimer>
+#include <memory>
 
 class QLabel;
 class QPushButton;
+class QSplitter;
 class QStackedWidget;
 class QToolButton;
+class RemoteSource;
 class Shell;
 class TabBar;
 class Terminal;
+class Workspace;
 
-// The terminals of a RepoWatch that runs on another computer, see RemoteHost for its side. They run there and go on without this.
+// The tabs with repositories of a RepoWatch that runs on another computer, and their terminals, see RemoteHost for its side. All of it is
+// there and goes on without this, and what is open is the same in both windows. Each of them has its own tab in front and its own sizes.
 // SSH makes the connection. What it asks, such as for a password, is asked in a terminal of its own, and only SSH gets the answer.
 class RemoteTab : public Tab
 {
@@ -51,26 +58,49 @@ public:
 
     QString file() const override { return mFile; }
     QString title() const override { return mAddress; }
-    QString place() const override { return tr("Terminals on %1").arg(mAddress); }
+    QString place() const override { return tr("RepoWatch on %1").arg(mAddress); }
     void saveAll() override;
+    void refresh() override;
     void colorsChanged() override;
+    void zoomChanged() override;
+    const Commands &commands() const override;
 
     void connectNow(bool canAsk); // Without that it only works with keys
     bool isConnected() const { return mLink; }
-    Terminal *current() const; // None when nothing of the other computer is shown
+    Workspace *workspace() const; // The one in front. None until it is there.
+    Terminal *current() const; // None when no terminal is shown
+    void showTerminals(bool shown, bool byUser = true);
 
 protected:
     void focusInEvent(QFocusEvent *event) override;
 
 private:
+    struct Place { // A tab there
+        QString id, title, place;
+        Workspace *workspace = nullptr; // When it was looked at
+        SharedTab *shared = nullptr;
+        SharedPeer peer = {};
+        bool isAsked = false; // In this connection
+        bool isThere = false; // It came, so that the user can go on
+    };
+
     void readStart(); // Until the program at the other end answers
     void handle(MessageLink::Type type, const QByteArray &bytes);
     void ended();
     void showState(const QString &text, bool canConnect);
+    void setPlaces(const QList<RemotePlace> &places, const QString &front);
+    Place *find(const QString &id);
+    void showPlace(const QString &id, bool byUser = false);
+    void makeWorkspace(Place &place, const QVariantMap &state);
+    void takeState(const QByteArray &bytes);
     void setTerminals(const QList<RemoteTerminal> &terminals);
+    QList<RemoteTerminal> terminalsIn(const QString &tab) const;
+    void pickTerminal(int at = -1); // When there is none in this tab, or the one that was there is gone
+    void toggleTerminals();
     void fillTabs();
-    void select(int id);
+    void select(int id, bool byUser = true);
     void showCurrent(bool byUser = false);
+    void askForTerminal(MessageLink::Type type, const QString &tab, const QString &repo); // Or for another one beside the current one
     void showHint();
     bool hasKeyboard() const; // And not only the last time that this tab was in front
     void giveKeyboard(QWidget *widget, bool now);
@@ -82,12 +112,20 @@ private:
     QString mFile;
     QString mId; // For the other program, also when it connects again
     QString mAddress;
-    TabBar *mPlaces; // The tabs of the other window, when there are several with terminals
-    TabBar *mTabs;
+    TabBar *mPlaceTabs;
+    QToolButton *mButton;
+    TabBar *mTabs; // The terminals of the one in front
     QToolButton *mAdd;
     QLabel *mState;
     QPushButton *mConnect;
-    QStackedWidget *mStack;
+    QLabel *mSummary; // What runs in the terminals while they are hidden
+    QStackedWidget *mAll; // All of it, or what SSH asks
+    QStackedWidget *mWork; // The tabs
+    QSplitter *mParts; // They and the terminals
+    QWidget *mBottom;
+    QStackedWidget *mStack; // The terminals
+    bool mOpen = false; // They
+    QByteArray mSizes; // Of the parts while they are
     Terminal *mQuestions = nullptr; // Of SSH, and what went wrong
     Shell *mSsh = nullptr;
     MessageLink *mLink = nullptr; // While it is connected
@@ -97,12 +135,18 @@ private:
     bool mCanAsk = false;
     QString mRun; // Of the program there. When it is another one the terminals have other numbers.
 
+    QTemporaryDir mFolder; // For what is open in the tabs. The other computer has it too.
+    std::shared_ptr<RemoteSource> mSource;
+    QList<Place> mPlaces;
+    QString mPlace; // The one in front
+    int mFiles = 0; // In the folder
+    bool mIsInTerminals = false; // Where the keyboard was last
+    QPointer<QWidget> mAskedFrom; // Where the keyboard was when a terminal was asked for
     QList<RemoteTerminal> mTerminals;
     QHash<int, Terminal *> mShown; // Those that were looked at
     QSet<int> mMarked; // Something happened in them
-    int mCurrent = 0; // The number of the terminal, 0 for none
-    QString mWantedPlace; // What was shown the last time
-    int mWantedNumber = 0; // In it
+    QHash<QString, int> mCurrent; // The terminal in each tab
+    int mWantedNumber = 0; // The one that was shown in the first tab the last time
     QTimer mRetryTimer;
     QTimer mAliveTimer;
     int mTries = 0;

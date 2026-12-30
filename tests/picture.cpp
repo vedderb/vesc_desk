@@ -20,6 +20,7 @@
 // Makes the pictures for README.md with made-up repositories: QT_QPA_PLATFORM=offscreen build/picture doc
 #include "agentserver.h"
 #include "remotehost.h"
+#include "remotetab.h"
 #include "markdownedit.h"
 #include "askdialog.h"
 #include "chatpage.h"
@@ -256,7 +257,7 @@ int main(int argc, char *argv[])
         QTest::qWait(1500);
         main.grab().save(to + u"command.png"_s);
 #ifdef PROGRAM
-        // The same terminals in the window of another computer. A script connects them instead of SSH.
+        // The same in the window of another computer. A script connects them instead of SSH.
         kettle.write(u"../bin/ssh"_s, "#!/bin/sh\nexec " PROGRAM " link\n");
         const QString folder = QFileInfo(kettle.path).path();
         QFile::setPermissions(folder + u"/bin/ssh"_s, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
@@ -268,6 +269,8 @@ int main(int argc, char *argv[])
         main.host()->setAllowed(true);
         main.openComputer(u"ben@workshop"_s);
         QTest::qWait(1500);
+        qobject_cast<RemoteTab *>(main.currentTab())->showTerminals(true);
+        QTest::qWait(700);
         main.grab().save(to + u"computer.png"_s);
         main.closeTab(2);
         main.host()->setAllowed(false);

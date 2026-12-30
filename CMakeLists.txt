@@ -47,7 +47,9 @@ if(UNIX)
         src/partsplitter.cpp src/partsplitter.h
         src/remotehost.cpp src/remotehost.h
         src/remotelink.cpp src/remotelink.h
+        src/remotesource.cpp src/remotesource.h
         src/remotetab.cpp src/remotetab.h
+        src/sharedtab.cpp src/sharedtab.h
         src/terminalpanel.cpp src/terminalpanel.h)
 endif()
 
@@ -70,6 +72,7 @@ add_library(core STATIC
     src/highlight.cpp src/highlight.h
     src/folderwatcher.cpp src/folderwatcher.h
     src/repo.cpp src/repo.h
+    src/reposource.cpp src/reposource.h
     src/reposet.cpp src/reposet.h
     src/actionlog.cpp src/actionlog.h
     src/config.cpp src/config.h
@@ -142,7 +145,7 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     set(tests git highlight actionlog search reposet live window page agents)
     if(UNIX)
-        list(APPEND tests terminal chat remote)
+        list(APPEND tests terminal chat remote remoterepos)
     endif()
     foreach(test ${tests})
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
@@ -175,7 +178,7 @@ if(BUILD_TESTING)
             target_compile_definitions(${user} PRIVATE FAKE_AGENT="$<TARGET_FILE:fakeagent>")
             add_dependencies(${user} fakeagent)
         endforeach()
-        foreach(user test_remote picture)
+        foreach(user test_remote test_remoterepos picture)
             target_compile_definitions(${user} PRIVATE PROGRAM="$<TARGET_FILE:${PROGRAM}>")
             add_dependencies(${user} ${PROGRAM})
         endforeach()

@@ -82,6 +82,7 @@ public:
     };
     Session session() const;
     void restore(const Session &session);
+    void takeOver(const Session &session); // From the same tab on another computer, where what is shown can be the same
 
     // The comments stay at their lines when the file changes
     const QList<Comment> &comments() const { return mComments; }
@@ -171,6 +172,7 @@ private:
     int mTargetInView = -1; // The one that the text in the view belongs to
     int mRunningTarget = -1; // The one that is being read
     CancelFlag mCancel;
+    CancelFlag mClosed = std::make_shared<std::atomic_bool>(false);
     bool mRunning = false;
     bool mAgain = false;
     QTimer mSlow;

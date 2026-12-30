@@ -58,6 +58,7 @@ private:
     void read(Repo *repo);
     void fill(Repo *repo, FileNode &files);
     void markCurrent();
+    void openFolders(const QModelIndex &index, const QStringList &open); // Only these, in what is in this one
 
     const RepoModel *mRepos;
     FilesModel mModel;

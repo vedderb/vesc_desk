@@ -183,8 +183,8 @@ void ReviewPanel::read()
     }
     mReading = true;
     const QString since = mRepo->state().base.isEmpty() ? QString() : mRepo->state().against;
-    mPool.start([this, repo = mRepo, path = mRepo->path(), folder = mRepo->compare().folder, since, closed = mClosed]() {
-        const QList<Commit> commits = listCommits(path, since, since.isEmpty() ? mostLatest : mostCommits, folder, closed);
+    mPool.start([this, repo = mRepo, source = mRepo->source(), path = mRepo->path(), folder = mRepo->compare().folder, since, closed = mClosed]() {
+        const QList<Commit> commits = source->commits(path, since, since.isEmpty() ? mostLatest : mostCommits, folder, closed);
         QMetaObject::invokeMethod(this, [this, repo, commits]() {
             mReading = false;
             if (repo && repo == mRepo) {
@@ -208,6 +208,7 @@ void ReviewPanel::fill(const QList<Commit> &commits)
         mItems->appendRow(makeItem(Description, tr("Description"),
                                    tr("What this branch is for, as the text of the pull request. It is kept by RepoWatch and not in the repository.")));
         mItems->appendRow(makeItem(AllChanges, QString(), tr("Everything that is different, also what is not committed")));
+        mTree->setRowHidden(0, QModelIndex(), !mRepo->isLocal()); // It is a page, which can not be opened from another computer yet
     }
     mItems->item(1)->setText(tr("All Changes"));
     setCounts(mItems->item(1), state.files);

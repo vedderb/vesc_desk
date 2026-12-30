@@ -51,15 +51,17 @@
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
-#include <QDirIterator>
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QLabel>
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QShortcut>
 #include <QStackedWidget>
@@ -78,8 +80,8 @@ constexpr int maxSavedHistory = 50;
 
 }
 
-Workspace::Workspace(const QString &stateFile, QWidget *parent)
-    : Tab(parent), mSettings(stateFile, QSettings::IniFormat)
+Workspace::Workspace(const QString &stateFile, QWidget *parent, const std::shared_ptr<RepoSource> &source)
+    : Tab(parent), mSettings(stateFile, QSettings::IniFormat), mSource(source)
 {
     mStatePool.setMaxThreadCount(2);
     mStatePool.setExpiryTimeout(5000);
@@ -99,36 +101,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(makeAskedBar());
-#ifdef HAS_TERMINAL
-    auto *upper = new QSplitter(Qt::Vertical);
-    mTerminals = new TerminalPanel(&mModel);
-    mTerminals->setTab(tabIdFor(stateFile));
-    connect(mTerminals, &TerminalPanel::agentStarted, this, [this]() { mAllowAgents->setChecked(true); });
-    mTerminals->setSplitter(upper);
-    auto *files = new PartSplitter(0.36);
-    files->addWidget(mSplitter);
-    mChats = new ChatPanel(&mModel, tabIdFor(stateFile), files, mTerminals);
-    connect(mChats->button(), &QToolButton::clicked, this, &Workspace::toggleChat);
-    connect(mChats, &ChatPanel::started, this, [this]() { mAllowAgents->setChecked(true); });
-    connect(mChats, &ChatPanel::changed, this, &Workspace::saveSoon);
-    connect(mChats, &ChatPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
-    connect(mChats, &ChatPanel::fileWanted, this, &Workspace::showFile);
-    connect(mChats, &ChatPanel::terminalWanted, mTerminals, &TerminalPanel::startAgent);
-    connect(mTerminals, &TerminalPanel::chatWanted, mChats, &ChatPanel::start);
-    mTerminals->addButton(mChats->button());
-    upper->addWidget(files);
-    upper->addWidget(mTerminals);
-    upper->setStretchFactor(0, 1);
-    upper->setChildrenCollapsible(false);
-    upper->handle(1)->setEnabled(false);
-    layout->addWidget(upper, 1);
-    connect(upper, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
-    connect(mTerminals, &TerminalPanel::changed, this, &Workspace::saveSoon);
-    connect(mTerminals, &TerminalPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
-    connect(mTerminals, &TerminalPanel::fileWanted, this, &Workspace::showFile);
-#else
-    layout->addWidget(mSplitter, 1);
-#endif
+    layout->addWidget(makeTerminals(), 1);
 
     mAgents = new Agents(tabIdFor(stateFile), this);
     connectList();
@@ -137,24 +110,16 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
 
     load();
 #ifdef HAS_TERMINAL
-    mTerminals->load(mSettings);
-    mChats->load(mSettings);
+    if (mTerminals) {
+        mTerminals->load(mSettings);
+        mChats->load(mSettings);
+    }
 #endif
     mLoading = false;
     readSet(mSettings.value("openAll"_L1).toBool());
     loadSession();
-    if (mSettings.value("reviewing"_L1).toBool()) {
-        const QString path = mSettings.value("reviewed"_L1).toString();
-        for (Repo *repo : mModel.repos()) {
-            if (repo->path() == path) {
-                mReview->setRepo(repo);
-            }
-        }
-        showList(Review);
-        mDescriptionWanted = mSettings.value("describing"_L1).toBool(); // When the branch is known
-    } else if (mSettings.value("files"_L1).toBool()) {
-        showList(Files);
-    }
+    loadList();
+    mDescriptionWanted = isLocal() && mList == Review && mSettings.value("describing"_L1).toBool(); // When the branch is known
     updateSymbols();
     updateFolders();
     updateAgents();
@@ -168,11 +133,48 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
 
 Workspace::~Workspace()
 {
+    *mClosed = true;
     disconnect(mTree->selectionModel(), nullptr, this, nullptr);
     delete mAgents;
     delete mDescription; // Saves itself while the repository is there
     delete mViewer;
     qDeleteAll(findChildren<Repo *>()); // This also stops git, so that the pools do not have to wait
+}
+
+// Below what is there until now, or around it. Those of another computer are not in here.
+QWidget *Workspace::makeTerminals()
+{
+#ifdef HAS_TERMINAL
+    if (isLocal()) {
+        auto *upper = new QSplitter(Qt::Vertical);
+        mTerminals = new TerminalPanel(&mModel);
+        mTerminals->setTab(tabIdFor(file()));
+        connect(mTerminals, &TerminalPanel::agentStarted, this, [this]() { mAllowAgents->setChecked(true); });
+        mTerminals->setSplitter(upper);
+        auto *files = new PartSplitter(0.36);
+        files->addWidget(mSplitter);
+        mChats = new ChatPanel(&mModel, tabIdFor(file()), files, mTerminals);
+        connect(mChats->button(), &QToolButton::clicked, this, &Workspace::toggleChat);
+        connect(mChats, &ChatPanel::started, this, [this]() { mAllowAgents->setChecked(true); });
+        connect(mChats, &ChatPanel::changed, this, &Workspace::saveSoon);
+        connect(mChats, &ChatPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
+        connect(mChats, &ChatPanel::fileWanted, this, &Workspace::showFile);
+        connect(mChats, &ChatPanel::terminalWanted, mTerminals, &TerminalPanel::startAgent);
+        connect(mTerminals, &TerminalPanel::chatWanted, mChats, &ChatPanel::start);
+        mTerminals->addButton(mChats->button());
+        upper->addWidget(files);
+        upper->addWidget(mTerminals);
+        upper->setStretchFactor(0, 1);
+        upper->setChildrenCollapsible(false);
+        upper->handle(1)->setEnabled(false);
+        connect(upper, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
+        connect(mTerminals, &TerminalPanel::changed, this, &Workspace::saveSoon);
+        connect(mTerminals, &TerminalPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
+        connect(mTerminals, &TerminalPanel::fileWanted, this, &Workspace::showFile);
+        return upper;
+    }
+#endif
+    return mSplitter;
 }
 
 QWidget *Workspace::makeLeft()
@@ -249,6 +251,8 @@ QWidget *Workspace::makeLeft()
     leftBar->addWidget(mFollow);
     leftBar->addWidget(mAllowAgents);
     leftBar->addWidget(mAllowPictures);
+    mAllowAgents->setVisible(isLocal()); // They run where the repositories are
+    mAllowPictures->setVisible(isLocal());
     QSizePolicy policy = mFollow->sizePolicy();
     policy.setRetainSizeWhenHidden(true); // It is not for all lists, but the others stay where they are
     mFollow->setSizePolicy(policy);
@@ -368,9 +372,9 @@ void Workspace::connectParts()
         }
     });
     connect(mFollow, &QPushButton::toggled, this, [this](bool on) {
-        if (on) {
+        if (on && !mLoading) {
             goToNewest(false);
-        } else {
+        } else if (!on) {
             mFollowTimer.stop();
             mFollowRepo = nullptr;
         }
@@ -522,20 +526,26 @@ void Workspace::makeCommands()
     menu.add(u"tabs"_s, tr("All Files"), Qt::CTRL | Qt::Key_O, [this]() { showList(mList == Files ? Changes : Files); });
     menu.add(u"commits"_s, tr("Review Commits"), Qt::CTRL | Qt::Key_R, [this]() { showList(mList == Review ? Changes : Review); });
 #ifdef HAS_TERMINAL
-    menu.add(u"terminal"_s, tr("Terminal"), Qt::Key_F12, [this]() { mTerminals->toggle(); });
-    menu.add(u"comment"_s, tr("Chat with an Agent"), Qt::SHIFT | Qt::Key_F12, [this]() { toggleChat(); });
+    menu.add(u"terminal"_s, tr("Terminal"), Qt::Key_F12, [this]() { mTerminals ? mTerminals->toggle() : emit terminalWanted(QString()); });
+    if (isLocal()) {
+        menu.add(u"comment"_s, tr("Chat with an Agent"), Qt::SHIFT | Qt::Key_F12, [this]() { toggleChat(); });
+    }
 #endif
     QAction *follow = menu.add(u"eye"_s, tr("Follow Changes"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
     follow->setCheckable(true);
     follow->setChecked(mFollow->isChecked());
     connect(mFollow, &QPushButton::toggled, follow, &QAction::setChecked);
-    menu.add(u"list"_s, tr("Save as Repository Set…"), QKeySequence(), [this]() { saveSet(); });
-    if (mSettings.contains("set"_L1)) {
+    if (isLocal()) {
+        menu.add(u"list"_s, tr("Save as Repository Set…"), QKeySequence(), [this]() { saveSet(); });
+    }
+    if (isLocal() && mSettings.contains("set"_L1)) {
         menu.add(u"edit"_s, tr("Edit %1").arg(QFileInfo(mSettings.value("set"_L1).toString()).fileName()), QKeySequence(), [this]() {
             emit pageWanted(mSetFile);
         });
     }
-    menu.add(u"copy"_s, tr("Save a Copy…"), QKeySequence(), [this]() { saveCopy(); });
+    if (isLocal()) {
+        menu.add(u"copy"_s, tr("Save a Copy…"), QKeySequence(), [this]() { saveCopy(); });
+    }
     for (int i = 0; i < 9; i++) {
         auto *shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key(Qt::Key_1 + i)), this);
         connect(shortcut, &QShortcut::activated, this, [this, i]() {
@@ -551,6 +561,7 @@ void Workspace::makeCommands()
 void Workspace::showPlaces(const QString &title, const QList<Location> &places)
 {
     mPlaces->setPlaces(title, places, {mViewer->current(), mFollow->isChecked()});
+    emit placesShown();
     emit attention(true);
 }
 
@@ -565,7 +576,7 @@ void Workspace::ask()
         mDescription->ask(this);
         return;
     }
-    auto *dialog = new AskDialog(mAgents, mTerminals, mChats, mViewer, mPlaces->places(), mWish, this);
+    auto *dialog = new AskDialog(isLocal() ? mAgents : nullptr, mTerminals, mChats, mViewer, mPlaces->places(), mWish, this);
     connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) {
         mWish = wish;
         saveSoon();
@@ -586,7 +597,9 @@ void Workspace::writeCommand([[maybe_unused]] const QString &command, [[maybe_un
 void Workspace::toggleChat()
 {
 #ifdef HAS_TERMINAL
-    if (mChats->isEmpty() && !mModel.repos().isEmpty()) {
+    if (!mChats) {
+        return;
+    } else if (mChats->isEmpty() && !mModel.repos().isEmpty()) {
         const QString path = shownRepo()->path();
         mChats->start(u"claude"_s, path, path);
     } else if (sender() == mChats->button()) {
@@ -729,7 +742,9 @@ void Workspace::zoomChanged()
         mDescription->zoomChanged();
     }
 #ifdef HAS_TERMINAL
-    mChats->showAgain();
+    if (mChats) {
+        mChats->showAgain();
+    }
 #endif
 }
 
@@ -769,7 +784,7 @@ void Workspace::showFile(const QString &path, int line)
             return;
         }
     }
-    if (isMarkdown(path)) {
+    if (isMarkdown(path) || !isLocal()) {
         emit pageWanted(path);
     } else {
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
@@ -839,9 +854,15 @@ void Workspace::changeFile(int step)
 void Workspace::load()
 {
     mSplitter->restore(mSettings.value("splitter"_L1).toByteArray());
-    mFollow->setChecked(mSettings.value("follow"_L1, true).toBool());
     mAllowPictures->setChecked(mSettings.value("pictures"_L1, false).toBool());
     mAllowAgents->setChecked(mSettings.value("agents"_L1, false).toBool());
+    loadChoices();
+    loadRepos();
+}
+
+void Workspace::loadChoices()
+{
+    mFollow->setChecked(mSettings.value("follow"_L1, true).toBool());
     // New tabs start with what was chosen last
     const QSettings last = settings();
     auto choice = [&](QLatin1StringView name, const QVariant &normal) { return mSettings.value(name, last.value(name, normal)); };
@@ -850,20 +871,147 @@ void Workspace::load()
     const int sides = qBound(0, choice("sides"_L1, 0).toInt(), int(Sides::Aligned));
     mViewer->setSides(Sides(sides), false);
     mViewer->setSides(Sides(qBound(0, choice("markdownSides"_L1, sides).toInt(), int(Sides::Page))), true);
+}
+
+void Workspace::loadList()
+{
+    if (mSettings.value("reviewing"_L1).toBool()) {
+        const QString path = mSettings.value("reviewed"_L1).toString();
+        for (Repo *repo : mModel.repos()) {
+            if (repo->path() == path) {
+                mReview->setRepo(repo);
+            }
+        }
+        showList(Review);
+    } else {
+        showList(mSettings.value("files"_L1).toBool() ? Files : Changes);
+    }
+}
+
+// Also when some of them are there already
+void Workspace::loadRepos()
+{
     const int count = mSettings.beginReadArray("repositories"_L1);
+    QStringList paths;
     for (int i = 0; i < count; i++) {
         mSettings.setArrayIndex(i);
         const Compare compare{mSettings.value("wholeBranch"_L1, true).toBool(), mSettings.value("base"_L1).toString(),
                               mSettings.value("direct"_L1, false).toBool(), mUntracked, mSettings.value("folder"_L1).toString()};
-        Repo *repo = addRepo(mSettings.value("path"_L1).toString(), compare, mSettings.value("expanded"_L1, true).toBool());
+        const bool expanded = mSettings.value("expanded"_L1, true).toBool();
+        paths.append(mSettings.value("path"_L1).toString());
+        Repo *repo = addRepo(paths.last(), compare, expanded);
+        repo->setCompare(compare);
         repo->setColorIndex(mSettings.value("color"_L1, i).toInt());
         mModel.setOlderShown(repo, mSettings.value("olderShown"_L1, false).toBool());
+        if (const int now = int(mModel.repos().indexOf(repo)); now != i && i < mModel.repos().size()) {
+            mModel.moveRepo(now, i);
+        }
+        mTree->setExpanded(mModel.find(repo), expanded);
     }
     mSettings.endArray();
+    const QList<Repo *> repos = mModel.repos();
+    for (Repo *repo : repos) {
+        if (!paths.contains(repo->path())) {
+            removeRepo(repo);
+        }
+    }
+}
+
+// ---- The same tab in a window on another computer ----
+
+// Not how large the parts are, and nothing about agents and terminals
+bool Workspace::isShared(const QString &key)
+{
+    static const QSet<QString> groups{u"before"_s, u"comments"_s, u"currentTab"_s, u"files"_s, u"find"_s, u"findOpen"_s, u"folders"_s, u"follow"_s,
+        u"followBefore"_s, u"history"_s, u"historyIndex"_s, u"markdownSides"_s, u"olderHours"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s,
+        u"repositories"_s, u"reviewed"_s, u"reviewing"_s, u"search"_s, u"sides"_s, u"sortByName"_s, u"tabs"_s, u"untracked"_s, u"wish"_s};
+    return groups.contains(key.section(u'/', 0, 0));
+}
+
+QVariantMap Workspace::shared()
+{
+    if (!mLoading) {
+        const QScopedValueRollback sharing(mSharing, true);
+        save();
+        saveSession();
+    }
+    QVariantMap state;
+    const QStringList keys = mSettings.allKeys();
+    for (const QString &key : keys) {
+        if (isShared(key)) {
+            // As in the file, where all of them are text, so that they can be compared
+            const QVariant value = mSettings.value(key);
+            const QStringList list = value.toStringList();
+            const bool isList = value.typeId() == QMetaType::QStringList && list.size() != 1;
+            if (!isList || !list.isEmpty()) {
+                state.insert(key, isList ? QVariant(list) : QVariant(value.typeId() == QMetaType::QStringList ? list[0] : value.toString()));
+            }
+        }
+    }
+    return state;
+}
+
+void Workspace::setShared(const QVariantMap &state)
+{
+    if (mLoading) {
+        return;
+    }
+    const QVariantMap before = shared();
+    QSet<QString> changed;
+    for (const auto &[one, other] : {std::pair(&before, &state), std::pair(&state, &before)}) {
+        for (auto it = one->cbegin(); it != one->cend(); ++it) {
+            if (isShared(it.key()) && other->value(it.key()) != it.value()) {
+                changed.insert(it.key().section(u'/', 0, 0));
+            }
+        }
+    }
+    if (changed.isEmpty()) {
+        return;
+    }
+    for (const QString &group : std::as_const(changed)) {
+        mSettings.remove(group);
+    }
+    for (auto it = state.cbegin(); it != state.cend(); ++it) {
+        if (changed.contains(it.key().section(u'/', 0, 0))) {
+            mSettings.setValue(it.key(), it.value());
+        }
+    }
+
+    const QList<Repo *> repos = mModel.repos();
+    const auto isWanted = [&](const QStringList &groups) { return std::any_of(groups.cbegin(), groups.cend(), [&](const QString &one) { return changed.contains(one); }); };
+    {
+        const QScopedValueRollback loading(mLoading, true);
+        if (isWanted({u"repositories"_s, u"untracked"_s})) {
+            mUntracked = mSettings.value("untracked"_L1, mUntracked).toBool();
+            mUpdatingTree = true;
+            loadRepos();
+            mUpdatingTree = false;
+        }
+        if (isWanted({u"tabs"_s, u"currentTab"_s})) {
+            hideDescription();
+        }
+        loadSession(isWanted);
+        if (isWanted({u"reviewing"_s, u"files"_s, u"reviewed"_s})) {
+            loadList();
+        }
+        mUpdatingTree = true;
+        loadChoices(); // Last, as the others turn off following
+        mUpdatingTree = false;
+        updateFolders();
+        selectCurrent();
+    }
+#ifdef HAS_TERMINAL
+    for (Repo *repo : mModel.repos()) {
+        if (mTerminals && !repos.contains(repo)) {
+            mTerminals->addRepo(repo);
+        }
+    }
+#endif
+    emit titleChanged();
 }
 
 // What is open in the window. The repositories are in the list already.
-void Workspace::loadSession()
+void Workspace::loadSession(const std::function<bool(const QStringList &groups)> &isWanted)
 {
     auto readList = [this](const QString &name, int &index, auto add) {
         const int count = mSettings.beginReadArray(name);
@@ -892,8 +1040,12 @@ void Workspace::loadSession()
     session.findText = mSettings.value("find"_L1).toString();
     session.findOpen = mSettings.value("findOpen"_L1).toBool();
 
-    mPlaces->load(mSettings, mModel.repos());
-    mFiles->load(mSettings);
+    if (isWanted({u"places"_s, u"place"_s, u"placesTitle"_s, u"before"_s})) {
+        mPlaces->load(mSettings, mModel.repos());
+    }
+    if (isWanted({u"folders"_s})) {
+        mFiles->load(mSettings);
+    }
     QList<Comment> comments;
     int none = -1;
     readList(u"comments"_s, none, [&](const Location &location) {
@@ -902,10 +1054,10 @@ void Workspace::loadSession()
     });
     mWish = mSettings.value("wish"_L1).toString();
     mSearchText = mSettings.value("search"_L1).toString();
-    if (!session.tabs.isEmpty()) {
-        mViewer->restore(session);
+    if (isWanted({u"tabs"_s, u"currentTab"_s, u"history"_s, u"historyIndex"_s, u"find"_s, u"findOpen"_s}) && !(session.tabs.isEmpty() && mViewer->openTabs().isEmpty())) {
+        mViewer->takeOver(session);
     }
-    if (!comments.isEmpty()) {
+    if (isWanted({u"comments"_s}) && !(comments.isEmpty() && mViewer->comments().isEmpty())) {
         mViewer->setComments(comments);
     }
 }
@@ -926,8 +1078,10 @@ void Workspace::saveSession()
     };
     mSettings.setValue("splitter"_L1, mSplitter->saveState());
 #ifdef HAS_TERMINAL
-    mTerminals->save(mSettings);
-    mChats->save(mSettings);
+    if (mTerminals) {
+        mTerminals->save(mSettings);
+        mChats->save(mSettings);
+    }
 #endif
 
     mSettings.remove("tabs"_L1);
@@ -975,7 +1129,10 @@ void Workspace::saveSoon()
 {
     if (mLoading) {
         return;
-    } else if (!mSaveTimer.isActive()) {
+    } else if (!mSharing) {
+        emit stateChanged();
+    }
+    if (!mSaveTimer.isActive()) {
         mSinceChange.start();
     }
     if (!mSaveTimer.isActive() || mSinceChange.elapsed() < longestSaveMs) {
@@ -1055,8 +1212,10 @@ void Workspace::colorsChanged()
     mTree->viewport()->update();
     mViewer->colorsChanged();
 #ifdef HAS_TERMINAL
-    mTerminals->colorsChanged();
-    mChats->showAgain();
+    if (mTerminals) {
+        mTerminals->colorsChanged();
+        mChats->showAgain();
+    }
 #endif
     updateSymbols();
     updateFolders();
@@ -1137,7 +1296,18 @@ void Workspace::saveSet()
 
 void Workspace::chooseFolder()
 {
-    if (const QString folder = askForFolder(this, tr("Add Folder")); !folder.isEmpty()) {
+    if (isLocal()) {
+        if (const QString folder = askForFolder(this, tr("Add Folder")); !folder.isEmpty()) {
+            addFolders({folder});
+        }
+        return;
+    }
+    // Only the other computer knows its folders
+    bool ok = false;
+    const QString near = mModel.repos().isEmpty() ? QString() : mModel.repos().last()->path().section(u'/', 0, -2) + u'/';
+    const QString folder = QInputDialog::getText(this, tr("Add Folder"), tr("A git repository on the other computer, or a folder with several:"),
+                                                 QLineEdit::Normal, near, &ok).trimmed();
+    if (ok && !folder.isEmpty()) {
         addFolders({folder});
     }
 }
@@ -1145,7 +1315,7 @@ void Workspace::chooseFolder()
 void Workspace::readSet(bool all)
 {
     mSetFile = mSettings.value("set"_L1).toString();
-    if (mSetFile.isEmpty()) {
+    if (mSetFile.isEmpty() || !isLocal()) {
         return;
     }
     mSettings.remove("openAll"_L1);
@@ -1192,7 +1362,7 @@ Repo *Workspace::addRepo(const QString &path, const Compare &compare, bool expan
     }
     Compare wanted = compare;
     wanted.untracked = mUntracked;
-    auto *repo = new Repo(path, wanted, &mStatePool, this);
+    auto *repo = new Repo(path, wanted, &mStatePool, this, mSource);
     int color = 0; // The first one that no other has
     auto used = [&]() {
         return std::any_of(mModel.repos().cbegin(), mModel.repos().cend(), [&](const Repo *other) {
@@ -1210,7 +1380,7 @@ Repo *Workspace::addRepo(const QString &path, const Compare &compare, bool expan
     }
     mTree->setExpanded(mModel.find(repo), expanded);
 #ifdef HAS_TERMINAL
-    if (!mLoading) { // The terminals are saved on their own
+    if (!mLoading && mTerminals) { // The terminals are saved on their own
         mTerminals->addRepo(repo);
     }
 #endif
@@ -1221,33 +1391,8 @@ Repo *Workspace::addRepo(const QString &path, const Compare &compare, bool expan
 
 void Workspace::addFolders(const QStringList &folders, bool offerMore)
 {
-    struct Found {
-        QStringList repos;
-        QStringList without; // Folders that are in no repository
-        QList<OfferDialog::Offer> worktrees, inside;
-    };
-    mAddPool.start([this, folders, offerMore]() {
-        Found found;
-        for (const QString &folder : folders) {
-            const QString path = findRepository(folder);
-            if (!path.isEmpty()) {
-                found.repos.append(path);
-                const QList<Worktree> worktrees = offerMore ? listWorktrees(path) : QList<Worktree>();
-                for (const Worktree &worktree : worktrees) {
-                    found.worktrees.append({worktree.path, worktree.branch});
-                }
-                continue;
-            }
-            // Maybe it is the folder that all of them are in
-            found.without.append(folder);
-            QDirIterator it(folder, QDir::Dirs | QDir::NoDotAndDotDot);
-            while (it.hasNext()) {
-                const QString inside = it.next();
-                if (QFileInfo::exists(inside + "/.git"_L1)) {
-                    found.inside.append({QDir::cleanPath(inside), QString()});
-                }
-            }
-        }
+    mAddPool.start([this, folders, offerMore, source = mSource, closed = mClosed]() {
+        const FoundRepos found = source->find(folders, offerMore, closed);
         // The pool is a part of the window, which waits for it before it is gone
         QMetaObject::invokeMethod(this, [this, found, offerMore]() {
             for (const QString &path : found.repos) {
@@ -1257,7 +1402,8 @@ void Workspace::addFolders(const QStringList &folders, bool offerMore)
                 return;
             }
             QList<OfferDialog::Offer> offers;
-            for (const OfferDialog::Offer &offer : found.worktrees + found.inside) {
+            for (const FoundRepos::Repo &one : found.worktrees + found.inside) {
+                const OfferDialog::Offer offer{one.path, one.branch};
                 auto known = [&](const auto &other) { return other.path == offer.path; };
                 auto shown = [&](const Repo *repo) { return repo->path() == offer.path; };
                 if (!std::any_of(offers.cbegin(), offers.cend(), known)
@@ -1293,8 +1439,10 @@ void Workspace::removeRepo(Repo *repo)
     mModel.removeRepo(repo);
     mUpdatingTree = false;
 #ifdef HAS_TERMINAL
-    mTerminals->removeRepo(repo);
-    mChats->removeRepo(repo);
+    if (mTerminals) {
+        mTerminals->removeRepo(repo);
+        mChats->removeRepo(repo);
+    }
 #endif
     if (mReview->repo() == repo) {
         hideDescription();
@@ -1345,6 +1493,7 @@ void Workspace::repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const
     } else if (!newest.isEmpty() && mFollow->isChecked()) {
         followTo(repo, newest);
     }
+    emit repoChanged(repo);
 }
 
 void Workspace::selectCurrent()
@@ -1593,7 +1742,7 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
 {
     auto *menu = makeMenu(this);
     const QString path = repo->path() + u'/' + file;
-    const bool exists = QFileInfo::exists(path);
+    const bool exists = isLocal() && QFileInfo::exists(path);
     const Location location{repo, file, mList == Files};
     menu->addAction(tr("Open in a New Tab"), this, [this, location]() { mViewer->open(location, Viewer::Keep); });
     if (isMarkdown(path) && exists) {
@@ -1602,9 +1751,11 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
     if (mList != Files) {
         addShowInFiles(menu, repo, file);
     }
-    QAction *open = menu->addAction(tr("Open File"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
-    open->setToolTip(tr("With the program that the system has for it"));
-    open->setEnabled(exists);
+    if (isLocal()) {
+        QAction *open = menu->addAction(tr("Open File"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+        open->setToolTip(tr("With the program that the system has for it"));
+        open->setEnabled(exists);
+    }
     menu->addAction(tr("Copy Path"), this, [path]() { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
     menu->addSeparator();
     addFolderActions(menu, repo, file);
@@ -1618,14 +1769,16 @@ void Workspace::addShowInFiles(QMenu *menu, Repo *repo, const QString &file)
         showList(Files);
     });
     action->setToolTip(tr("The whole file as it is now, and what else is in its folder"));
-    action->setEnabled(QFileInfo::exists(repo->path() + u'/' + file));
+    action->setEnabled(!isLocal() || QFileInfo::exists(repo->path() + u'/' + file));
 }
 
 void Workspace::showFolderMenu(Repo *repo, const QString &folder, const QPoint &pos)
 {
     auto *menu = makeMenu(this);
     const QString path = repo->path() + u'/' + folder;
-    menu->addAction(tr("Open Folder"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+    if (isLocal()) {
+        menu->addAction(tr("Open Folder"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+    }
     menu->addAction(tr("Copy Path"), this, [path]() { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
     menu->addSeparator();
     addFolderActions(menu, repo, folder + u'/');
@@ -1640,27 +1793,31 @@ void Workspace::showRepoMenu(Repo *repo, const QPoint &pos)
 #ifdef HAS_TERMINAL
     menu->addAction(tr("Open Terminal"), this, [this, guarded]() {
         if (guarded) {
-            mTerminals->openAt(guarded);
+            mTerminals ? mTerminals->openAt(guarded) : emit terminalWanted(guarded->path());
         }
     });
-    QAction *chat = menu->addAction(tr("Chat with Claude"), this, [this, guarded]() {
-        if (guarded) {
-            mChats->start(u"claude"_s, guarded->path(), guarded->path());
-        }
-    });
-    chat->setToolTip(tr("In a panel where you see what it does and answer its questions. Agents is turned on for it."));
-    for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
-        QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
+    if (isLocal()) {
+        QAction *chat = menu->addAction(tr("Chat with Claude"), this, [this, guarded]() {
             if (guarded) {
-                mTerminals->startAgent(agent, guarded->path(), guarded->path());
+                mChats->start(u"claude"_s, guarded->path(), guarded->path());
             }
         });
-        start->setToolTip(tr("In a terminal, where it knows how to show you things in this window. Agents is turned on for it."));
+        chat->setToolTip(tr("In a panel where you see what it does and answer its questions. Agents is turned on for it."));
+        for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
+            QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
+                if (guarded) {
+                    mTerminals->startAgent(agent, guarded->path(), guarded->path());
+                }
+            });
+            start->setToolTip(tr("In a terminal, where it knows how to show you things in this window. Agents is turned on for it."));
+        }
     }
 #endif
-    menu->addAction(tr("Open Folder"), this, [path = repo->path()]() {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-    });
+    if (isLocal()) {
+        menu->addAction(tr("Open Folder"), this, [path = repo->path()]() {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        });
+    }
     menu->addAction(tr("Copy Path"), this, [path = repo->path()]() {
         QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path));
     });

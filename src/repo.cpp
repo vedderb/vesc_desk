@@ -30,8 +30,8 @@ constexpr int slowCheckMs = 60000;
 constexpr int slowCheckUnwatchedMs = 3000;
 }
 
-Repo::Repo(const QString &path, const Compare &compare, QThreadPool *pool, QObject *parent)
-    : QObject(parent), mPath(path), mCompare(compare), mPool(pool),
+Repo::Repo(const QString &path, const Compare &compare, QThreadPool *pool, QObject *parent, const std::shared_ptr<RepoSource> &source)
+    : QObject(parent), mPath(path), mCompare(compare), mPool(pool), mSource(source),
       mCancel(std::make_shared<std::atomic_bool>(false)), mReader(std::make_shared<StateReader>()), mWaitMs(waitMs)
 {
     mTimer.setSingleShot(true);
@@ -95,6 +95,20 @@ void Repo::setCompare(const Compare &compare)
         mIsFirstRead = true;
         mFirstReadAgain = mBusy; // The one that is running still has the old choice
         refresh();
+        if (mTaken && mTaken->first == compare) { // It came before the choice did
+            take(compare, RepoState(mTaken->second));
+        }
+    }
+}
+
+void Repo::take(const Compare &compare, const RepoState &state)
+{
+    if (compare == mCompare) {
+        mTaken.reset();
+        takeState(state);
+        mIsFirstRead = false;
+    } else {
+        mTaken = {compare, state}; // Something else was chosen here or there, and the other one does not know it yet
     }
 }
 
@@ -152,8 +166,8 @@ void Repo::start()
         mAgain = true;
         return;
     }
-    if (mPaused) {
-        return; // It is read when it goes on
+    if (mPaused || !isLocal()) {
+        return; // It is read when it goes on, or on the other computer
     }
     mBusy = true;
     mAgain = false;
@@ -187,6 +201,30 @@ void Repo::startRead()
     }, [this](const Read &read) { readDone(read.isNew, read.state); });
 }
 
+void Repo::takeState(const RepoState &state)
+{
+    QHash<QString, const FileChange *> before;
+    qint64 newestBefore = 0;
+    for (const FileChange &file : std::as_const(mState.files)) {
+        before.insert(file.path, &file);
+        newestBefore = std::max(newestBefore, file.changed);
+    }
+    QSet<QString> changedFiles;
+    QString newest; // They are sorted, so it is the first one
+    for (const FileChange &file : state.files) {
+        const FileChange *old = before.value(file.path);
+        if (!old || *old != file) {
+            changedFiles.insert(file.path);
+            if (newest.isEmpty() && !mIsFirstRead && file.changed > newestBefore) {
+                newest = file.path;
+            }
+        }
+    }
+    mState = state;
+    mHasState = true;
+    emit updated(this, changedFiles, newest);
+}
+
 void Repo::readDone(bool isNew, const RepoState &state)
 {
     mBusy = false;
@@ -196,31 +234,12 @@ void Repo::readDone(bool isNew, const RepoState &state)
     mWaitMs = isNew ? waitMs : std::min(2 * mWaitMs, maxWaitMs);
 
     if (isNew) {
-        QHash<QString, const FileChange *> before;
-        qint64 newestBefore = 0;
-        for (const FileChange &file : std::as_const(mState.files)) {
-            before.insert(file.path, &file);
-            newestBefore = std::max(newestBefore, file.changed);
-        }
-        QSet<QString> changedFiles;
-        QString newest; // They are sorted, so it is the first one
-        for (const FileChange &file : state.files) {
-            const FileChange *old = before.value(file.path);
-            if (!old || *old != file) {
-                changedFiles.insert(file.path);
-                if (newest.isEmpty() && !mIsFirstRead && file.changed > newestBefore) {
-                    newest = file.path;
-                }
-            }
-        }
         if (state.gitDir != mWatchedGitDir) { // The first time, or when the folder is back
             mWatchedGitDir = state.gitDir;
             mFoldersChanged = true;
             mAgain = mAgain || !state.gitDir.isEmpty();
         }
-        mState = state;
-        mHasState = true;
-        emit updated(this, changedFiles, newest);
+        takeState(state);
     }
 
     mIsFirstRead = mFirstReadAgain;

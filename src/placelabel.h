@@ -36,6 +36,7 @@ public:
         QString folder; // Of the repository, or of the file when it is in none
         QString rest;
         QString path; // The whole one, of the file or the folder
+        bool isLocal = true; // Or else its folder is on another computer and can not be opened
     };
 
     explicit PlaceLabel(QWidget *parent = nullptr);

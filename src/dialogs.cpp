@@ -20,6 +20,7 @@
 #include "dialogs.h"
 #include "config.h"
 #include <QFileDialog>
+#include <QPointer>
 #include <QTextDocument>
 #include <algorithm>
 
@@ -28,10 +29,13 @@ using namespace Qt::StringLiterals;
 QMessageBox::StandardButton showMessage(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text,
                                         QMessageBox::StandardButtons buttons, QMessageBox::StandardButton normal)
 {
-    QMessageBox box(icon, title, text, buttons, parent);
-    box.setTextFormat(Qt::PlainText);
-    box.setDefaultButton(normal);
-    return QMessageBox::StandardButton(box.exec());
+    // It is gone with its parent, which can be closed from another computer while this waits
+    const QPointer<QMessageBox> box = new QMessageBox(icon, title, text, buttons, parent);
+    box->setTextFormat(Qt::PlainText);
+    box->setDefaultButton(normal);
+    const int answer = box->exec();
+    delete box;
+    return QMessageBox::StandardButton(answer);
 }
 
 void warn(QWidget *parent, const QString &title, const QString &text)

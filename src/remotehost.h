@@ -20,23 +20,29 @@
 #ifndef REMOTEHOST_H
 #define REMOTEHOST_H
 
+#include "git.h"
 #include "remotelink.h"
+#include "sharedtab.h"
 #include <QElapsedTimer>
 #include <QJsonObject>
 #include <QHash>
 #include <QMap>
 #include <QLocalSocket>
 #include <QPointer>
+#include <QSet>
+#include <QThreadPool>
 #include <QTimer>
 #include <functional>
 #include <memory>
 
 class MainWindow;
+class Repo;
 class Terminal;
 class TerminalPanel;
+class Workspace;
 
-// Lets a RepoWatch on another computer show the terminals of this one and type in them, see RemoteTab for its side. The programs only
-// know this one: they go on when the other one is gone, and never wait for it.
+// Lets a RepoWatch on another computer show the tabs with repositories and the terminals of this one, and work in them, see RemoteTab for
+// its side. The programs only know this one: they go on when the other one is gone, and never wait for it.
 // Agents can open the same socket, but they must not press Enter. So this is off until the user turns it on, and only a program that
 // the SSH server of the system started is let in.
 class RemoteHost : public QObject
@@ -74,6 +80,9 @@ private:
         QElapsedTimer sinceAlive = {};
         QMap<int, Watched> watched = {}; // The ID of the terminal
         QList<RemoteTerminal> told = {}; // The last list that it got
+        QList<RemotePlace> places = {}; // The same for the tabs
+        QHash<QString, SharedPeer> open = {}; // The tabs that it shows
+        QHash<quint32, CancelFlag> questions = {}; // That are not answered yet
     };
     struct Known {
         QPointer<Terminal> terminal;
@@ -90,6 +99,12 @@ private:
     void setOwner(int id, const QString &owner, QSize cells);
     void sendOutput(int id, const QByteArray &bytes);
     void sendScreen(Client *client, int id); // When it needs one and can take it
+    bool handleTab(Client *client, MessageLink::Type type, const QByteArray &bytes); // Whether it is about one
+    void openTab(Client *client, const QString &id);
+    SharedTab *share(Workspace *tab);
+    void sendState(Client *client, const QString &tab, const QVariantMap &state);
+    void sendRepo(Client *client, const QString &tab, const Repo *repo);
+    void answer(const std::shared_ptr<Client> &client, quint32 number, const QByteArray &question);
 
     MainWindow *mWindow;
     bool mAllowed = false;
@@ -97,9 +112,12 @@ private:
     QMap<int, Known> mKnown;
     QHash<QString, QElapsedTimer> mGone; // The clients whose connection was lost. They keep the size for a while.
     QList<RemoteTerminal> mList;
+    QList<RemotePlace> mPlaces;
+    QString mFront; // The tab where the user was last
     int mLastId = 0;
     QString mRun; // Another one each time that the program is started, where the terminals have other numbers
     QTimer mTimer;
+    QThreadPool mPool; // For the questions
 };
 
 #endif // REMOTEHOST_H

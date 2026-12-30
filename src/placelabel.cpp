@@ -52,10 +52,10 @@ QSize PlaceLabel::sizeHint() const
 void PlaceLabel::setPlace(const Place &place)
 {
     mPlace = place;
-    setCursor(place.path.isEmpty() ? Qt::ArrowCursor : Qt::PointingHandCursor);
+    setCursor(place.path.isEmpty() || !place.isLocal ? Qt::ArrowCursor : Qt::PointingHandCursor);
     setToolTip(place.path.isEmpty() ? QString()
                : plainTip(QDir::toNativeSeparators(place.path) + (place.rest.isEmpty() ? QString() : u'\n' + place.rest)
-                 + u'\n' + tr("Click to open the folder. Right-click to copy the path.")));
+                 + u'\n' + (place.isLocal ? tr("Click to open the folder. Right-click to copy the path.") : tr("Right-click to copy the path."))));
     update();
 }
 
@@ -77,7 +77,7 @@ void PlaceLabel::openFolder()
 
 void PlaceLabel::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (event->button() == Qt::LeftButton && !mPlace.path.isEmpty() && rect().contains(event->position().toPoint())) {
+    if (event->button() == Qt::LeftButton && mPlace.isLocal && !mPlace.path.isEmpty() && rect().contains(event->position().toPoint())) {
         openFolder();
     }
 }
@@ -88,14 +88,16 @@ void PlaceLabel::contextMenuEvent(QContextMenuEvent *event)
         return;
     }
     auto *menu = makeMenu(this);
-    menu->addAction(tr("Open Folder"), this, &PlaceLabel::openFolder);
+    if (mPlace.isLocal) {
+        menu->addAction(tr("Open Folder"), this, &PlaceLabel::openFolder);
+    }
     menu->addAction(tr("Copy Path"), this, [path = mPlace.path]() { QApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
     menu->popup(event->globalPos());
 }
 
 void PlaceLabel::enterEvent(QEnterEvent *event)
 {
-    mHovered = true;
+    mHovered = mPlace.isLocal;
     update();
     QWidget::enterEvent(event);
 }

@@ -270,6 +270,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
 
 Viewer::~Viewer()
 {
+    *mClosed = true;
     if (mCancel) {
         *mCancel = true;
     }
@@ -318,6 +319,14 @@ Viewer::Session Viewer::session() const
 
 void Viewer::restore(const Session &session)
 {
+    mTabs.clear();
+    mCurrent = -1;
+    takeOver(session);
+}
+
+void Viewer::takeOver(const Session &session)
+{
+    const Location before = mCurrent >= 0 ? mTabs[mCurrent].location : Location();
     mTabs = session.tabs;
     mCurrent = mTabs.isEmpty() ? -1 : std::clamp(session.current, 0, int(mTabs.size()) - 1);
     mHistory = session.history;
@@ -326,7 +335,15 @@ void Viewer::restore(const Session &session)
     mFindText->setText(session.findText);
     mFindBar->setVisible(session.findOpen);
     updateTabs();
-    load();
+    const Location now = mCurrent >= 0 ? mTabs[mCurrent].location : Location();
+    if (!now.repo || !now.isSamePlace(before)) {
+        load();
+    } else {
+        updateHeader();
+        if (mTargetInView == mTarget && now.top >= 0 && now.top != mView->topLine()) {
+            mView->setTopLine(now.top);
+        }
+    }
 }
 
 void Viewer::saveTop()
@@ -536,7 +553,7 @@ void Viewer::updateHeader()
     mWholeFile->setVisible(repo && !location.path.isEmpty() && isText);
     mWholeFile->setChecked(location.wholeFile);
     mSidesButton->setVisible(repo && isText);
-    mPage->setVisible(repo && live && isMarkdown(location.path) && QFileInfo::exists(repo->path() + u'/' + location.path));
+    mPage->setVisible(repo && repo->isLocal() && live && isMarkdown(location.path) && QFileInfo::exists(repo->path() + u'/' + location.path));
     mFolder->setVisible(live && location.path.isEmpty());
     if (!repo) {
         PlaceLabel::Place none;
@@ -555,7 +572,7 @@ void Viewer::updateHeader()
     mPlace->setPlace({repo->color(), repo->name(), hasFile ? location.path : (live ? tr("All changes") : commit) + (folder.isEmpty() ? QString() : tr(" in %1").arg(folder)), repo->path(),
                       (live || !hasFile ? QString() : commit + u" · "_s)
                       + (place.startsWith(repo->name() + u" · "_s) ? place.mid(repo->name().size() + 3) : place == repo->name() ? QString() : place),
-                      repo->path() + (hasFile ? u'/' + location.path : QString())});
+                      repo->path() + (hasFile ? u'/' + location.path : QString()), repo->isLocal()});
 
     constexpr int maxWidth = 160;
     const QString shown = mFolder->fontMetrics().elidedText(repo->compare().folder, Qt::ElideMiddle, qRound(maxWidth * textZoom()));
@@ -787,7 +804,7 @@ void Viewer::openLink(const QUrl &url)
     } else if (location.repo && (scheme.isEmpty() || url.isLocalFile())) {
         const QString path = url.isLocalFile() ? url.toLocalFile() : url.path(QUrl::FullyDecoded);
         const QString file = QDir::cleanPath(QFileInfo(location.repo->path() + u'/' + location.path).dir().absoluteFilePath(path));
-        if (location.repo->contains(file) && QFileInfo(file).isFile()) {
+        if (location.repo->contains(file) && (!location.repo->isLocal() || QFileInfo(file).isFile())) {
             emit userMoved();
             open({location.repo, file.sliced(location.repo->path().size() + 1), true});
         }
@@ -868,7 +885,7 @@ void Viewer::startDiff()
     request.withPage = sides() == Sides::Page && !location.path.isEmpty();
     request.sides = request.withPage ? Sides::One : sides();
     request.withPictures = !location.path.isEmpty() && (!isDrawing(location.path) || mPicture->isChecked());
-    mPanes->setPageFolder(QFileInfo(request.path + u'/' + request.file).path());
+    mPanes->setPageFolder(location.repo->isLocal() ? QFileInfo(request.path + u'/' + request.file).path() : QString());
     request.commit = location.commit;
     request.firstLine = location.firstLine;
     request.lastLine = location.lastLine;
@@ -890,8 +907,8 @@ void Viewer::startDiff()
     mAgain = false;
     mRunningTarget = mTarget;
     mCancel = std::make_shared<std::atomic_bool>(false);
-    mPool.start([this, request, cancel = mCancel, target = mTarget]() {
-        const Diff diff = readDiff(request, cancel);
+    mPool.start([this, source = location.repo->source(), request, cancel = mCancel, target = mTarget]() {
+        const Diff diff = source->diff(request, cancel);
         // The pool is a part of this, which waits for it before it is gone
         QMetaObject::invokeMethod(this, [this, target, diff]() { diffDone(target, diff); }, Qt::QueuedConnection);
     });
@@ -940,8 +957,8 @@ void Viewer::diffDone(int target, const Diff &diff)
 
 void Viewer::readBranches(Repo *repo, const std::function<void(const QList<Branch> &)> &done)
 {
-    mPool.start([this, done, guarded = QPointer<Repo>(repo), path = repo->path()]() {
-        const QList<Branch> branches = listBranches(path);
+    mPool.start([this, done, guarded = QPointer<Repo>(repo), source = repo->source(), path = repo->path(), closed = mClosed]() {
+        const QList<Branch> branches = source->branches(path, closed);
         QMetaObject::invokeMethod(this, [done, guarded, branches]() {
             if (guarded) {
                 done(branches);

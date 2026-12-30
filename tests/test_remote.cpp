@@ -32,6 +32,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QSplitter>
 #include <QUdpSocket>
 
 using namespace Qt::StringLiterals;
@@ -65,12 +66,11 @@ private:
     Terminal *here(int index = 0) const { return panel()->shared()[index].terminal; }
     QString state() const
     {
-        for (const QLabel *label : mTab->findChildren<QLabel *>()) {
-            if (label->objectName() == "hint"_L1) {
-                return label->text();
-            }
+        QStringList texts;
+        for (const QLabel *label : mTab->findChildren<QLabel *>(u"hint"_s)) {
+            texts.append(label->text());
         }
-        return QString();
+        return texts.join(u'\n');
     }
     static void type(Terminal *terminal, const QString &line)
     {
@@ -228,7 +228,11 @@ private slots:
     {
         mMain->host()->comesFromSsh = [](qintptr) { return true; };
         mTab->connectNow(true);
-        QTRY_VERIFY(mTab->isConnected() && mTab->current());
+        QTRY_VERIFY(mTab->isConnected() && mTab->workspace());
+        QVERIFY(!mTab->current()); // They are hidden, as here
+        mTab->showTerminals(true);
+        mTab->findChild<QSplitter *>()->setSizes({100, 900}); // Larger than here
+        QTRY_VERIFY(mTab->current());
         QCOMPARE(mMain->host()->names().size(), 1);
         QTRY_VERIFY(shown(mTab->current()).startsWith(u'$')); // Nobody opened it before
         type(mTab->current(), u"echo o''ne"_s);

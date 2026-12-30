@@ -86,6 +86,7 @@ private:
     void openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab);
     void tabChanged();
     void updateTab(Tab *tab);
+    void updatePaused();
     void chooseFolder();
     void chooseFile();
     void chooseComputer();

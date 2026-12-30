@@ -41,7 +41,7 @@ public:
     virtual void zoomChanged() {} // The size of all text, see textZoom()
     virtual bool mayClose() { return true; } // The user can be asked
     virtual bool mayEnd() { return true; } // The same when the program ends, where nothing that is written gets lost
-    const Commands &commands() const { return mCommands; }
+    virtual const Commands &commands() const { return mCommands; }
 
 signals:
     void titleChanged();

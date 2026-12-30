@@ -205,6 +205,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
         connect(mStart, &StartPage::othersAllowed, mHost, &RemoteHost::setAllowed);
         auto show = [this]() { mStart->showOthers(mHost->isAllowed(), mHost->names()); };
         connect(mHost, &RemoteHost::changed, this, show);
+        connect(mHost, &RemoteHost::changed, this, &MainWindow::updatePaused);
         show();
     }
 #endif
@@ -843,9 +844,7 @@ void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
     if (event->type() == QEvent::WindowStateChange) {
-        for (Tab *tab : std::as_const(mOpen)) {
-            tab->setPaused(isMinimized());
-        }
+        updatePaused();
     } else if (event->type() == QEvent::ActivationChange && isActiveWindow() && !mLoading
                && mSinceRefresh.elapsed() > refreshWhenActiveMs) {
         checkProgram();
@@ -853,6 +852,17 @@ void MainWindow::changeEvent(QEvent *event)
         for (Tab *tab : std::as_const(mOpen)) {
             tab->refresh();
         }
+    }
+}
+
+void MainWindow::updatePaused()
+{
+    bool isShown = !isMinimized();
+#ifdef HAS_TERMINAL
+    isShown = isShown || !mHost->names().isEmpty(); // On another computer
+#endif
+    for (Tab *tab : std::as_const(mOpen)) {
+        tab->setPaused(!isShown);
     }
 }
 

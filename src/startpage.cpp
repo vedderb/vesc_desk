@@ -125,7 +125,7 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     auto *open = addWay(tr("Open File…"), tr("A Markdown page to read or edit, a repository set (.md) or a tab that you saved (.repowatch)."),
                         tr("Opens in its own tab"));
 #ifdef HAS_TERMINAL
-    auto *computer = addWay(tr("Another Computer…"), tr("Go on in the terminals of a RepoWatch that is open on another computer, over SSH."),
+    auto *computer = addWay(tr("Another Computer…"), tr("Go on with what is open in RepoWatch on another computer, over SSH."),
                             tr("What runs in them runs there, and goes on when you leave"));
     connect(computer, &QPushButton::clicked, this, &StartPage::computerWanted);
 #endif
@@ -149,7 +149,7 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     mOthersHint->setTextFormat(Qt::PlainText);
     mOthersHint->setWordWrap(true);
     for (QWidget *widget : {static_cast<QWidget *>(mOthers), static_cast<QWidget *>(mOthersHint)}) {
-        widget->setToolTip(tr("RepoWatch on another computer can show the terminals of this one and type in them. Only who can log in here with\n"
+        widget->setToolTip(tr("RepoWatch on another computer can show the repositories and terminals of this one and work in them. Only who can log in here with\n"
                               "SSH can do that, so its server has to run on this computer. RepoWatch itself can not be reached from the network."));
         widget->hide();
     }
@@ -268,7 +268,7 @@ void StartPage::showOthers(bool allowed, const QStringList &connected)
 {
     const QSignalBlocker blocker(mOthers);
     mOthers->setChecked(allowed);
-    mOthersHint->setText(connected.isEmpty() ? tr("Let RepoWatch on your other computers use the terminals here, over SSH.")
+    mOthersHint->setText(connected.isEmpty() ? tr("Let RepoWatch on your other computers go on with what is open here, over SSH.")
                                              : tr("Connected now: %1").arg(connected.join(", "_L1)));
     mAnnounce->setEnabled(allowed);
     if (!allowed) {

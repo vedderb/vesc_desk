@@ -280,7 +280,7 @@ const PageView::Picture &PageView::picture(const QString &address)
     const QString name = QUrl::fromPercentEncoding(address.section(u'#', 0, 0).section(u'?', 0, 0).toUtf8());
     const QString path = QDir(mFolder).absoluteFilePath(name);
     Picture &picture = mPictures[path];
-    if (isNetworkPath(name)) {
+    if (isNetworkPath(name) || mFolder.isEmpty()) { // Without a folder the page is from another computer
         return picture;
     }
     const QFileInfo info(path);

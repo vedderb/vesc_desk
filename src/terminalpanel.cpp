@@ -256,7 +256,7 @@ void TerminalPanel::add(const QString &repo, const QString &folder, int at)
     connect(terminal, &Terminal::cellsChanged, shell, &Shell::setSize);
     connect(shell, &Shell::ended, this, [this, terminal]() { remove(find(terminal)); }, Qt::QueuedConnection);
     connect(terminal, &Terminal::linkClicked, this, [this, terminal](const QString &link) {
-        openLink(mPages.value(find(terminal)), link);
+        openLink(terminal, link);
     });
     connect(terminal, &Terminal::nextWanted, this, [this](int step) {
         mTabs->setCurrentIndex((mTabs->currentIndex() + step + mTabs->count()) % mTabs->count());
@@ -318,6 +318,26 @@ Terminal *TerminalPanel::addShared(const Terminal *terminal)
     add(page.repo, folderOf(page), index + 1);
     emit changed();
     return mPages[index + 1].terminal;
+}
+
+Terminal *TerminalPanel::sharedFor(const QString &repo)
+{
+    if (mPages.isEmpty()) {
+        reset();
+    }
+    const auto found = std::find_if(mPages.cbegin(), mPages.cend(), [&](const Page &page) { return repo.isEmpty() || page.repo == repo; });
+    if (found != mPages.cend()) {
+        return found->terminal;
+    }
+    add(repo, repo);
+    emit changed();
+    return mPages.last().terminal;
+}
+
+FileLink TerminalPanel::find(const Terminal *terminal, const QString &link) const
+{
+    const Page page = mPages.value(find(terminal));
+    return page.terminal ? FileLink::find(link, {folderOf(page), page.repo}) : FileLink(); // Compilers name files from other folders too
 }
 
 void TerminalPanel::point(const Terminal *terminal)
@@ -961,14 +981,11 @@ bool TerminalPanel::mayEnd(const QString &question, const QStringList &chats)
     return text.isEmpty() || confirm(this, tr("Terminal"), text.join("\n\n"_L1));
 }
 
-void TerminalPanel::openLink(const Page &page, const QString &link)
+void TerminalPanel::openLink(const Terminal *terminal, const QString &link)
 {
-    if (!page.terminal) {
-        return;
-    }
     if (link.startsWith("http://"_L1) || link.startsWith("https://"_L1)) {
         QDesktopServices::openUrl(QUrl(link));
-    } else if (const FileLink file = FileLink::find(link, {folderOf(page), page.repo}); !file.path.isEmpty()) { // Compilers name files from other folders too
+    } else if (const FileLink file = find(terminal, link); !file.path.isEmpty()) {
         emit fileWanted(file.path, file.line);
     }
 }

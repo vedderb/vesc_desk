@@ -99,6 +99,50 @@ void MessageLink::write(Type type, const QByteArray &bytes)
     mDevice->write(QByteArray(start, sizeof(start)) + bytes);
 }
 
+void MessageLink::sendLarge(Type type, const QByteArray &bytes, const QString &name)
+{
+    const auto same = std::find_if(mLarge.begin(), mLarge.end(), [&](const Large &one) { return !name.isEmpty() && one.name == name && one.sent == 0; });
+    if (same != mLarge.end()) {
+        same->bytes = bytes;
+    } else {
+        mLarge.append({type, name, bytes});
+    }
+    writeParts();
+}
+
+void MessageLink::writeParts()
+{
+    constexpr qsizetype partSize = 32 * 1024;
+    constexpr qint64 mostOnTheWay = 256 * 1024;
+    while (!mLarge.isEmpty() && mOnTheWay < mostOnTheWay) {
+        Large &one = mLarge.first();
+        const QByteArray part = one.bytes.mid(one.sent, partSize);
+        one.sent += part.size();
+        mOnTheWay += part.size();
+        const bool isLast = one.sent >= one.bytes.size();
+        send(Part, quint8(one.type), isLast, part);
+        if (isLast) {
+            mLarge.removeFirst();
+        }
+    }
+}
+
+bool MessageLink::takePart(const QByteArray &bytes)
+{
+    quint8 type = 0;
+    bool isLast = false;
+    QByteArray part;
+    if (!readMessage(bytes, type, isLast, part) || mParts.size() + part.size() > mLargest || type == Part) {
+        return false;
+    }
+    send(PartTaken, qint64(part.size()));
+    mParts += part;
+    if (isLast) {
+        emit received(Type(type), std::exchange(mParts, {}));
+    }
+    return true;
+}
+
 void MessageLink::read()
 {
     constexpr qsizetype startSize = 5;
@@ -117,7 +161,19 @@ void MessageLink::read()
         const Type type = Type(mBytes[at + startSize - 1]);
         const QByteArray bytes = mBytes.mid(at + startSize, size);
         at += startSize + size;
-        emit received(type, bytes);
+        qint64 taken = 0;
+        if (type == Part) {
+            if (!takePart(bytes) && self) {
+                mBytes.clear();
+                emit broken();
+                return;
+            }
+        } else if (type == PartTaken) {
+            mOnTheWay -= readMessage(bytes, taken) ? taken : 0;
+            writeParts();
+        } else {
+            emit received(type, bytes);
+        }
         if (!self) {
             return;
         }
@@ -133,4 +189,14 @@ QDataStream &operator<<(QDataStream &stream, const RemoteTerminal &terminal)
 QDataStream &operator>>(QDataStream &stream, RemoteTerminal &terminal)
 {
     return stream >> terminal.id >> terminal.tab >> terminal.name >> terminal.program >> terminal.writtenBy;
+}
+
+QDataStream &operator<<(QDataStream &stream, const RemotePlace &place)
+{
+    return stream << place.id << place.title << place.place;
+}
+
+QDataStream &operator>>(QDataStream &stream, RemotePlace &place)
+{
+    return stream >> place.id >> place.title >> place.place;
 }

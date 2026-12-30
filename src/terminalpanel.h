@@ -21,6 +21,7 @@
 #define TERMINALPANEL_H
 
 #include "codingagents.h"
+#include "filelink.h"
 #include <QDeadlineTimer>
 #include <QMap>
 #include <QPointer>
@@ -98,6 +99,8 @@ public:
     void noticeShown(const Terminal *terminal); // On another computer, where the user can be about to type in it
     void noticeUse(const Terminal *terminal); // The user typed in it, here or there
     Terminal *addShared(const Terminal *terminal);
+    Terminal *sharedFor(const QString &repo); // Any one when it is empty
+    FileLink find(const Terminal *terminal, const QString &link) const; // That the program in it wrote
     bool mayEnd(const QString &question, const QStringList &chats); // Asks the user when programs run or chats work
 
 signals:
@@ -132,7 +135,7 @@ private:
     void currentChanged();
     void updatePages();
     QString updateSession(Page &page); // The agent that runs in it now
-    void openLink(const Page &page, const QString &link);
+    void openLink(const Terminal *terminal, const QString &link);
     int find(const QWidget *terminal) const;
     void showAgents();
     bool isUntouched(const Page &page) const; // The user did not type in it and nothing runs in it

@@ -22,23 +22,28 @@
 
 #include "folderwatcher.h"
 #include "git.h"
+#include "reposource.h"
 #include <QColor>
 #include <QElapsedTimer>
 #include <QObject>
 #include <QSet>
 #include <QThreadPool>
 #include <QTimer>
+#include <optional>
 
-// Keeps the state of one repository up to date
+// Keeps the state of one repository up to date. One on another computer is read there, and take() gets what comes from it.
 class Repo : public QObject
 {
     Q_OBJECT
 
 public:
-    Repo(const QString &path, const Compare &compare, QThreadPool *pool, QObject *parent = nullptr);
+    Repo(const QString &path, const Compare &compare, QThreadPool *pool, QObject *parent = nullptr,
+         const std::shared_ptr<RepoSource> &source = RepoSource::local());
     ~Repo() override;
 
     const QString &path() const { return mPath; }
+    const std::shared_ptr<RepoSource> &source() const { return mSource; } // That reads what is in it
+    bool isLocal() const { return mSource->isLocal(); }
     QString name() const { return mPath.section(u'/', -1); }
     const RepoState &state() const { return mState; }
     bool hasState() const { return mHasState; }
@@ -60,6 +65,7 @@ public:
     void setCompare(const Compare &compare);
 
     void refresh(); // Now, or when the one that is running is done
+    void take(const Compare &compare, const RepoState &state);
     void setPaused(bool paused);
     int watchedFolders() const { return mWatcher.count(); }
     bool watchesAll() const { return mWatchesAll; }
@@ -75,6 +81,7 @@ private:
     void start();
     void startRead();
     void readDone(bool isNew, const RepoState &state);
+    void takeState(const RepoState &state);
 
     template <typename Work, typename Done> void runJob(Work work, Done done);
 
@@ -82,6 +89,8 @@ private:
     QString mAbout;
     Compare mCompare;
     QThreadPool *mPool;
+    std::shared_ptr<RepoSource> mSource;
+    std::optional<std::pair<Compare, RepoState>> mTaken; // The last one from there
     CancelFlag mCancel;
     std::shared_ptr<StateReader> mReader; // Used by one job at a time
 

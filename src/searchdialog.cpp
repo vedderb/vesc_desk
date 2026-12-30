@@ -226,9 +226,10 @@ SearchDialog::SearchDialog(const QList<Repo *> &repos, const Repo *current, cons
 
     // What git knows about each one comes a moment later
     for (int i = 0; i < mRepos.size(); i++) {
-        mPool.start([this, i, path = repos[i]->path(), closed = mClosed]() {
-            const QStringList files = listFiles(path, closed);
-            const QList<CommitInfo> commits = listSubjects(path, closed);
+        mPool.start([this, i, source = repos[i]->source(), path = repos[i]->path(), closed = mClosed]() {
+            bool ok = false;
+            const QStringList files = source->files(path, true, ok, closed);
+            const QList<CommitInfo> commits = source->subjects(path, closed);
             // This waits for the pool before it is gone
             QMetaObject::invokeMethod(this, [this, i, files, commits]() {
                 Source &source = mSources[i];
@@ -384,8 +385,8 @@ void SearchDialog::searchText(bool allowMistake)
             continue;
         }
         mRunning++;
-        mPool.start([this, i, query, allowMistake, path = mRepos[i]->path(), cancel = mCancel, search = mSearch]() {
-            const QList<SearchHit> lines = *cancel ? QList<SearchHit>() : searchLines(path, query, allowMistake, cancel);
+        mPool.start([this, i, query, allowMistake, source = mRepos[i]->source(), path = mRepos[i]->path(), cancel = mCancel, search = mSearch]() {
+            const QList<SearchHit> lines = *cancel ? QList<SearchHit>() : source->lines(path, query, allowMistake, cancel);
             QMetaObject::invokeMethod(this, [this, i, lines, search, allowMistake]() {
                 if (search != mSearch) {
                     return;
@@ -513,8 +514,9 @@ void SearchDialog::list()
 {
     QList<Location> locations;
     for (const Row &row : std::as_const(mRows)) {
-        if (locations.size() < maxPlaces) {
-            locations.append(location(row));
+        const Location place = location(row);
+        if (place.repo && locations.size() < maxPlaces) { // It can have been removed on another computer
+            locations.append(place);
             locations.last().label = row.hit.kind == SearchHit::Line || row.hit.kind == SearchHit::Commit ? row.hit.text : QString();
         }
     }

@@ -21,6 +21,7 @@
 #include "agentclient.h"
 #include "config.h"
 #include "mainwindow.h"
+#include "remotesource.h"
 #include "shell.h"
 #include "terminal.h"
 #include "terminalpanel.h"
@@ -100,6 +101,7 @@ RemoteHost::RemoteHost(MainWindow *window) : QObject(window), mWindow(window), m
 #ifdef Q_OS_LINUX
     comesFromSsh = isStartedBySsh;
 #endif
+    mPool.setMaxThreadCount(3); // As one tab would use
     mTimer.setInterval(updateMs);
     connect(&mTimer, &QTimer::timeout, this, &RemoteHost::update);
     if (isPossible() && settings().value("otherComputers"_L1, false).toBool()) {
@@ -113,7 +115,11 @@ RemoteHost::~RemoteHost()
         if (client->socket) {
             client->socket->disconnect(this);
         }
+        for (const CancelFlag &flag : std::as_const(client->questions)) {
+            *flag = true;
+        }
     }
+    mPool.waitForDone();
 }
 
 bool RemoteHost::isPossible()
@@ -215,6 +221,16 @@ void RemoteHost::remove(Client *client, bool canComeBack)
     }
     const std::shared_ptr<Client> last = *found;
     mClients.erase(found);
+    for (const CancelFlag &flag : std::as_const(client->questions)) {
+        *flag = true;
+    }
+    const QList<Workspace *> tabs = mWindow->workspaces();
+    for (const Workspace *tab : tabs) {
+        const QString id = tabIdFor(tab->file());
+        if (std::none_of(mClients.cbegin(), mClients.cend(), [&](const auto &one) { return one->open.contains(id); })) {
+            delete tab->findChild<SharedTab *>(Qt::FindDirectChildrenOnly);
+        }
+    }
     if (canComeBack) {
         mGone[client->id].start();
     } else {
@@ -288,17 +304,21 @@ void RemoteHost::update()
         mTimer.stop();
     }
     mList.clear();
+    mPlaces.clear();
     const QList<Workspace *> tabs = mWindow->workspaces();
+    mFront = mWindow->current() ? tabIdFor(mWindow->current()->file()) : mFront;
     for (const Workspace *tab : tabs) {
+        const QString id = tabIdFor(tab->file());
+        mPlaces.append({id, tab->title(), tab->place()});
         const QList<TerminalPanel::Shared> terminals = tab->terminals()->shared();
         for (const TerminalPanel::Shared &one : terminals) {
-            mList.append({idOf(one.terminal, tab->terminals()), tab->title(), one.name, one.program, one.writtenBy});
+            mList.append({idOf(one.terminal, tab->terminals()), id, one.name, one.program, one.writtenBy});
         }
     }
     mKnown.removeIf([](const auto &one) { return !one->terminal; });
     for (const auto &client : std::as_const(mClients)) {
         client->watched.removeIf([this](const auto &one) { return !mKnown.contains(one.key()); });
-        if (client->told != mList) {
+        if (client->told != mList || client->places != mPlaces) {
             tell(client.get());
         }
         const QList<int> ids = client->watched.keys();
@@ -311,6 +331,8 @@ void RemoteHost::update()
 void RemoteHost::tell(Client *client)
 {
     client->told = mList;
+    client->places = mPlaces;
+    client->link->send(MessageLink::Tabs, mPlaces, mFront);
     client->link->send(MessageLink::Terminals, mList);
 }
 
@@ -358,7 +380,7 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
 {
     client->sinceAlive.start();
     qint32 id = 0;
-    if (type == MessageLink::Alive || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
+    if (handleTab(client, type, bytes) || type == MessageLink::Alive || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
         return; // It can have been closed meanwhile
     }
     Terminal *terminal = mKnown[id].terminal;
@@ -413,5 +435,140 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
         }
     } else if (type == MessageLink::Reset) {
         terminal->reset();
+    } else if (type == MessageLink::Link) {
+        QString link;
+        if (readMessage(bytes, id, link)) {
+            const FileLink file = panel->find(terminal, link);
+            client->link->send(MessageLink::File, file.path, qint32(file.line));
+        }
     }
+}
+
+// ---- The tabs with repositories ----
+
+bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteArray &bytes)
+{
+    QString id;
+    quint32 number = 0;
+    if (type == MessageLink::OpenTab) {
+        if (readMessage(bytes, id)) {
+            openTab(client, id);
+        }
+    } else if (type == MessageLink::State) {
+        QVariantMap state;
+        quint32 taken = 0;
+        Workspace *tab = nullptr;
+        if (SharedPeer::read(bytes, id, number, taken, state) && client->open.contains(id) && (tab = mWindow->workspaceFor(id, QString()))) {
+            SharedTab *shared = share(tab);
+            client->open[id].wasTaken(taken);
+            const QVariantMap merged = client->open[id].merge(number, state, tab->shared());
+            shared->take(merged);
+            for (const auto &one : std::as_const(mClients)) {
+                if (one->open.contains(id) && (one.get() != client || merged != state)) {
+                    sendState(one.get(), id, merged);
+                }
+            }
+            if (merged == state) {
+                client->link->send(MessageLink::StateTaken, id, number);
+            }
+        }
+    } else if (type == MessageLink::StateTaken) {
+        if (readMessage(bytes, id, number) && client->open.contains(id)) {
+            client->open[id].wasTaken(number);
+        }
+    } else if (type == MessageLink::OpenTerminal) {
+        QString repo;
+        Workspace *tab = nullptr;
+        if (readMessage(bytes, id, repo) && (tab = mWindow->workspaceFor(id, QString()))) {
+            if (Terminal *terminal = tab->terminals()->sharedFor(repo)) {
+                const int terminalId = idOf(terminal, tab->terminals());
+                tab->terminals()->noticeShown(terminal);
+                update();
+                client->link->send(MessageLink::Added, qint32(terminalId));
+            }
+        }
+    } else if (type == MessageLink::Question) {
+        QByteArray question;
+        const auto found = std::find_if(mClients.cbegin(), mClients.cend(), [&](const auto &one) { return one.get() == client; });
+        if (readMessage(bytes, number, question) && found != mClients.cend()) {
+            answer(*found, number, question);
+        }
+    } else if (type == MessageLink::Cancel) {
+        if (readMessage(bytes, number) && client->questions.contains(number)) {
+            *client->questions.take(number) = true;
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void RemoteHost::openTab(Client *client, const QString &id)
+{
+    Workspace *tab = id.isEmpty() ? nullptr : mWindow->workspaceFor(id, QString());
+    if (!tab) {
+        return; // It was closed meanwhile
+    }
+    SharedTab *shared = share(tab);
+    shared->tellNow(); // The others would not get it any more
+    client->open.insert(id, {});
+    sendState(client, id, shared->state());
+    for (const Repo *repo : tab->model()->repos()) {
+        if (repo->hasState()) { // Otherwise it comes when it was read
+            sendRepo(client, id, repo);
+        }
+    }
+}
+
+SharedTab *RemoteHost::share(Workspace *tab)
+{
+    if (auto *shared = tab->findChild<SharedTab *>(Qt::FindDirectChildrenOnly)) {
+        return shared;
+    }
+    auto *shared = new SharedTab(tab, true);
+    auto forClients = [this, tab](auto function) {
+        const QString id = tabIdFor(tab->file());
+        for (const auto &client : std::as_const(mClients)) {
+            if (client->open.contains(id)) {
+                function(client.get(), id);
+            }
+        }
+    };
+    connect(shared, &SharedTab::changed, this, [this, forClients](const QVariantMap &state) {
+        forClients([&](Client *client, const QString &id) { sendState(client, id, state); });
+    });
+    connect(tab, &Workspace::repoChanged, shared, [this, shared, forClients](const Repo *repo) {
+        if (!shared->isKnown(repo)) { // Otherwise what is in it comes first, as a file that is new in it can be opened right after that
+            shared->tellNow();
+        }
+        forClients([&](Client *client, const QString &id) { sendRepo(client, id, repo); });
+    });
+    return shared;
+}
+
+void RemoteHost::sendState(Client *client, const QString &tab, const QVariantMap &state)
+{
+    client->link->sendLarge(MessageLink::State, client->open[tab].pack(tab, state), tab);
+}
+
+void RemoteHost::sendRepo(Client *client, const QString &tab, const Repo *repo)
+{
+    const RemoteState state{repo->path(), repo->about(), repo->compare(), repo->state()};
+    client->link->sendLarge(MessageLink::Repository, packMessage(tab, qCompress(packMessage(state), 1)), tab + u' ' + repo->path());
+}
+
+void RemoteHost::answer(const std::shared_ptr<Client> &client, quint32 number, const QByteArray &question)
+{
+    const CancelFlag cancel = std::make_shared<std::atomic_bool>(false);
+    client->questions.insert(number, cancel);
+    mPool.start([this, weak = std::weak_ptr(client), number, question, cancel]() {
+        const QByteArray bytes = *cancel ? QByteArray() : qCompress(RemoteSource::answer(question, cancel), 1);
+        QMetaObject::invokeMethod(this, [weak, number, bytes, cancel]() {
+            const auto client = weak.lock();
+            if (client && client->socket && !*cancel) {
+                client->questions.remove(number);
+                client->link->sendLarge(MessageLink::Answer, packMessage(number, bytes));
+            }
+        });
+    });
 }

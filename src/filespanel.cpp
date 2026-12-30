@@ -130,10 +130,10 @@ void FilesPanel::read(Repo *repo)
         return;
     }
     mReading.insert(repo);
-    mPool.start([this, repo, guarded = QPointer<Repo>(repo), path = repo->path(), compare = repo->compare(),
+    mPool.start([this, repo, guarded = QPointer<Repo>(repo), source = repo->source(), path = repo->path(), compare = repo->compare(),
                  changes = repo->state().files + repo->state().others, missing = repo->state().missing, closed = mClosed]() {
         bool ok = false;
-        const QStringList paths = missing ? QStringList() : listFiles(path, closed, compare.untracked, &ok);
+        const QStringList paths = missing ? QStringList() : source->files(path, compare.untracked, ok, closed);
         const std::shared_ptr<FileNode> files = ok || missing ? makeFileTree(paths, changes, compare.folder) : nullptr;
         // This waits for the pool before it is gone
         QMetaObject::invokeMethod(this, [this, repo, guarded, files]() {
@@ -211,6 +211,20 @@ void FilesPanel::load(QSettings &settings)
         mOpen.insert(settings.value("repository"_L1).toString(), settings.value("open"_L1).toStringList());
     }
     settings.endArray();
+    const QScopedValueRollback updating(mUpdating, true);
+    for (Repo *repo : mRepos->repos()) { // Those that were read already
+        if (const QModelIndex top = mModel.find(repo); mOpen.contains(repo->path()) && mModel.rowCount(top) > 0) {
+            openFolders(top, mOpen.take(repo->path()));
+        }
+    }
+}
+
+void FilesPanel::openFolders(const QModelIndex &index, const QStringList &open)
+{
+    mTree->setExpanded(index, open.contains(mModel.path(index)));
+    for (int row = 0; row < mModel.rowCount(index) && mModel.node(mModel.index(row, 0, index))->isFolder; row++) {
+        openFolders(mModel.index(row, 0, index), open);
+    }
 }
 
 void FilesPanel::save(QSettings &settings) const

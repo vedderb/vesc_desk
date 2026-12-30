@@ -174,7 +174,7 @@ void PlacesPanel::save(QSettings &settings) const
     settings.endArray();
     settings.setValue("place"_L1, mList->currentRow());
     settings.setValue("placesTitle"_L1, mTitle->text());
-    settings.setValue("placesUsed"_L1, mUsed);
+    settings.setValue("placesUsed"_L1, mUsed.toUTC()); // The window on another computer can be in another time zone
     settings.beginGroup("before"_L1);
     writeLocation(settings, mBefore.location);
     settings.endGroup();
@@ -199,6 +199,9 @@ void PlacesPanel::load(QSettings &settings, const QList<Repo *> &repos)
     settings.endArray();
     const QDateTime when = settings.value("placesUsed"_L1).toDateTime();
     if (places.isEmpty() || !when.isValid() || when.msecsTo(QDateTime::currentDateTime()) >= unusedMs) {
+        if (!mPlaces.isEmpty()) { // In the other window they were closed
+            clear();
+        }
         return;
     }
     used(when);

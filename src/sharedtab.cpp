@@ -1,0 +1,179 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#include "sharedtab.h"
+#include "remotelink.h"
+#include "workspace.h"
+#include <QApplication>
+#include <QMouseEvent>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+constexpr int tellMs = 100; // While the user scrolls
+
+QStringList reposIn(const QVariantMap &state)
+{
+    QStringList paths;
+    for (auto it = state.lowerBound(u"repositories/"_s); it != state.cend() && it.key().startsWith("repositories/"_L1); ++it) {
+        if (it.key().endsWith("/path"_L1)) {
+            paths.append(it.value().toString());
+        }
+    }
+    paths.sort();
+    return paths;
+}
+}
+
+SharedTab::SharedTab(Workspace *tab, bool leads) : QObject(tab), mTab(tab), mKnown(tab->shared()), mLeads(leads)
+{
+    mTimer.setSingleShot(true);
+    mTimer.setInterval(tellMs);
+    connect(&mTimer, &QTimer::timeout, this, &SharedTab::tellNow);
+    connect(tab, &Workspace::stateChanged, this, [this]() {
+        if (!mTimer.isActive()) {
+            mTimer.start();
+        }
+    });
+    connect(tab, &Workspace::placesShown, this, [this]() { mLeads = true; }); // The user asked an agent for it here
+    qApp->installEventFilter(this);
+}
+
+bool SharedTab::eventFilter(QObject *object, QEvent *event)
+{
+    const bool isDrag = event->type() == QEvent::MouseMove && static_cast<QMouseEvent *>(event)->buttons();
+    if (isDrag || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress || event->type() == QEvent::Wheel) {
+        const auto *widget = qobject_cast<const QWidget *>(object);
+        while (widget && widget != mTab->window()) { // Also from a menu or another window that belongs to it
+            widget = widget->parentWidget();
+        }
+        mLeads = mLeads || (widget && mTab->isVisible());
+    }
+    return QObject::eventFilter(object, event);
+}
+
+bool SharedTab::isKnown(const Repo *repo) const
+{
+    return reposIn(mKnown).contains(repo->path());
+}
+
+QVariantMap SharedTab::state()
+{
+    mKnown = mTab->shared();
+    return mKnown;
+}
+
+void SharedTab::take(const QVariantMap &state)
+{
+    mTimer.stop();
+    mLeads = false;
+    mTab->setShared(state);
+    mKnown = state;
+}
+
+void SharedTab::tellNow()
+{
+    mTimer.stop();
+    const QVariantMap state = mTab->shared();
+    // Others can also be opened with a command
+    if (state != mKnown && (mLeads || reposIn(state) != reposIn(mKnown))) {
+        mLeads = true;
+        mKnown = state;
+        emit changed(state);
+    }
+}
+
+// ---- What the other one has ----
+
+QByteArray SharedPeer::pack(const QString &tab, const QVariantMap &state)
+{
+    mOnTheWay.insert(++mSent, state);
+    return packMessage(tab, mSent, mTaken, qCompress(packMessage(state), 1));
+}
+
+bool SharedPeer::read(const QByteArray &bytes, QString &tab, quint32 &number, quint32 &taken, QVariantMap &state)
+{
+    QByteArray packed;
+    return readMessage(bytes, tab, number, taken, packed) && readMessage(qUncompress(packed), state);
+}
+
+void SharedPeer::wasTaken(quint32 number)
+{
+    if (mOnTheWay.contains(number)) {
+        mAgreed = mOnTheWay.value(number);
+        mOnTheWay.removeIf([number](const auto &one) { return one.key() <= number; });
+    }
+}
+
+void SharedPeer::startAgain()
+{
+    mSent = mTaken = 0;
+    mOnTheWay.clear();
+}
+
+QVariantMap SharedPeer::merge(quint32 number, const QVariantMap &theirs, const QVariantMap &mine)
+{
+    // What belongs together, and in a list how to find one of it again
+    struct Part { QStringList groups; QString key; };
+    static const QList<Part> parts{{{u"repositories"_s}, u"path"_s}, {{u"comments"_s}, u"text"_s}, {{u"wish"_s}, {}},
+                                   {{u"before"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s, u"followBefore"_s}, {}}};
+    const QVariantMap before = std::exchange(mAgreed, theirs);
+    mTaken = number;
+    QVariantMap merged = theirs;
+    for (const Part &part : parts) {
+        const auto in = [&](const QVariantMap &state) {
+            QVariantMap found = state;
+            found.removeIf([&](const auto &one) { return !part.groups.contains(one.key().section(u'/', 0, 0)); });
+            return found;
+        };
+        const QVariantMap old = in(before), here = in(mine), there = in(theirs);
+        if (here == old || here == there) {
+            continue;
+        } else if (there == old) {
+            merged.removeIf([&](const auto &one) { return there.contains(one.key()); });
+            merged.insert(here);
+        } else if (!part.key.isEmpty()) { // Both changed it, so what is new here comes after the others
+            const QString size = part.groups[0] + "/size"_L1;
+            const auto keyOf = [&](int i) { return u"%1/%2/"_s.arg(part.groups[0]).arg(i); };
+            const auto has = [&](const QVariantMap &state, const QVariant &wanted) {
+                for (int i = 1; i <= state.value(size).toInt(); i++) {
+                    if (state.value(keyOf(i) + part.key) == wanted) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            int count = there.value(size).toInt();
+            for (int i = 1; i <= here.value(size).toInt(); i++) {
+                const QVariant value = here.value(keyOf(i) + part.key);
+                if (has(old, value) || has(there, value)) {
+                    continue;
+                }
+                count++;
+                for (auto it = here.cbegin(); it != here.cend(); ++it) {
+                    if (it.key().startsWith(keyOf(i))) {
+                        merged.insert(keyOf(count) + it.key().sliced(keyOf(i).size()), it.value());
+                    }
+                }
+            }
+            merged.insert(size, QString::number(count));
+        }
+    }
+    return merged;
+}

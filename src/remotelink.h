@@ -29,11 +29,31 @@
 // "repowatch link" here with SSH, which only connects its input and output to the local socket. So SSH does all that has to do with
 // who may connect, and no other port is open. The first thing in each direction is a line with JSON, and then messages come.
 
-constexpr int linkVersion = 1; // Both have to have the same one
+constexpr int linkVersion = 2; // Both have to have the same one
 constexpr char linkStart[] = "\nrepowatch link\n"; // What the shell there writes before it is not for us
 
 QString linkProgram(); // A link to this program, at a place that the other computer knows
 int runLink();
+
+// The values of a message, and all of them back. False when it does not have them.
+template<typename... Values>
+QByteArray packMessage(const Values &...values)
+{
+    QByteArray bytes;
+    QDataStream stream(&bytes, QIODevice::WriteOnly);
+    stream.setVersion(QDataStream::Qt_6_0);
+    (void)(stream << ... << values);
+    return bytes;
+}
+
+template<typename... Values>
+bool readMessage(const QByteArray &bytes, Values &...values)
+{
+    QDataStream stream(bytes);
+    stream.setVersion(QDataStream::Qt_6_0);
+    (void)(stream >> ... >> values);
+    return stream.status() == QDataStream::Ok;
+}
 
 class MessageLink : public QObject
 {
@@ -47,6 +67,15 @@ public:
         Output, // Of the program
         Size, // That the program has now
         Added, // The terminal that was asked for
+        Tabs, // Those with repositories, and which one was in front last
+        Repository, // RemoteState, when something in it changes
+        Answer, // To a question
+        File, // That a link in a terminal is for
+        // In both directions
+        State, // What is open in a tab, see SharedPeer
+        StateTaken, // Its number
+        Part, // Of one that was sent with sendLarge
+        PartTaken,
         // From there
         Watch, // Show this terminal, with how many cells there is room for
         Typed,
@@ -54,6 +83,11 @@ public:
         Taken, // How much of the output was used
         Add, // A terminal in the same folder
         Reset,
+        OpenTab, // Shows this one from now on
+        OpenTerminal, // For a repository
+        Question, // See RemoteSource
+        Cancel, // A question
+        Link, // The user clicked it in a terminal
         Alive // Again and again
     };
 
@@ -62,12 +96,11 @@ public:
     template<typename... Values>
     void send(Type type, const Values &...values)
     {
-        QByteArray bytes;
-        QDataStream stream(&bytes, QIODevice::WriteOnly);
-        stream.setVersion(QDataStream::Qt_6_0);
-        (void)(stream << ... << values);
-        write(type, bytes);
+        write(type, packMessage(values...));
     }
+    // In parts, so that a key that is typed meanwhile does not have to wait for all of it. The other one gets it as if it was sent at once.
+    // When there is a name it takes the place of one with the same that was not started yet.
+    void sendLarge(Type type, const QByteArray &bytes, const QString &name = QString());
     void read(); // What came before this was made
 
 signals:
@@ -75,26 +108,37 @@ signals:
     void broken(); // It is not what the other program sends
 
 private:
+    struct Large {
+        Type type;
+        QString name;
+        QByteArray bytes;
+        qsizetype sent = 0;
+    };
+
     void write(Type type, const QByteArray &bytes);
+    void writeParts();
+    bool takePart(const QByteArray &bytes); // False when it is not one
 
     QIODevice *mDevice;
     qsizetype mLargest;
     QByteArray mBytes;
+    QList<Large> mLarge; // Still to be sent
+    qint64 mOnTheWay = 0; // Of the parts
+    QByteArray mParts; // That came until now
 };
 
-// All values of a message. False when it does not have them.
-template<typename... Values>
-bool readMessage(const QByteArray &bytes, Values &...values)
-{
-    QDataStream stream(bytes);
-    stream.setVersion(QDataStream::Qt_6_0);
-    (void)(stream >> ... >> values);
-    return stream.status() == QDataStream::Ok;
-}
+struct RemotePlace { // A tab with repositories
+    QString id;
+    QString title;
+    QString place;
+    bool operator==(const RemotePlace &) const = default;
+};
+QDataStream &operator<<(QDataStream &stream, const RemotePlace &place);
+QDataStream &operator>>(QDataStream &stream, RemotePlace &place);
 
 struct RemoteTerminal {
     qint32 id = 0;
-    QString tab; // That it is in
+    QString tab; // The ID of the one that it is in
     QString name;
     QString program; // Empty when the shell waits for a command
     QString writtenBy; // The agent that wrote what is at the prompt

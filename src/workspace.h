@@ -47,13 +47,14 @@ class SideSplitter;
 class QTreeView;
 
 // A tab of the window: some repositories with everything that is open for them. All of it is in the state file, which is
-// written all the time, so that the next one goes on where this one was.
+// written all the time, so that the next one goes on where this one was. The repositories can be on another computer, where the same
+// tab is open, see SharedTab. It has the terminals and agents then.
 class Workspace : public Tab
 {
     Q_OBJECT
 
 public:
-    explicit Workspace(const QString &stateFile, QWidget *parent = nullptr);
+    explicit Workspace(const QString &stateFile, QWidget *parent = nullptr, const std::shared_ptr<RepoSource> &source = RepoSource::local());
     ~Workspace() override;
 
     // Adds the repositories that the folders are in. Other worktrees of them are offered in a dialog.
@@ -80,6 +81,10 @@ public:
     QString usualTitle() const; // Without a name from the user
     void rename(const QString &name); // Empty for the usual title
     QString place() const override; // The file or the folder that this is for
+    QVariantMap shared(); // What is open, for the same tab in a window on another computer
+    void setShared(const QVariantMap &state);
+    static bool isShared(const QString &key); // Of the settings
+    void showFile(const QString &path, int line); // From a terminal. One in no repository gets a tab or another program.
     void readSet(bool all); // The file with the repositories, and also those that the user removed when it is opened by name
     void saveAll() override;
     void keepTerminals(); // For the program that replaces this one. After it was saved.
@@ -100,22 +105,32 @@ public:
     void showDescription();
     void ask(); // An agent, about what is open
     PageTab *description() const { return mDescription; } // When it is open
-    TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows, as the next one
+    TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows and for another computer, as the next one
     ChatPanel *chats() const { return mChats; }
+
+signals:
+    void stateChanged(); // Something in shared()
+    void repoChanged(Repo *repo); // It was read again
+    void placesShown(); // By an agent or from a search
+    void terminalWanted(const QString &repo); // On the other computer. Without a repository they are shown or hidden.
 
 protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    QWidget *makeTerminals();
     QWidget *makeLeft();
     QWidget *makeAskedBar();
     void connectList();
     void connectParts();
     void makeCommands();
     void load();
+    void loadChoices();
+    void loadRepos();
+    void loadList(); // Which one is shown at the left
     void save();
     void saveSoon();
-    void loadSession();
+    void loadSession(const std::function<bool(const QStringList &groups)> &isWanted = [](const QStringList &) { return true; });
     void saveSession();
     void saveCopy();
     void saveSet();
@@ -145,9 +160,12 @@ private:
     void changeFile(int step); // To the next one in the list
     void updateAgents();
     void hideDescription();
-    void showFile(const QString &path, int line); // From a terminal
+
+    bool isLocal() const { return mSource->isLocal(); }
 
     QSettings mSettings;
+    std::shared_ptr<RepoSource> mSource;
+    CancelFlag mClosed = std::make_shared<std::atomic_bool>(false);
     RepoModel mModel;
     QThreadPool mStatePool;
     QThreadPool mAddPool;
@@ -159,6 +177,7 @@ private:
     QString mSearchText;
     QString mWish; // What was written to an agent but not sent
     bool mLoading = true;
+    bool mSharing = false; // Nothing changes, it is only written down
     bool mUntracked = true; // Files that git does not track are in the list
     bool mUpdatingTree = false; // The selection does not come from the user
 
