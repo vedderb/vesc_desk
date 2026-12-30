@@ -27,11 +27,18 @@
 #include "reposet.h"
 #include "searchdialog.h"
 #include "sidesplitter.h"
+#include "symbols.h"
 #ifdef HAS_TERMINAL
 #include "terminalpanel.h"
 #endif
+#include "markdownedit.h"
+#include "pagetab.h"
+#include "reviewpanel.h"
 #include "theme.h"
 #include "version.h"
+#include <QStackedWidget>
+#include <QRegularExpression>
+#include <QCryptographicHash>
 #include <QActionGroup>
 #include <QAction>
 #include <QApplication>
@@ -115,10 +122,16 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
 
     auto *add = new QPushButton(tr("Add…"));
     add->setToolTip(tr("Add a git repository or a worktree. A folder can be dropped on the window too."));
-    mView = new QPushButton(tr("View…"));
+    mView = new QPushButton;
+    mView->setIcon(symbolIcon(u"sliders"_s));
+    mView->setAccessibleName(tr("View"));
     mView->setToolTip(tr("The order of the files, which ones are older, and whether those that git does not track are listed"));
     mFollow = new QCheckBox(tr("Follow"));
-    mFollow->setToolTip(tr("Go to the file that was just changed. This turns off when you select or scroll something."));
+    mFollow->setToolTip(tr("Go to the file that was just changed. This turns off when you select or scroll something (Ctrl+L)."));
+
+    mReviewButton = new QPushButton(tr("Review"));
+    mReviewButton->setCheckable(true);
+    mReviewButton->setToolTip(tr("The commits of a branch and what each one changed, with a description for the pull request (Ctrl+R)"));
 
     mTree = new RepoTree;
     mTree->setModel(&mModel);
@@ -171,6 +184,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     leftBar->setContentsMargins(4, 2, 4, 2);
     leftBar->setSpacing(4);
     leftBar->addWidget(add);
+    leftBar->addWidget(mReviewButton);
     leftBar->addWidget(mView);
     leftBar->addStretch();
     leftBar->addWidget(mAllowAgents);
@@ -180,6 +194,9 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     leftBar->addWidget(mFollow);
     leftLayout->addLayout(leftBar);
     leftLayout->addWidget(mTree, 3);
+    mReview = new ReviewPanel(&mModel);
+    mReview->hide();
+    leftLayout->addWidget(mReview, 3);
     leftLayout->addWidget(makePlacesPanel(), 1);
     mCommentPanel = new CommentPanel;
     leftLayout->addWidget(mCommentPanel, 1);
@@ -187,7 +204,9 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
 
     mSplitter = new SideSplitter(380);
     mSplitter->addWidget(left);
-    mSplitter->addWidget(mViewer);
+    mRight = new QStackedWidget;
+    mRight->addWidget(mViewer);
+    mSplitter->addWidget(mRight);
     mSplitter->setStretchFactor(1, 1);
     mSplitter->setSizes({380, 820});
     auto *layout = new QVBoxLayout(this);
@@ -235,7 +254,9 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         }
     });
     connect(mTree, &QTreeView::clicked, this, [this](const QModelIndex &index) {
-        if (mModel.olderCount(index) > 0) {
+        if (mModel.olderCount(index) > 0 && mModel.order().olderHours == 0) {
+            showContextMenu(mTree->visualRect(index).bottomLeft());
+        } else if (mModel.olderCount(index) > 0) {
             Repo *repo = mModel.repo(index);
             mUpdatingTree = true;
             mModel.setOlderShown(repo, !mModel.isOlderShown(repo));
@@ -307,6 +328,19 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         emit attention(false);
     });
     connect(mViewer, &Viewer::askClicked, this, &Workspace::ask);
+    connect(mViewer, &Viewer::opened, this, &Workspace::hideDescription);
+    connect(mReviewButton, &QPushButton::toggled, this, &Workspace::setReviewing);
+    connect(mReview, &ReviewPanel::opened, this, [this](const Location &location) {
+        userMoved();
+        mViewer->open(location);
+    });
+    connect(mReview, &ReviewPanel::descriptionWanted, this, &Workspace::showDescription);
+    connect(mReview, &ReviewPanel::repoChanged, this, [this]() {
+        if (mRight->currentWidget() != mViewer) {
+            showDescription();
+        }
+        saveSoon();
+    });
     connect(mViewer, &Viewer::pageWanted, this, &Tab::pageWanted);
 
     connect(mViewer, &Viewer::commentsChanged, this, [this]() {
@@ -333,6 +367,16 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     mLoading = false;
     readSet(mSettings.value("openAll"_L1).toBool());
     loadSession();
+    if (mSettings.value("reviewing"_L1).toBool()) {
+        const QString path = mSettings.value("reviewed"_L1).toString();
+        for (Repo *repo : mModel.repos()) {
+            if (repo->path() == path) {
+                mReview->setRepo(repo);
+            }
+        }
+        setReviewing(true);
+        mDescriptionWanted = mSettings.value("describing"_L1).toBool(); // When the branch is known
+    }
     updateAgents();
 }
 
@@ -340,43 +384,53 @@ Workspace::~Workspace()
 {
     disconnect(mTree->selectionModel(), nullptr, this, nullptr);
     delete mAgents;
+    delete mDescription; // Saves itself while the repository is there
     delete mViewer;
     qDeleteAll(findChildren<Repo *>()); // This also stops git, so that the pools do not have to wait
 }
 
 void Workspace::makeMenu()
 {
-    addMenuAction(tr("Search Everywhere…"), Qt::CTRL | Qt::Key_P, [this]() { search(); });
-    addMenuAction(tr("Find in Text"), QKeySequence::Find, [this]() { mViewer->startFind(); });
-    addMenuAction(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { mViewer->goBack(); });
-    addMenuAction(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { mViewer->goForward(); });
-    addMenuSeparator();
-    addMenuAction(tr("Next Changed File"), Qt::CTRL | Qt::Key_Down, [this]() { changeFile(1); });
-    addMenuAction(tr("Previous Changed File"), Qt::CTRL | Qt::Key_Up, [this]() { changeFile(-1); });
-    addMenuAction(tr("Changes or Whole File"), Qt::CTRL | Qt::Key_D, [this]() { mViewer->toggleWholeFile(); });
-    addMenuAction(tr("Follow"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
-    addMenuSeparator();
-    addMenuAction(tr("Keep File Open"), Qt::CTRL | Qt::Key_K, [this]() { mViewer->open(mViewer->current(), Viewer::Keep); });
-    addMenuAction(tr("Next File Tab"), Qt::CTRL | Qt::Key_Tab, [this]() { mViewer->changeTab(1); });
-    addMenuAction(tr("Previous File Tab"), Qt::CTRL | Qt::SHIFT | Qt::Key_Tab, [this]() { mViewer->changeTab(-1); });
-    addMenuAction(tr("Close File Tab"), Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
-    addMenuSeparator();
-    addMenuAction(tr("Comment on Selected Lines"), Qt::CTRL | Qt::Key_M, [this]() { mViewer->startComment(); });
-    addMenuAction(tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
+    Commands &menu = mCommands;
+    menu.startGroup(tr("Find"));
+    menu.add(u"search"_s, tr("Search Everywhere…"), Qt::CTRL | Qt::Key_P, [this]() { search(); });
+    menu.add(u"find"_s, tr("Find in Text"), QKeySequence::Find, [this]() { mViewer->startFind(); });
+
+    menu.startGroup(tr("Go To"));
+    menu.addRow(u"history"_s, tr("Where You Were"), tr("Alt"),
+                menu.make(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { mViewer->goBack(); }), nullptr,
+                menu.make(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { mViewer->goForward(); }));
+    menu.addRow(u"file"_s, tr("Changed File"), tr("Ctrl"),
+                menu.make(tr("Previous Changed File"), Qt::CTRL | Qt::Key_Up, [this]() { changeFile(-1); }), nullptr,
+                menu.make(tr("Next Changed File"), Qt::CTRL | Qt::Key_Down, [this]() { changeFile(1); }));
+    menu.addRow(u"page"_s, tr("Open File"), tr("Ctrl+Tab"),
+                menu.make(tr("Previous File Tab"), Qt::CTRL | Qt::SHIFT | Qt::Key_Tab, [this]() { mViewer->changeTab(-1); }), nullptr,
+                menu.make(tr("Next File Tab"), Qt::CTRL | Qt::Key_Tab, [this]() { mViewer->changeTab(1); }));
+    menu.addRow(u"place"_s, tr("Place in the List"), tr("Alt"),
+                menu.make(tr("Previous Place"), Qt::ALT | Qt::Key_Up, [this]() { changePlace(-1); }), nullptr,
+                menu.make(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { changePlace(1); }));
+    menu.add(u"leave"_s, tr("Back from the List"), Qt::ALT | Qt::Key_Home, [this]() { leavePlaces(); });
+
+    menu.startGroup(tr("This File"));
+    menu.add(u"page"_s, tr("Changes or Whole File"), Qt::CTRL | Qt::Key_D, [this]() { mViewer->toggleWholeFile(); });
+    menu.add(u"comment"_s, tr("Comment on Selected Lines"), Qt::CTRL | Qt::Key_M, [this]() { mViewer->startComment(); });
+    menu.add(u"pin"_s, tr("Keep Open"), Qt::CTRL | Qt::Key_K, [this]() { mViewer->open(mViewer->current(), Viewer::Keep); });
+    menu.add(u"close"_s, tr("Close"), Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
+
+    menu.startGroup(tr("This Tab"));
+    menu.add(u"agent"_s, tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
+    menu.add(u"commits"_s, tr("Review Commits"), Qt::CTRL | Qt::Key_R, [this]() { mReviewButton->toggle(); });
 #ifdef HAS_TERMINAL
-    addMenuAction(tr("Terminal"), Qt::Key_F12, [this]() { mTerminals->toggle(); });
+    menu.add(u"terminal"_s, tr("Terminal"), Qt::Key_F12, [this]() { mTerminals->toggle(); });
 #endif
-    addMenuAction(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { changePlace(1); });
-    addMenuAction(tr("Previous Place"), Qt::ALT | Qt::Key_Up, [this]() { changePlace(-1); });
-    addMenuAction(tr("Back to Where You Were"), Qt::ALT | Qt::Key_Home, [this]() { leavePlaces(); });
-    addMenuSeparator();
-    addMenuAction(tr("Save as Repository Set…"), QKeySequence(), [this]() { saveSet(); });
+    menu.add(u"eye"_s, tr("Follow Changes"), Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
+    menu.add(u"list"_s, tr("Save as Repository Set…"), QKeySequence(), [this]() { saveSet(); });
     if (mSettings.contains("set"_L1)) {
-        addMenuAction(tr("Edit %1").arg(QFileInfo(mSettings.value("set"_L1).toString()).fileName()), QKeySequence(), [this]() {
+        menu.add(u"edit"_s, tr("Edit %1").arg(QFileInfo(mSettings.value("set"_L1).toString()).fileName()), QKeySequence(), [this]() {
             emit pageWanted(mSetFile);
         });
     }
-    addMenuAction(tr("Save a Copy of This Tab…"), QKeySequence(), [this]() { saveCopy(); });
+    menu.add(u"copy"_s, tr("Save a Copy…"), QKeySequence(), [this]() { saveCopy(); });
     for (int i = 0; i < 9; i++) {
         auto *shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key(Qt::Key_1 + i)), this);
         connect(shortcut, &QShortcut::activated, this, [this, i]() {
@@ -516,12 +570,129 @@ void Workspace::leavePlaces()
 
 void Workspace::ask()
 {
+    if (mRight->currentWidget() != mViewer) {
+        mDescription->ask(this);
+        return;
+    }
     auto *dialog = new AskDialog(mAgents, mTerminals, mViewer, mPlaces, mWish, this);
     connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) {
         mWish = wish;
         saveSoon();
     });
     dialog->show();
+}
+
+bool Workspace::hasAgents() const
+{
+#ifdef HAS_TERMINAL
+    const auto programs = mTerminals->programs();
+    if (std::any_of(programs.cbegin(), programs.cend(), [](const TerminalPanel::Program &program) { return program.isAgent; })) {
+        return true;
+    }
+#endif
+    return !mAgents->waiting().isEmpty();
+}
+
+bool Workspace::isReviewing() const
+{
+    return mReviewButton->isChecked();
+}
+
+void Workspace::setReviewing(bool on)
+{
+    mReviewButton->setChecked(on); // Comes back here when it was not
+    mReview->setVisible(on);
+    mTree->setVisible(!on);
+    mView->setVisible(!on);
+    mFollow->setVisible(!on);
+    if (on) {
+        userMoved();
+        Repo *shown = mViewer->current().repo;
+        if (!mReview->repo() && shown) {
+            mReview->setRepo(shown);
+        }
+        mReview->updateRepos();
+        if (mReview->repo()) {
+            mReview->repoUpdated(mReview->repo());
+        }
+    } else {
+        hideDescription();
+    }
+    selectCurrent();
+    saveSoon();
+}
+
+// It is a file beside the state of the tabs, so that agents can write it and nothing gets into the repository
+void Workspace::showDescription()
+{
+    Repo *repo = mReview->repo();
+    if (!repo || !repo->hasState()) {
+        return;
+    }
+    static const QRegularExpression notInNames(u"[^\\w.-]+"_s);
+    // Readable, and with a part that differs when only the folder does
+    const QByteArray id = QCryptographicHash::hash((repo->path() + u'\n' + repo->state().branch).toUtf8(), QCryptographicHash::Sha1);
+    const QString name = (repo->name() + u'-' + repo->state().branch).replace(notInNames, u"-"_s).left(100) + u'-'
+                         + QString::fromLatin1(id.toHex().left(6));
+    const QString file = u"%1/descriptions/%2.md"_s.arg(configFolder(), name);
+    if (!mDescription || mDescription->path() != file) {
+        QDir().mkpath(QFileInfo(file).path());
+        QFile page(file);
+        if (!page.exists() && page.open(QIODevice::WriteOnly)) {
+            page.close();
+        }
+        if (mDescription) {
+            mDescription->saveAll();
+            delete mDescription;
+        }
+        const QString state = file.chopped(2) + u"repowatch"_s;
+        QSettings settings(state, QSettings::IniFormat);
+        if (!settings.contains("page"_L1)) {
+            settings.setValue("page"_L1, file);
+            settings.setValue("mode"_L1, int(PageTab::Both));
+        }
+        settings.sync();
+        mDescription = new PageTab(state);
+        mDescription->setDescription([this]() { return mReview->about(); });
+        connect(mDescription, &PageTab::askWanted, this, &Workspace::ask);
+        connect(mDescription, &PageTab::closeWanted, this, &Workspace::hideDescription);
+        connect(mDescription, &PageTab::linkWanted, this, &Tab::pageWanted);
+        mRight->addWidget(mDescription);
+    }
+    userMoved();
+    mRight->setCurrentWidget(mDescription);
+    // Both have commands with the same keys
+    for (QAction *action : mCommands.actions()) {
+        for (const QAction *other : mDescription->commands().actions()) {
+            if (!action->shortcut().isEmpty() && action->shortcut() == other->shortcut()) {
+                action->setEnabled(false);
+            }
+        }
+    }
+    mReview->setDescriptionCurrent();
+    mDescription->edit()->setFocus();
+    saveSoon();
+}
+
+void Workspace::hideDescription()
+{
+    if (mRight->currentWidget() == mViewer) {
+        return;
+    }
+    mDescription->saveAll();
+    mRight->setCurrentWidget(mViewer);
+    for (QAction *action : mCommands.actions()) {
+        action->setEnabled(true);
+    }
+    selectCurrent();
+    saveSoon();
+}
+
+void Workspace::zoomChanged()
+{
+    if (mDescription) {
+        mDescription->zoomChanged();
+    }
 }
 
 bool Workspace::mayEnd()
@@ -747,6 +918,9 @@ void Workspace::saveSession()
     }
     mSettings.endArray();
     mSettings.setValue("wish"_L1, mWish);
+    mSettings.setValue("reviewing"_L1, isReviewing());
+    mSettings.setValue("reviewed"_L1, mReview->repo() ? mReview->repo()->path() : QString());
+    mSettings.setValue("describing"_L1, mRight->currentWidget() != mViewer || mDescriptionWanted);
     mSettings.setValue("search"_L1, mSearchText);
     mSettings.sync();
 }
@@ -788,6 +962,9 @@ void Workspace::save()
 
 void Workspace::saveAll()
 {
+    if (mDescription) {
+        mDescription->saveAll();
+    }
     save();
     saveSession();
 }
@@ -820,6 +997,10 @@ void Workspace::colorsChanged()
 #ifdef HAS_TERMINAL
     mTerminals->colorsChanged();
 #endif
+    mView->setIcon(symbolIcon(u"sliders"_s));
+    if (mDescription) {
+        mDescription->colorsChanged();
+    }
 }
 
 QString Workspace::title() const
@@ -945,6 +1126,9 @@ Repo *Workspace::addRepo(const QString &path, const Compare &compare, bool expan
     repo->setColorIndex(color);
     connect(repo, &Repo::updated, this, &Workspace::repoUpdated);
     mModel.addRepo(repo);
+    if (isReviewing()) {
+        mReview->updateRepos();
+    }
     mTree->setExpanded(mModel.find(repo), expanded);
 #ifdef HAS_TERMINAL
     if (!mLoading) { // The terminals are saved on their own
@@ -1065,6 +1249,10 @@ void Workspace::removeRepo(Repo *repo)
 #ifdef HAS_TERMINAL
     mTerminals->removeRepo(repo);
 #endif
+    if (mReview->repo() == repo) {
+        hideDescription();
+    }
+    mReview->updateRepos();
     selectCurrent();
     delete repo;
     emit titleChanged();
@@ -1091,6 +1279,13 @@ void Workspace::repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const
         bar->setValue(bar->value() + mTree->visualRect(anchor).top() - before);
     }
 
+    if (isReviewing()) {
+        mReview->repoUpdated(repo);
+        const bool isOther = mDescription && mRight->currentWidget() == mDescription && repo == mReview->repo();
+        if (repo == mReview->repo() && (std::exchange(mDescriptionWanted, false) || isOther)) {
+            showDescription(); // The branch can be another one now
+        }
+    }
     mViewer->repoUpdated(repo);
     if (!mViewer->current().repo) {
         goToNewest(true);
@@ -1103,6 +1298,9 @@ void Workspace::selectCurrent()
 {
     const Location location = mViewer->current();
     selectInTree(location.repo, location.commit.isEmpty() ? location.path : QString(), false);
+    if (isReviewing() && mRight->currentWidget() == mViewer) {
+        mReview->setCurrent(location);
+    }
 }
 
 void Workspace::selectInTree(Repo *repo, const QString &path, bool scroll)

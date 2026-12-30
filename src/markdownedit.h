@@ -20,6 +20,7 @@
 #ifndef MARKDOWNEDIT_H
 #define MARKDOWNEDIT_H
 
+#include "textchanges.h"
 #include <QPlainTextEdit>
 
 class SpellCheck;
@@ -38,6 +39,8 @@ public:
     void changeText(const QString &text);
     void start(); // The colors and the spelling are only needed once something is edited
     void colorsChanged();
+    void setChanges(const QList<TextPart> &parts); // Points them out
+    std::pair<int, int> selectedLines() const; // From 1, and 0 without a selection
 
     double topLine() const;
     void showLine(double line);
@@ -58,10 +61,12 @@ private:
 
     void updateTabWidth();
     bool goOnWithList();
+    void updateMarks();
     void indent(bool more);
 
     Highlighter *mHighlighter = nullptr;
     SpellCheck *mSpelling = nullptr;
+    QList<TextPart> mChanges;
 };
 
 #endif // MARKDOWNEDIT_H

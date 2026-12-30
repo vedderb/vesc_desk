@@ -39,6 +39,8 @@ public:
     double topLine() const;
     void showLine(double line);
     bool showAnchor(const QString &name);
+    void setChanges(const QList<int> &lines); // Points out the paragraphs that have them
+    std::pair<int, int> selectedLines() const; // Those that the paragraphs begin with, and 0 without a selection
 
 
 signals:

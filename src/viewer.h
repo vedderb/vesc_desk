@@ -94,6 +94,7 @@ public:
     void scrollToChange(const QString &path); // For following: to what changes with the next update
 
 signals:
+    void opened(); // Also when it was shown already
     void currentChanged();
     void historyChanged();
     void userMoved();

@@ -241,7 +241,7 @@ Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
 {
     Diff diff;
     QStringList args = diffArguments(u"show"_s) + QStringList{u"--diff-merges=first-parent"_s,
-                       u"--date=format:%Y-%m-%d %H:%M"_s, u"--format=format:%h  %s%n%an, %ad%x00"_s,
+                       u"--date=format:%Y-%m-%d %H:%M"_s, request.file.isEmpty() ? u"--format=format:%h  %s%n%an, %ad%n%+b%x00"_s : u"--format=format:%h  %s%n%an, %ad%x00"_s,
                        u"--end-of-options"_s, request.commit, u"--"_s};
     if (!request.file.isEmpty()) {
         args.append(request.file);
@@ -252,7 +252,7 @@ Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
         diff.error = result.ok ? u"%1 is not a commit, or does not change this file"_s.arg(request.commit) : result.error;
         return diff;
     }
-    const auto head = result.out.left(end).split('\n');
+    const auto head = result.out.left(end).trimmed().split('\n');
     for (const QByteArray &row : head) {
         diff.lines.append(infoLine(cleanText(row)));
     }

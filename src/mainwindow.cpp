@@ -20,7 +20,9 @@
 #include "mainwindow.h"
 #include "actionlog.h"
 #include "agentclient.h"
+#include "askdialog.h"
 #include "config.h"
+#include "mainmenu.h"
 #include "pagetab.h"
 #include "reposet.h"
 #include "startpage.h"
@@ -71,11 +73,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     ActionLog::start();
 
     auto *menu = new QToolButton;
+    menu->setObjectName(u"menu"_s);
     menu->setText(tr("☰"));
     menu->setToolTip(tr("Menu, with all shortcuts"));
-    menu->setPopupMode(QToolButton::InstantPopup);
-    mMenu = new QMenu(this);
-    menu->setMenu(mMenu);
+    connect(menu, &QToolButton::clicked, this, [this, menu]() { showMenu(menu->mapToGlobal(QPoint(0, menu->height() + 2))); });
+    mAdd = new QToolButton;
+    mAdd->setText(u"+"_s);
+    mAdd->setObjectName(u"addTab"_s);
+    mAdd->setToolTip(tr("New tab (Ctrl+T). Each one has its own repositories, which are there again after a restart"));
+    connect(mAdd, &QToolButton::clicked, this, &MainWindow::showAddMenu);
     mTabs = new TabBar;
     mTabs->setObjectName(u"workspaces"_s);
     mTabs->setDrawBase(false);
@@ -84,7 +90,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     mTabs->setFocusPolicy(Qt::NoFocus);
     mTabs->setElideMode(Qt::ElideRight);
     mTabs->addTab(tr("Home"));
-    mTabs->setTabToolTip(0, tr("Open repositories (Ctrl+T)"));
+    mTabs->setTabToolTip(0, tr("What was opened before, and how to start (Ctrl+H)"));
     for (const QTabBar::ButtonPosition side : {QTabBar::LeftSide, QTabBar::RightSide}) {
         if (QWidget *button = mTabs->tabButton(0, side)) {
             button->hide();
@@ -115,7 +121,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     bar->setContentsMargins(4, 0, 0, 0);
     bar->setSpacing(4);
     bar->addWidget(menu);
-    bar->addWidget(mTabs, 1);
+    bar->addWidget(mTabs);
+    bar->addWidget(mAdd);
+    bar->addStretch(1);
     bar->addWidget(mRestartBar);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -141,6 +149,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     mZoomTimer.setSingleShot(true);
     connect(&mZoomTimer, &QTimer::timeout, this, [this]() {
         applyZoom(mZoom);
+        mNormalSize->setIconText(u"%1 %"_s.arg(qRound(mZoom * 100)));
         for (Tab *tab : std::as_const(mOpen)) {
             tab->zoomChanged();
         }
@@ -174,39 +183,28 @@ MainWindow::~MainWindow()
 
 void MainWindow::makeMenu()
 {
-    auto add = [this](const QString &text, const QKeySequence &keys, auto function) {
-        auto *action = new QAction(text, this);
-        action->setShortcut(keys);
-        connect(action, &QAction::triggered, this, [text]() { ActionLog::add(u"command"_s, {{u"name"_s, text}}); });
-        connect(action, &QAction::triggered, this, function);
-        addAction(action);
-        mActions.append(action);
-        return action;
-    };
-    add(tr("Home"), Qt::CTRL | Qt::Key_T, [this]() { mTabs->setCurrentIndex(0); });
-    add(tr("Next Tab"), Qt::CTRL | Qt::Key_PageDown, [this]() { mTabs->setCurrentIndex((mTabs->currentIndex() + 1) % mTabs->count()); });
-    add(tr("Previous Tab"), Qt::CTRL | Qt::Key_PageUp, [this]() {
-        mTabs->setCurrentIndex((mTabs->currentIndex() + mTabs->count() - 1) % mTabs->count());
-    });
-    auto addSeparator = [this]() {
-        auto *separator = new QAction(this);
-        separator->setSeparator(true);
-        mActions.append(separator);
-    };
-    addSeparator();
-    // Also in dialogs. The plus is where the equals sign is on some keyboards, which should not need Shift.
-    QAction *larger = add(tr("Larger Text"), Qt::CTRL | Qt::Key_Plus, [this]() { zoom(1); });
+    mAddCommands.startGroup(tr("New Tab"));
+    mAddCommands.add(u"plus"_s, tr("Repository or Folder…"), QKeySequence(), [this]() { chooseFolder(); });
+    mAddCommands.add(u"list"_s, tr("Repository Set or Markdown…"), QKeySequence(), [this]() { chooseFile(); });
+
+    Commands &menu = mCommands;
+    menu.startGroup(QStringLiteral(APP_NAME));
+    menu.add(u"home"_s, tr("Home"), Qt::CTRL | Qt::Key_H, [this]() { mTabs->setCurrentIndex(0); });
+    menu.add(u"plus"_s, tr("New Tab…"), Qt::CTRL | Qt::Key_T, [this]() { showAddMenu(); });
+    auto step = [this](int step) { mTabs->setCurrentIndex((mTabs->currentIndex() + step + mTabs->count()) % mTabs->count()); };
+    menu.addRow(u"tabs"_s, tr("Tab"), tr("Ctrl+Page"),
+                menu.make(tr("Previous Tab"), Qt::CTRL | Qt::Key_PageUp, [step]() { step(-1); }), nullptr,
+                menu.make(tr("Next Tab"), Qt::CTRL | Qt::Key_PageDown, [step]() { step(1); }));
+    QAction *smaller = menu.make(tr("Smaller Text"), Qt::CTRL | Qt::Key_Minus, [this]() { zoom(-1); });
+    mNormalSize = menu.make(tr("Normal Text Size"), Qt::CTRL | Qt::Key_0, [this]() { zoom(0); });
+    QAction *larger = menu.make(tr("Larger Text"), Qt::CTRL | Qt::Key_Plus, [this]() { zoom(1); });
+    // The plus is where the equals sign is on some keyboards, which should not need Shift
     larger->setShortcuts({Qt::CTRL | Qt::Key_Plus, Qt::CTRL | Qt::Key_Equal});
-    QAction *smaller = add(tr("Smaller Text"), Qt::CTRL | Qt::Key_Minus, [this]() { zoom(-1); });
-    QAction *normal = add(tr("Normal Text Size"), Qt::CTRL | Qt::Key_0, [this]() { zoom(0); });
-    for (QAction *action : {larger, smaller, normal}) {
-        action->setShortcutContext(Qt::ApplicationShortcut);
+    for (QAction *action : {smaller, mNormalSize, larger}) {
+        action->setShortcutContext(Qt::ApplicationShortcut); // Also in dialogs
     }
-    addSeparator();
-#ifdef Q_OS_LINUX
-    add(tr("Add to the Application Menu…"), QKeySequence(), [this]() { addToMenu(); });
-#endif
-    QAction *light = add(tr("Light Colors"), QKeySequence(), [this](bool on) {
+    menu.addRow(u"text"_s, tr("Text Size"), QString(), smaller, mNormalSize, larger);
+    QAction *light = menu.add(u"light"_s, tr("Light Colors"), QKeySequence(), [this](bool on) {
         setLightWanted(on);
         applyTheme(on, mZoom);
         for (Tab *tab : std::as_const(mOpen)) {
@@ -216,18 +214,35 @@ void MainWindow::makeMenu()
     });
     light->setCheckable(true);
     light->setChecked(!colors().dark);
-    add(tr("Restart"), QKeySequence(), [this]() { restart(); });
-    add(QStringLiteral(APP_NAME) + u' ' + QString::fromLatin1(buildVersion()), QKeySequence(), []() {})->setEnabled(false);
+#ifdef Q_OS_LINUX
+    menu.add(u"apps"_s, tr("Add to the Application Menu…"), QKeySequence(), [this]() { addToMenu(); });
+#endif
+    menu.add(u"restart"_s, tr("Restart"), QKeySequence(), [this]() { restart(); });
+}
 
-    connect(mMenu, &QMenu::aboutToShow, this, [this, normal]() {
-        normal->setText(tr("Normal Text Size, Now %1 %").arg(qRound(mZoom * 100)));
-        mMenu->clear();
-        if (const Tab *tab = currentTab()) {
-            mMenu->addActions(tab->menuActions());
-            mMenu->addSeparator();
-        }
-        mMenu->addActions(mActions);
-    });
+void MainWindow::showMenu(const QPoint &corner)
+{
+    mNormalSize->setIconText(u"%1 %"_s.arg(qRound(mZoom * 100)));
+    const Tab *tab = currentTab();
+    auto *menu = new MainMenu((tab ? tab->commands().entries() : QList<Commands::Entry>()) + mCommands.entries(),
+                              QStringLiteral(APP_NAME) + u' ' + QString::fromLatin1(buildVersion()), this);
+    menu->popup(corner);
+}
+
+void MainWindow::showAddMenu()
+{
+    constexpr int most = 10;
+    QList<Commands::Entry> entries = mAddCommands.entries();
+    auto *found = new QObject(this);
+    for (const RepoSetFile &set : mStart->sets().first(qMin(most, mStart->sets().size()))) {
+        auto *action = new QAction(set.title, found);
+        action->setToolTip(QDir::toNativeSeparators(set.where));
+        connect(action, &QAction::triggered, this, [this, path = set.path]() { openFile(path); });
+        entries.append({tr("Opened Before or Nearby"), u"tabs"_s, set.title, QString(), action});
+    }
+    auto *menu = new MainMenu(entries, QString(), this);
+    connect(menu, &QObject::destroyed, found, &QObject::deleteLater);
+    menu->popup(mAdd->mapToGlobal(QPoint(0, mAdd->height() + 2)));
 }
 
 Tab *MainWindow::currentTab() const
@@ -290,6 +305,16 @@ Tab *MainWindow::addTab(const QString &stateFile)
             openLink(page, file, anchor, newTab);
         });
         connect(page, &PageTab::closeWanted, this, [this, page]() { closeTab(int(mOpen.indexOf(page)) + 1); });
+        connect(page, &PageTab::askWanted, this, [this, page]() {
+            QPointer<Workspace> workspace = agentsFor(page->path());
+            if (const AskDialog *dialog = page->ask(workspace)) {
+                connect(dialog, &AskDialog::sentToTerminal, this, [this, workspace]() { // The user presses Enter there
+                    if (workspace) {
+                        setCurrent(workspace);
+                    }
+                });
+            }
+        });
         tab = page;
     }
     mOpen.append(tab);
@@ -313,6 +338,24 @@ Tab *MainWindow::addTab(const QString &stateFile)
     });
     saveTabs();
     return tab;
+}
+
+// The tab with an agent that can be asked about a file, if any. One that also has its repository is better
+Workspace *MainWindow::agentsFor(const QString &path) const
+{
+    Workspace *best = nullptr;
+    int most = -1;
+    const QList<Workspace *> list = workspaces();
+    for (Workspace *workspace : list) {
+        const QList<Repo *> &repos = workspace->model()->repos();
+        const bool hasFile = std::any_of(repos.cbegin(), repos.cend(), [&](const Repo *repo) { return path.startsWith(repo->path() + u'/'); });
+        const int value = (workspace->hasAgents() ? 2 : 0) + (hasFile ? 1 : 0);
+        if (value > most) {
+            most = value;
+            best = workspace;
+        }
+    }
+    return best;
 }
 
 void MainWindow::updateTab(Tab *tab)

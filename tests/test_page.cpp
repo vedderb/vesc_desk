@@ -17,6 +17,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
+#include "textchanges.h"
 #include "../spelling/spellcheck.h"
 #include "config.h"
 #include "mainwindow.h"
@@ -528,6 +529,65 @@ private slots:
         action(u"Replace with \"battery\""_s)->trigger();
         QVERIFY(edit.text().startsWith("The battery is"_L1));
         QCOMPARE(edit.spelling()->markers().size(), 1);
+    }
+
+    void changedWords()
+    {
+        const QString before = u"One\n\nThe kettle is hot.\n\nEnd\n"_s;
+        QCOMPARE(newParts(before, before), {});
+        const QString text = u"One\n\nA new line\n\nThe kettle is cold.\n\nEnd\n"_s;
+        QStringList words;
+        for (const TextPart &part : newParts(before, text)) {
+            words.append(text.mid(part.start, part.length).trimmed());
+        }
+        QVERIFY2(words.contains(u"cold"_s) || words.contains(u"cold."_s), qPrintable(words.join(u'|')));
+        QVERIFY(!words.join(u'|').contains(u"kettle"_s));
+        QCOMPARE(lineNow(before, text, 0), 0);
+        QCOMPARE(lineNow(before, text, 4), 6);
+        QCOMPARE(newParts(QString(), u"All"_s).size(), 1);
+        QCOMPARE(newParts(before, QString()), {});
+    }
+
+    // An agent writes the file: the same place is shown, and what is new is marked until the user edits
+    void changedByAgent()
+    {
+        TempHome home;
+        QByteArray text;
+        for (int i = 0; i < 200; i++) {
+            text += "Paragraph " + QByteArray::number(i) + " is here.\n\n";
+        }
+        const QString path = home.dir.path() + u"/page.md"_s;
+        write(path, text);
+        PageTab page(PageTab::newState(path));
+        page.resize(900, 500);
+        page.show();
+        page.setMode(PageTab::Both);
+        QTest::qWait(300);
+        page.showLine(201);
+        QTest::qWait(300);
+        const double before = page.line();
+        QVERIFY(before > 150);
+
+        QByteArray changed = "First\n\nSecond\n\n" + text;
+        changed.replace("Paragraph 100 is here", "Paragraph 100 is there");
+        write(path, changed);
+        QTRY_COMPARE(page.edit()->text(), QString::fromUtf8(changed));
+        QTest::qWait(300);
+        QVERIFY2(qAbs(page.line() - before - 4) < 1.5, qPrintable(u"%1 was %2"_s.arg(page.line()).arg(before)));
+        auto marked = [&]() {
+            QStringList words;
+            for (const auto &selection : page.edit()->extraSelections()) {
+                words.append(selection.cursor.selectedText().trimmed());
+            }
+            return words.join(u'|');
+        };
+        QVERIFY2(marked().contains(u"First"_s) && marked().contains(u"there"_s), qPrintable(marked()));
+
+        write(path, changed + "More\n"); // Again, and all of it is new for the user
+        QTRY_VERIFY(marked().contains(u"More"_s));
+        QVERIFY(marked().contains(u"First"_s));
+        QTest::keyClick(page.edit(), Qt::Key_X);
+        QVERIFY2(!marked().contains(u"First"_s), qPrintable(marked()));
     }
 };
 

@@ -40,6 +40,7 @@ public:
 
     // Where to look, unless the program was started from a folder that says more than the home folder
     void setFolder(const QString &folder);
+    const QList<RepoSetFile> &sets() const { return mSets; } // Those that were found
     void find(); // Again, in the background
 
 signals:

@@ -123,6 +123,19 @@ struct Branch {
 };
 QList<Branch> listBranches(const QString &path); // The most recent ones first
 
+struct Commit {
+    QString hash; // Short
+    QString subject;
+    QString body = {}; // The rest of the message
+    QString author = {};
+    qint64 time = 0; // As in FileChange
+    QList<FileChange> files = {}; // Compared with the commit before it
+
+    bool operator==(const Commit &) const = default;
+};
+// Those since another commit, or just the latest ones without it. The newest is first.
+QList<Commit> listCommits(const QString &path, const QString &since, int most);
+
 QStringList listFiles(const QString &path); // All of them that git does not ignore
 
 // All folders that can have files that matter. Not those that git ignores and not other repositories inside this one.

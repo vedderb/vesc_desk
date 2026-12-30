@@ -43,12 +43,14 @@ add_library(core STATIC
     markdown/md4c/md4c.c markdown/md4c/md4c.h
     markdown/markdown.cpp markdown/markdown.h
     ${terminal}
-    src/tab.h
+    src/commands.h src/tab.h
     src/placelabel.cpp src/placelabel.h
     src/sidesplitter.cpp src/sidesplitter.h
+    src/symbols.cpp src/symbols.h
     src/tabbar.cpp src/tabbar.h
     src/pagetab.cpp src/pagetab.h
     src/pageview.cpp src/pageview.h
+    src/mainmenu.cpp src/mainmenu.h
     src/markdownedit.cpp src/markdownedit.h
     src/git.cpp src/git.h
     src/diff.cpp src/diff.h
@@ -62,6 +64,8 @@ add_library(core STATIC
     src/agentserver.cpp src/agentserver.h
     src/startpage.cpp src/startpage.h
     src/repomodel.cpp src/repomodel.h
+    src/reviewpanel.cpp src/reviewpanel.h
+    src/textchanges.cpp src/textchanges.h
     src/diffview.cpp src/diffview.h
     src/location.h
     src/comments.cpp src/comments.h

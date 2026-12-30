@@ -24,7 +24,10 @@
 #include <QFileSystemWatcher>
 #include <QSettings>
 #include <QTimer>
+#include <functional>
+#include <optional>
 
+class AskDialog;
 class MarkdownEdit;
 class PageView;
 class PlaceLabel;
@@ -34,6 +37,7 @@ class QLineEdit;
 class QListWidget;
 class QPushButton;
 class SideSplitter;
+class Workspace;
 class QToolButton;
 
 // A Markdown file to read and to edit. This is the only place where the program writes a file that is not its own, and only
@@ -70,10 +74,19 @@ public:
     bool isChanged() const;
     bool save();
 
+    // The page is the description of a pull request, which is saved by itself and can be copied. More is for the agent.
+    void setDescription(const std::function<QString()> &more);
+    // Sends the page or what is selected in it. The workspace has the agents, and can be nullptr.
+    AskDialog *ask(Workspace *workspace);
+
+    double line() const; // At the top
+    void showLine(double line);
+
     PageView *view() const { return mView; }
     MarkdownEdit *edit() const { return mEdit; }
 
 signals:
+    void askWanted();
     void linkWanted(const QString &path, const QString &anchor, bool newTab);
     void closeWanted();
 
@@ -102,11 +115,13 @@ private:
     void showBar(const QString &text, const QString &load = QString(), const QString &keep = QString());
     void startFind();
     void find(bool backward);
-    double line() const;
-    void showLine(double line);
+    void showChanges(); // What another program changed
 
     QSettings mSettings;
     QString mPath;
+    std::function<QString()> mMore; // Only for a description
+    std::optional<QString> mBefore; // The text before another program changed it, until the user edits it
+    QString mWish; // What was written to an agent but not sent
     QByteArray mDisk; // The file when it was read or saved
     QString mCannotEdit; // Why, or nothing when it can be edited
     bool mMissing = false;
@@ -126,6 +141,7 @@ private:
     QWidget *mTools;
     QButtonGroup *mModes;
     QPushButton *mSave;
+    QPushButton *mCopy;
     QWidget *mChangedBar;
     QLabel *mChangedText;
     QPushButton *mLoadIt;

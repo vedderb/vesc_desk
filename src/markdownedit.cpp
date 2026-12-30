@@ -121,7 +121,7 @@ void MarkdownEdit::start()
     if (!mHighlighter) {
         mHighlighter = new Highlighter(document());
         mSpelling = new SpellCheck(this, Spelling::Markdown);
-        connect(mSpelling, &SpellCheck::markersChanged, this, [this]() { setExtraSelections(mSpelling->markers()); });
+        connect(mSpelling, &SpellCheck::markersChanged, this, &MarkdownEdit::updateMarks);
     }
 }
 
@@ -129,8 +129,39 @@ void MarkdownEdit::colorsChanged()
 {
     if (mHighlighter) {
         mHighlighter->rehighlight();
-        setExtraSelections(mSpelling->markers());
+        updateMarks();
     }
+}
+
+void MarkdownEdit::setChanges(const QList<TextPart> &parts)
+{
+    if (parts != mChanges) {
+        mChanges = parts;
+        updateMarks();
+    }
+}
+
+void MarkdownEdit::updateMarks()
+{
+    QList<QTextEdit::ExtraSelection> marks;
+    for (const TextPart &part : std::as_const(mChanges)) {
+        QTextEdit::ExtraSelection mark;
+        mark.cursor = QTextCursor(document());
+        mark.cursor.setPosition(int(part.start));
+        mark.cursor.setPosition(int(part.start + part.length), QTextCursor::KeepAnchor);
+        mark.format.setBackground(colors().addedMark);
+        marks.append(mark);
+    }
+    setExtraSelections(marks + (mSpelling ? mSpelling->markers() : QList<QTextEdit::ExtraSelection>()));
+}
+
+std::pair<int, int> MarkdownEdit::selectedLines() const
+{
+    const QTextCursor cursor = textCursor();
+    if (!cursor.hasSelection()) {
+        return {0, 0};
+    }
+    return {document()->findBlock(cursor.selectionStart()).blockNumber() + 1, document()->findBlock(cursor.selectionEnd() - 1).blockNumber() + 1};
 }
 
 double MarkdownEdit::topLine() const

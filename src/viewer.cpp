@@ -314,6 +314,7 @@ void Viewer::open(const Location &location, Mode mode)
     if (!location.repo) {
         return;
     }
+    emit opened();
     saveTop();
     const Location before = current();
 

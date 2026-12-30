@@ -17,6 +17,11 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
+#include "askdialog.h"
+#include "markdownedit.h"
+#include "pagetab.h"
+#include "reviewpanel.h"
+#include "mainmenu.h"
 #include "diffview.h"
 #include "config.h"
 #include "mainwindow.h"
@@ -24,6 +29,9 @@
 #include "temprepo.h"
 #include "theme.h"
 #include "workspace.h"
+#include <QPointer>
+#include <QTimer>
+#include <QToolButton>
 #include <QAbstractButton>
 #include <QAbstractItemModelTester>
 #include <QDialog>
@@ -465,7 +473,7 @@ private slots:
         };
         auto choose = [&](const QString &text) {
             for (QPushButton *button : window.findChildren<QPushButton *>()) {
-                if (button->text() == u"View…"_s) {
+                if (button->accessibleName() == u"View"_s) {
                     button->click();
                 }
             }
@@ -510,8 +518,17 @@ private slots:
         click(2);
         QCOMPARE(shown(), u"a.txt src/b.txt 2 older files"_s);
         choose(u"Never"_s);
-        QCOMPARE(shown(), u"a.txt src/b.txt lib/C.txt z.txt"_s);
-        choose(u"After 1 day"_s);
+        QCOMPARE(shown(), u"a.txt src/b.txt lib/C.txt z.txt Put older files away…"_s);
+        click(4); // The way back is there too
+        auto *ages = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(ages);
+        for (QAction *action : ages->actions()) {
+            if (action->text() == u"After 1 day"_s) {
+                action->trigger();
+            }
+        }
+        ages->close();
+        QCOMPARE(shown(), u"a.txt src/b.txt 2 older files"_s);
 
         // It moves up when it is written
         temp.write(u"z.txt"_s, "2\n");
@@ -638,6 +655,153 @@ private slots:
         viewer->goBack();
         QCOMPARE(viewer->current().path, QString());
         QCOMPARE(window.findChild<QListWidget *>(u"places"_s)->count(), 2);
+    }
+
+    // The menu of the window, and the one for a new tab
+    void menus()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"a.txt"_s, "1\n");
+        MainWindow window;
+        window.show();
+        window.open({repo.path});
+        auto open = [&](QToolButton *button) {
+            button->click();
+            return qobject_cast<MainMenu *>(QApplication::activePopupWidget());
+        };
+        auto row = [](MainMenu *menu, const QString &text) {
+            const auto rows = menu->findChildren<MenuRow *>();
+            const auto found = std::find_if(rows.cbegin(), rows.cend(), [&](const MenuRow *one) { return one->accessibleName() == text; });
+            return found == rows.cend() ? nullptr : *found;
+        };
+        auto *button = window.findChild<QToolButton *>(u"menu"_s);
+        QPointer<MainMenu> menu = open(button);
+        QVERIFY(menu);
+        QVERIFY(row(menu, u"Follow Changes"_s));
+        const bool follow = window.current()->follow();
+        QTest::mouseClick(row(menu, u"Follow Changes"_s), Qt::LeftButton);
+        QCOMPARE(window.current()->follow(), !follow);
+        QTRY_VERIFY(!menu);
+
+        // The size of the text can be changed more than once
+        menu = open(button);
+        const int height = menu->height();
+        for (int i = 0; i < 2; i++) {
+            QTest::mouseClick(row(menu, u"Text Size"_s)->findChildren<QToolButton *>().last(), Qt::LeftButton);
+        }
+        QVERIFY(menu && menu->isVisible());
+        QTRY_VERIFY(textZoom() > 1.1);
+        QTRY_VERIFY(menu->height() > height);
+        QTest::mouseClick(row(menu, u"Text Size"_s)->findChildren<QToolButton *>()[1], Qt::LeftButton);
+        QTRY_COMPARE(textZoom(), 1.0);
+
+        // With the keys
+        QTest::keyClick(menu, Qt::Key_Down);
+        QCOMPARE(menu->focusWidget(), row(menu, u"Search Everywhere…"_s));
+        QTest::keyClick(menu, Qt::Key_Up);
+        QCOMPARE(menu->focusWidget(), row(menu, u"Restart"_s));
+        QTest::keyClick(menu, Qt::Key_Escape);
+        QTRY_VERIFY(!menu);
+
+        // In Home there is only what is for the window
+        auto *tabs = window.findChild<QTabBar *>(u"workspaces"_s);
+        tabs->setCurrentIndex(0);
+        menu = open(button);
+        QVERIFY(row(menu, u"Restart"_s));
+        QVERIFY(!row(menu, u"Terminal"_s));
+        menu->close();
+
+        menu = open(window.findChild<QToolButton *>(u"addTab"_s));
+        QVERIFY(menu);
+        QVERIFY(row(menu, u"Repository or Folder…"_s));
+        menu->close();
+    }
+
+    // The commits of a branch, and the description of its pull request
+    void review()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"a.txt"_s, "1\n2\n");
+        repo.commit("Start");
+        repo.git({"checkout", "-q", "-b", "faster"});
+        repo.write(u"a.txt"_s, "1\n2\n3\n");
+        repo.commit("Three\n\nIt was missing.");
+        repo.write(u"src/b.txt"_s, "b\n");
+        repo.commit("Add b");
+        QString file;
+        const QString settings = home.dir.path() + u"/review.repowatch"_s;
+        {
+            Workspace window(settings);
+            window.show();
+            Repo *one = window.addRepo(repo.path);
+            QTRY_VERIFY(one->hasState());
+            window.setReviewing(true);
+            auto *tree = window.findChild<ReviewPanel *>()->findChild<RepoTree *>();
+            QVERIFY(tree->isVisible());
+            const QAbstractItemModel *model = tree->model();
+            QTRY_COMPARE(model->rowCount(), 4);
+            QStringList rows;
+            for (int i = 0; i < model->rowCount(); i++) {
+                rows.append(model->index(i, 0).data().toString());
+            }
+            QCOMPARE(rows, QStringList({u"Description"_s, u"All Changes"_s, u"Add b"_s, u"Three"_s}));
+            const QModelIndex three = model->index(3, 0);
+            QVERIFY(three.data(Qt::ToolTipRole).toString().contains(u"It was missing."_s));
+            QCOMPARE(model->rowCount(three), 1);
+
+            tree->setCurrentIndex(three);
+            QTRY_VERIFY(window.viewer()->view()->toPlainText().contains(u"It was missing."_s));
+            QVERIFY(!window.viewer()->current().commit.isEmpty());
+            tree->setCurrentIndex(model->index(0, 0, three));
+            QCOMPARE(window.viewer()->current().path, u"a.txt"_s);
+            tree->setCurrentIndex(model->index(1, 0));
+            QVERIFY(window.viewer()->current().commit.isEmpty());
+
+            // A new commit comes in, and what is selected stays
+            tree->setCurrentIndex(three);
+            repo.write(u"c.txt"_s, "c\n");
+            repo.commit("Add c");
+            QTRY_COMPARE(model->rowCount(), 5);
+            QCOMPARE(tree->currentIndex().data().toString(), u"Three"_s);
+
+            tree->setCurrentIndex(model->index(0, 0));
+            PageTab *page = window.description();
+            QVERIFY(page && page->isVisible());
+            QVERIFY(!window.viewer()->isVisible());
+            file = page->path();
+            QVERIFY(QFileInfo(file).path().startsWith(home.dir.path()));
+            QTest::keyClicks(page->edit(), u"Makes it faster"_s);
+            page->saveAll();
+            QFile saved(file);
+            QVERIFY(saved.open(QIODevice::ReadOnly));
+            QCOMPARE(saved.readAll(), "Makes it faster");
+
+            // The viewer is there again with what is opened in it
+            window.viewer()->open({one, u"a.txt"_s});
+            QVERIFY(window.viewer()->isVisible());
+            tree->setCurrentIndex(model->index(1, 0));
+            tree->setCurrentIndex(model->index(0, 0));
+            QVERIFY(page->isVisible());
+
+            // What an agent is told
+            QTimer::singleShot(0, &window, [&]() { window.ask(); });
+            QTRY_VERIFY(window.findChild<AskDialog *>());
+            const QString text = window.findChild<AskDialog *>()->text();
+            QVERIFY2(text.contains(file) && text.contains(u"faster"_s) && text.contains(u"log "_s), qPrintable(text));
+            delete window.findChild<AskDialog *>();
+            window.saveAll();
+        }
+        // After a restart
+        Workspace window(settings);
+        window.show();
+        QVERIFY(window.isReviewing());
+        QTRY_VERIFY(window.description() && window.description()->isVisible());
+        QCOMPARE(window.description()->path(), file);
+        QCOMPARE(window.description()->edit()->text(), u"Makes it faster"_s);
+        window.setReviewing(false);
+        QVERIFY(window.viewer()->isVisible());
     }
 };
 

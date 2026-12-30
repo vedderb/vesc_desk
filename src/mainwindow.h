@@ -20,15 +20,16 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
+#include "commands.h"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QMainWindow>
 #include <QSet>
 #include <QTimer>
 
-class QMenu;
 class QStackedWidget;
 class QTabBar;
+class QToolButton;
 class PageTab;
 class StartPage;
 class Tab;
@@ -72,6 +73,8 @@ protected:
 
 private:
     void makeMenu();
+    void showMenu(const QPoint &corner);
+    void showAddMenu();
     Tab *addTab(const QString &stateFile);
     void openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab);
     void tabChanged();
@@ -81,6 +84,7 @@ private:
     void addToMenu();
     void restart();
     bool mayEnd();
+    Workspace *agentsFor(const QString &path) const;
     void checkProgram(); // Whether there is a newer one to change to
     void saveTabs();
     void zoom(int steps); // The size of all text. 0 is back to normal
@@ -90,8 +94,10 @@ private:
     QTabBar *mTabs; // The first one is Home, and the others are as in the list
     QStackedWidget *mPages;
     StartPage *mStart;
-    QMenu *mMenu;
-    QList<QAction *> mActions; // Of the window, after those of the tab in the menu
+    Commands mAddCommands{this}; // What a new tab can be
+    Commands mCommands{this}; // After those of the tab in the menu
+    QAction *mNormalSize;
+    QToolButton *mAdd;
     QWidget *mRestartBar;
     QList<Tab *> mOpen;
     QSet<Tab *> mMarked; // Something happened in them

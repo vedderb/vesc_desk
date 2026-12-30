@@ -2200,6 +2200,7 @@ int vterm_state_set_termprop(VTermState *state, VTermProp prop, VTermValue *val)
   switch(prop) {
   case VTERM_PROP_TITLE:
   case VTERM_PROP_ICONNAME:
+  case VTERM_PROP_SYNCOUTPUT: // RepoWatch
     // we don't store these, just transparently pass through
     return 1;
   case VTERM_PROP_CURSORVISIBLE:

@@ -33,7 +33,10 @@ class CommentPanel;
 class QCheckBox;
 class QLabel;
 class QMenu;
+class PageTab;
 class QListWidget;
+class QStackedWidget;
+class ReviewPanel;
 class TerminalPanel;
 class QPushButton;
 class SideSplitter;
@@ -59,6 +62,7 @@ public:
     const RepoModel *model() const { return &mModel; }
     Viewer *viewer() const { return mViewer; }
     Agents *agents() const { return mAgents; }
+    bool hasAgents() const; // That wait, or run in a terminal
 
     // Places from an agent or a search, in a list that the user can step through
     void showPlaces(const QString &title, const QList<Location> &places);
@@ -74,6 +78,12 @@ public:
     void colorsChanged() override;
     bool mayClose() override { return mayEnd(); }
     bool mayEnd() override;
+    void zoomChanged() override;
+    bool isReviewing() const;
+    void setReviewing(bool on); // The commits and their description, instead of the files
+    void showDescription();
+    void ask(); // An agent, about what is open
+    PageTab *description() const { return mDescription; } // When it is open
     TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows
 
 protected:
@@ -111,8 +121,8 @@ private:
     QWidget *makePlacesPanel();
     void changePlace(int step);
     void leavePlaces(); // Back to where the user was before the agent came
-    void ask();
     void updateAgents();
+    void hideDescription();
     void showFile(const QString &path, int line); // From a terminal
 
     QSettings mSettings;
@@ -134,6 +144,11 @@ private:
     QTreeView *mTree;
     QPushButton *mView;
     QCheckBox *mFollow;
+    QPushButton *mReviewButton;
+    ReviewPanel *mReview;
+    QStackedWidget *mRight; // The viewer or the description
+    PageTab *mDescription = nullptr;
+    bool mDescriptionWanted = false; // As soon as the branch is known
     Viewer *mViewer;
 
     Agents *mAgents;

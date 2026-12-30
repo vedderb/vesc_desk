@@ -1,0 +1,87 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#ifndef REVIEWPANEL_H
+#define REVIEWPANEL_H
+
+#include "git.h"
+#include "location.h"
+#include <QStyledItemDelegate>
+#include <QThreadPool>
+#include <QWidget>
+
+class QComboBox;
+class QLabel;
+class QStandardItem;
+class QStandardItemModel;
+class RepoModel;
+class RepoTree;
+
+// The commits of a branch with the files that each one changed, and above them the description for the pull request and all changes
+// together. Instead of the list with the files.
+class ReviewPanel : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit ReviewPanel(const RepoModel *model, QWidget *parent = nullptr);
+    ~ReviewPanel() override;
+
+    Repo *repo() const { return mRepo; }
+    void setRepo(Repo *repo);
+    void updateRepos(); // They were added, removed or moved
+    void repoUpdated(const Repo *repo);
+    void setCurrent(const Location &location); // What is shown
+    void setDescriptionCurrent();
+    QString about() const; // The branch and its commits, for an agent
+
+signals:
+    void opened(const Location &location);
+    void descriptionWanted();
+    void repoChanged();
+
+private:
+    void read();
+    void fill(const QList<Commit> &commits);
+    void select(QStandardItem *item);
+
+    const RepoModel *mModel;
+    QPointer<Repo> mRepo;
+    QComboBox *mRepos;
+    QLabel *mSummary;
+    RepoTree *mTree;
+    QStandardItemModel *mItems;
+    QList<Commit> mCommits;
+    QThreadPool mPool;
+    bool mReading = false;
+    bool mAgain = false;
+    bool mUpdating = false; // What is selected does not come from the user
+};
+
+class ReviewDelegate : public QStyledItemDelegate
+{
+    Q_OBJECT
+
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+};
+
+#endif // REVIEWPANEL_H

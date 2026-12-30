@@ -19,7 +19,9 @@ has all shortcuts.
 
 ![Home](doc/start.png)
 
-**Tabs.** Home is where you open things. Each set of repositories or folder has its own tab at the top, with its own
+![The menu with all shortcuts](doc/menu.png)
+
+**Tabs.** Home (Ctrl+H) is where you start, and **+** (Ctrl+T) opens another tab from anywhere. Each set of repositories or folder has its own tab at the top, with its own
 repositories, open files, position in them and comments. All of it is saved all the time, so that the next start goes on in the
 last tab, where you were. When there is a newer program than the one that runs, a button restarts it, which keeps everything too.
 
@@ -31,7 +33,7 @@ or a repository to see all of them after each other. With **Follow** on it goes 
 as soon as you select or scroll something. **Whole File** shows the file as it is, with marks at what changed.
 
 Files that did not change for a day are put away below a line such as **3 older files**. Click it to see them. A file moves up
-again as soon as it changes. **View** has how long that is, the order by latest change or name, and whether files that git does not
+again as soon as it changes. The button with the sliders has how long that is, also **Never**, the order by latest change or name, and whether files that git does not
 track are in the list.
 
 **What it is compared with.** The button above the text has the branch that is checked out and what it is compared with, such as
@@ -76,6 +78,19 @@ To open Markdown from the file manager, choose **Add to the Application Menu** i
 about it. On Windows choose RepoWatch with **Open with** for a `.md` file.
 
 ![A page and its text](doc/page.png)
+
+**Review** (Ctrl+R) lists the commits of a branch in place of the files, since it left the branch that it is compared with. Click a
+commit to see its message and all that it changed, or open it in the list for its files. **All Changes** is everything together, also
+what is not committed. Without such a branch the latest commits are there.
+
+**Description** at the top is a page for the text of the pull request. It is saved while you type, in the `descriptions` folder of
+the config folder and not in the repository, with one for each branch. **Copy** puts it in the clipboard for the website.
+
+![The commits of a branch and the description of its pull request](doc/review.png)
+
+**Pages with an agent.** **Ask** above a page or a description sends what you want changed to an agent, with the text that you
+selected. The page is saved first. When the agent has written it, it is loaded again at the same place and what is new or different
+is highlighted, until you edit it.
 
 **Comments.** Select lines, or drag over the line numbers, and choose **Comment** or press Ctrl+M. The comments are collected at
 the left, from as many files and repositories as you want, and stay at their lines when the file changes. **Send** gives all of

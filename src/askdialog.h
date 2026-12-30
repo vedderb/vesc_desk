@@ -30,6 +30,13 @@ class QPlainTextEdit;
 class QPushButton;
 class TerminalPanel;
 
+// Something that is not in a repository, such as a page
+struct AskText {
+    QString name; // In the list
+    QString tip;
+    QString text; // For the agent
+};
+
 // The user writes what they want and chooses what it is about. It goes to an agent that waits or to the clipboard.
 class AskDialog : public QDialog
 {
@@ -37,11 +44,12 @@ class AskDialog : public QDialog
 
 public:
     AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, const QList<Location> &places, const QString &wish,
-              QWidget *parent = nullptr);
+              QWidget *parent = nullptr, const QList<AskText> &texts = {});
 
     QString text() const; // The request without how to connect
 
 signals:
+    void sentToTerminal();
     void wishChanged(const QString &wish); // Empty when it was sent
 
 private:
@@ -52,7 +60,7 @@ private:
 
     void markSent();
 
-    Agents *mAgents;
+    QPointer<Agents> mAgents; // Can be nullptr as the viewer, and then it can only be copied
     QPointer<TerminalPanel> mTerminals; // nullptr where there are none
     QList<QPointer<QWidget>> mPrograms; // Those in the terminals, after the agents that wait
     QPointer<Viewer> mViewer;
@@ -61,7 +69,7 @@ private:
     struct Entry {
         Location location;
         int comment = -1; // Its number in the viewer when it is one
-        QString more = {}; // What the agent is told besides where it is
+        QString more = {}; // What the agent is told besides where it is, or all of it without a repository
     };
     QList<Entry> mEntries; // As in the list
     QComboBox *mTo;

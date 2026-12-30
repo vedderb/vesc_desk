@@ -18,6 +18,7 @@
     */
 
 // Makes the pictures for README.md with made-up repositories: QT_QPA_PLATFORM=offscreen build/picture doc
+#include "markdownedit.h"
 #include "askdialog.h"
 #include "diffview.h"
 #include "mainwindow.h"
@@ -26,6 +27,8 @@
 #include "workspace.h"
 #include "temprepo.h"
 #include "theme.h"
+#include <QCursor>
+#include <QPainter>
 #include <QPushButton>
 #include <QToolButton>
 #include <QMenu>
@@ -87,6 +90,7 @@ int main(int argc, char *argv[])
     MainWindow main;
     main.resize(1100, 620);
     main.show();
+    QCursor::setPos(main.mapToGlobal(QPoint(main.width() - 1, main.height() - 1))); // Not on a button
     QTest::qWait(300);
     main.grab().save(to + u"start.png"_s);
 
@@ -104,7 +108,7 @@ int main(int argc, char *argv[])
 
     // The menus of the list and of what is compared with
     for (QPushButton *button : window.findChildren<QPushButton *>()) {
-        const bool isView = button->text() == u"View…"_s;
+        const bool isView = button->accessibleName() == u"View"_s;
         if (isView || button->text() == u"heat-rate since main"_s) {
             button->click();
             QTest::qWait(300);
@@ -114,6 +118,32 @@ int main(int argc, char *argv[])
             }
         }
     }
+
+    // The menu of the window, drawn where it is
+    if (QToolButton *button = main.findChild<QToolButton *>(u"menu"_s)) {
+        button->click();
+        QTest::qWait(300);
+        if (QWidget *menu = QApplication::activePopupWidget()) {
+            QPixmap picture = main.grab();
+            QPainter(&picture).drawPixmap(main.mapFromGlobal(menu->pos()), menu->grab());
+            picture.save(to + u"menu.png"_s);
+            menu->close();
+        }
+    }
+
+    // The commits of a branch with the description
+    window.setReviewing(true);
+    QTest::qWait(500);
+    window.showDescription();
+    if (window.description()) {
+        window.description()->edit()->setPlainText(u"The kettle knows how fast it heats, so that the display can show how long it takes.\n\n"
+            "- `heatRate()` gives the degrees per second for the water that is in it\n- It does not heat when it is empty\n\n"
+            "Tested with 0.5, 1 and 1.7 liters."_s);
+        QTest::qWait(700);
+        main.grab().save(to + u"review.png"_s);
+    }
+    window.setReviewing(false);
+    QTest::qWait(200);
 
     // A terminal in each repository
     if (QToolButton *button = window.findChild<QToolButton *>(u"terminalButton"_s)) {

@@ -11,6 +11,7 @@ QPushButton {
 }
 QPushButton:hover { background: @lightest; }
 QPushButton:pressed { background: @card; }
+QPushButton:checked { background: @accentDim; border-color: @accent; color: @accentText; }
 QPushButton:disabled { background: transparent; color: @disabled; }
 QPushButton:default, QPushButton[primary="true"] { background: @accentFill; border-color: transparent; color: white; }
 QPushButton:default:hover, QPushButton[primary="true"]:hover { background: @accent; }
@@ -107,6 +108,8 @@ QSplitter::handle:hover { background: @accent; }
 #sets { background: @page; }
 QPushButton::menu-indicator { image: none; width: 0px; }
 #agents { color: @muted; }
+#mainMenu { background: @card; border: 1px solid @lineStrong; border-radius: 0; }
+#menuGroup { color: @accentText; font-weight: 500; }
 #hint { color: @muted; }
 #terminals { background: @frame; }
 #terminalButton { padding: 1px 6px; }

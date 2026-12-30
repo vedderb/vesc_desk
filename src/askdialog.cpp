@@ -39,7 +39,7 @@
 using namespace Qt::StringLiterals;
 
 AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, const QList<Location> &places, const QString &wish,
-                     QWidget *parent)
+                     QWidget *parent, const QList<AskText> &texts)
     : QDialog(parent), mAgents(agents), mTerminals(terminals), mViewer(viewer)
 {
     setAttribute(Qt::WA_DeleteOnClose);
@@ -85,18 +85,25 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
         item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
         mEntries.append({location, comment, more});
     };
+    for (const AskText &text : texts) {
+        auto *item = new QListWidgetItem(text.name, mList);
+        item->setToolTip(text.tip);
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+        item->setCheckState(Qt::Checked);
+        mEntries.append({{}, -1, text.text});
+    }
     bool hasComments = false;
-    for (int i = 0; i < viewer->comments().size(); i++) {
+    for (int i = 0; viewer && i < viewer->comments().size(); i++) {
         const Comment &comment = viewer->comments()[i];
         if (!comment.sent) {
-            add(comment.location, tr("your comment: %1").arg(comment.text.section(u'\n', 0, 0)), true, i);
-            hasComments = true;
+            add(comment.location, tr("your comment: %1").arg(comment.text.section(u'\n', 0, 0)), texts.isEmpty(), i);
+            hasComments = texts.isEmpty();
         }
     }
     if (hasComments) {
         mWish->setPlaceholderText(tr("Anything about all of it? This can be empty."));
     }
-    Location current = viewer->current();
+    Location current = viewer ? viewer->current() : Location();
     if (current.repo) {
         const DiffView::Selection selected = viewer->view()->selection();
         if (viewer->view()->textCursor().hasSelection() && !selected.code.isEmpty()) {
@@ -106,11 +113,11 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
             lines.lastLine = selected.lastLine;
             constexpr qsizetype most = 8000;
             const QString code = selected.code.size() > most ? selected.code.left(most) + u"\n…"_s : selected.code;
-            add(lines, tr("selected lines"), true, -1, u"  the lines:\n```\n%1\n```\n"_s.arg(code));
+            add(lines, tr("selected lines"), texts.isEmpty(), -1, u"  the lines:\n```\n%1\n```\n"_s.arg(code));
         }
         current.firstLine = current.lastLine = 0;
         const auto visible = viewer->view()->visibleNumbers();
-        add(current, tr("shown now"), true, -1, current.path.isEmpty() || visible.first <= 0 ? QString()
+        add(current, texts.isEmpty() ? tr("shown now") : tr("open in the viewer"), texts.isEmpty(), -1, current.path.isEmpty() || visible.first <= 0 ? QString()
             : u"  I see the lines %1 to %2\n"_s.arg(visible.first).arg(visible.second));
         const QList<Location> tabs = viewer->openTabs();
         for (Location tab : tabs) {
@@ -135,7 +142,9 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
     connect(this, &QDialog::accepted, this, [this]() { emit wishChanged(QString()); });
     connect(mSend, &QPushButton::clicked, this, &AskDialog::send);
     connect(mCopy, &QPushButton::clicked, this, &AskDialog::copy);
-    connect(agents, &Agents::changed, this, &AskDialog::updateWaiting);
+    if (agents) {
+        connect(agents, &Agents::changed, this, &AskDialog::updateWaiting);
+    }
 #ifdef HAS_TERMINAL
     if (terminals) {
         connect(terminals, &TerminalPanel::programsChanged, this, &AskDialog::updateWaiting);
@@ -151,7 +160,7 @@ void AskDialog::updateWaiting()
 {
     const QString before = mTo->currentText();
     mTo->clear();
-    for (const Agents::Waiting &waiting : mAgents->waiting()) {
+    for (const Agents::Waiting &waiting : mAgents ? mAgents->waiting() : QList<Agents::Waiting>()) {
         mTo->addItem(waiting.name);
         mTo->setItemData(mTo->count() - 1, waiting.folder, Qt::ToolTipRole);
     }
@@ -177,12 +186,14 @@ QString AskDialog::text() const
 {
     QString text = mWish->toPlainText().trimmed();
     text += (text.isEmpty() ? u""_s : u"\n\n"_s);
-    QString about, comments;
+    QString about, comments, others;
     int number = 0;
     for (qsizetype i = 0; i < mEntries.size(); i++) {
         const Entry &entry = mEntries[i];
-        if (mList->item(int(i))->checkState() != Qt::Checked || !entry.location.repo) {
+        if (mList->item(int(i))->checkState() != Qt::Checked) {
             continue;
+        } else if (!entry.location.repo) { // Or it was removed meanwhile
+            others += entry.comment < 0 ? entry.more : QString();
         } else if (entry.comment < 0) {
             about += Agents::describe(entry.location) + entry.more;
         } else if (mViewer && entry.comment < mViewer->comments().size()) {
@@ -191,6 +202,7 @@ QString AskDialog::text() const
                         Agents::describe(entry.location), comment.code, comment.text);
         }
     }
+    text += others;
     if (!about.isEmpty()) {
         text += u"This is about what I have open in RepoWatch, a window that shows the changes in git repositories:\n"_s + about;
     }
@@ -224,13 +236,17 @@ void AskDialog::markSent()
 
 bool AskDialog::sendTo(int index)
 {
-    const int waiting = int(mAgents->waiting().size());
+    const int waiting = mAgents ? int(mAgents->waiting().size()) : 0;
     if (index >= 0 && index < waiting) {
         return mAgents->send(mAgents->waiting()[index], text());
     }
 #ifdef HAS_TERMINAL
     if (const QPointer<QWidget> program = mPrograms.value(index - waiting); program && mTerminals) {
-        return mTerminals->paste(static_cast<Terminal *>(program.data()), text().trimmed());
+        const bool isThere = mTerminals->paste(static_cast<Terminal *>(program.data()), text().trimmed());
+        if (isThere) {
+            emit sentToTerminal();
+        }
+        return isThere;
     }
 #endif
     return false;
@@ -246,8 +262,10 @@ void AskDialog::send()
 
 void AskDialog::copy()
 {
-    mAgents->setAllowed(true);
-    QGuiApplication::clipboard()->setText(text() + u'\n' + mAgents->connectText());
+    if (mAgents) {
+        mAgents->setAllowed(true);
+    }
+    QGuiApplication::clipboard()->setText(mAgents ? text() + u'\n' + mAgents->connectText() : text());
     markSent();
     accept();
 }

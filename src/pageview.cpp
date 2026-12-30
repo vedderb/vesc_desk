@@ -206,6 +206,37 @@ bool PageView::showAnchor(const QString &name)
     return true;
 }
 
+void PageView::setChanges(const QList<int> &lines)
+{
+    QList<QTextEdit::ExtraSelection> marks;
+    qsizetype last = -1;
+    for (const int line : lines) {
+        const auto next = std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return place.line <= line; });
+        const qsizetype index = next - mPlaces.cbegin() - 1;
+        if (index < 0 || index == last) {
+            continue;
+        }
+        last = index;
+        QTextEdit::ExtraSelection mark;
+        mark.cursor = QTextCursor(document());
+        mark.cursor.setPosition(mPlaces[index].position);
+        mark.cursor.setPosition(next == mPlaces.cend() ? document()->characterCount() - 1 : next->position - 1, QTextCursor::KeepAnchor);
+        mark.format.setBackground(colors().addedLine);
+        marks.append(mark);
+    }
+    setExtraSelections(marks);
+}
+
+std::pair<int, int> PageView::selectedLines() const
+{
+    const QTextCursor cursor = textCursor();
+    const auto lineAt = [this](int position) {
+        const auto next = std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return place.position <= position; });
+        return next == mPlaces.cbegin() ? 1 : (next - 1)->line;
+    };
+    return cursor.hasSelection() ? std::pair(lineAt(cursor.selectionStart()), lineAt(cursor.selectionEnd() - 1)) : std::pair(0, 0);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Pictures
 // ---------------------------------------------------------------------------------------------------------------------

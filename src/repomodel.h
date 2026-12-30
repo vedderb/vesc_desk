@@ -90,6 +90,25 @@ protected:
     void drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 };
 
+// Draws the parts of a row, from the right and from the left. Restores the painter at the end.
+struct RowPainter {
+    RowPainter(QPainter *painter, const QStyleOptionViewItem &option);
+    ~RowPainter();
+    Q_DISABLE_COPY(RowPainter)
+
+    void drawRight(const QString &text, const QColor &color, int width); // The width is the least one, for columns
+    void drawLeft(const QString &text, const QColor &color, const QFont &with, Qt::TextElideMode mode);
+    void drawCounts(int added, int removed);
+    void drawFile(const FileChange &file, bool strong, bool dotted, bool selected); // Without its age
+    int ageWidth() const { return metrics.horizontalAdvance(QStringLiteral("000 min")); }
+
+    QPainter *painter;
+    QRect rect; // What is still free
+    QFont font, bold;
+    QFontMetrics metrics;
+    int space;
+};
+
 class RepoDelegate : public QStyledItemDelegate
 {
     Q_OBJECT

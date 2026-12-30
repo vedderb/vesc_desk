@@ -20,8 +20,7 @@
 #ifndef TAB_H
 #define TAB_H
 
-#include "actionlog.h"
-#include <QAction>
+#include "commands.h"
 #include <QWidget>
 
 // Something that has a tab in the window: repositories, see Workspace, or a Markdown file, see PageTab
@@ -42,7 +41,7 @@ public:
     virtual void zoomChanged() {} // The size of all text, see textZoom()
     virtual bool mayClose() { return true; } // The user can be asked
     virtual bool mayEnd() { return true; } // The same when the program ends, where nothing that is written gets lost
-    const QList<QAction *> &menuActions() const { return mMenuActions; }
+    const Commands &commands() const { return mCommands; }
 
 signals:
     void titleChanged();
@@ -51,28 +50,7 @@ signals:
     void pageWanted(const QString &file); // Also when it is a set of repositories
 
 protected:
-    template<typename Function>
-    QAction *addMenuAction(const QString &text, const QKeySequence &keys, Function function)
-    {
-        auto *action = new QAction(text, this);
-        action->setShortcut(keys);
-        connect(action, &QAction::triggered, this, [text]() {
-            ActionLog::add(QStringLiteral("command"), {{QStringLiteral("name"), text}});
-        });
-        connect(action, &QAction::triggered, this, function);
-        addAction(action); // The shortcut also works when the menu is closed, but only while this is the tab in front
-        mMenuActions.append(action);
-        return action;
-    }
-    void addMenuSeparator()
-    {
-        auto *separator = new QAction(this);
-        separator->setSeparator(true);
-        mMenuActions.append(separator);
-    }
-
-private:
-    QList<QAction *> mMenuActions;
+    Commands mCommands{this};
 };
 
 #endif // TAB_H

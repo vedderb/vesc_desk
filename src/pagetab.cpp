@@ -19,15 +19,19 @@
 
 #include "pagetab.h"
 #include "../spelling/spellcheck.h"
+#include "askdialog.h"
 #include "config.h"
 #include "markdownedit.h"
 #include "pageview.h"
 #include "placelabel.h"
 #include "reposet.h"
 #include "sidesplitter.h"
+#include "textchanges.h"
 #include "theme.h"
+#include "workspace.h"
 #include <QApplication>
 #include <QButtonGroup>
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
 #include <QElapsedTimer>
@@ -43,6 +47,8 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QStyle>
+#include <QTextBlock>
+#include <QTextDocumentFragment>
 #include <QToolButton>
 #include <QUrl>
 #include <QUuid>
@@ -138,6 +144,10 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
     connect(mOutline, &QListWidget::itemClicked, this, [this](const QListWidgetItem *item) { showLine(item->data(Qt::UserRole).toInt()); });
     connect(mEdit, &QPlainTextEdit::textChanged, this, [this]() {
         if (!mLoading) {
+            if (mBefore) {
+                mBefore.reset();
+                showChanges();
+            }
             // Large pages take longer, and typing should not have to wait for them
             mRenderTimer.start(qBound(120, int(mRenderMs * 3), 2000));
             mSaveTimer.start();
@@ -283,6 +293,16 @@ void PageTab::makeBar()
     mSave->setFocusPolicy(Qt::NoFocus);
     connect(mSave, &QPushButton::clicked, this, &PageTab::save);
 
+    mCopy = new QPushButton(tr("Copy"));
+    mCopy->setToolTip(tr("Copies the text, to paste it as the description of the pull request"));
+    mCopy->setFocusPolicy(Qt::NoFocus);
+    mCopy->hide();
+    connect(mCopy, &QPushButton::clicked, this, [this]() { QGuiApplication::clipboard()->setText(mEdit->text()); });
+    auto *ask = new QPushButton(tr("Ask…"));
+    ask->setToolTip(tr("Tell an agent what to change, on all of the page or on the text that you select. What it changes is pointed out (Ctrl+Return)"));
+    ask->setFocusPolicy(Qt::NoFocus); // The selection stays
+    connect(ask, &QPushButton::clicked, this, &PageTab::askWanted);
+
     auto *bar = new QHBoxLayout;
     bar->setContentsMargins(3, 2, 4, 2);
     bar->setSpacing(3);
@@ -296,6 +316,8 @@ void PageTab::makeBar()
     bar->addSpacing(3);
     bar->addWidget(modes);
     bar->addWidget(mSave);
+    bar->addWidget(mCopy);
+    bar->addWidget(ask);
     static_cast<QVBoxLayout *>(layout())->addLayout(bar);
 
     mChangedBar = new QWidget;
@@ -350,28 +372,32 @@ void PageTab::makeBar()
 
 void PageTab::makeMenu()
 {
-    addMenuAction(tr("Save"), QKeySequence::Save, [this]() { save(); });
-    addMenuAction(tr("Read or Edit"), Qt::CTRL | Qt::Key_E, [this]() {
+    Commands &menu = mCommands;
+    menu.startGroup(tr("This Page"));
+    menu.add(u"save"_s, tr("Save"), QKeySequence::Save, [this]() { save(); });
+    menu.add(u"edit"_s, tr("Read or Edit"), Qt::CTRL | Qt::Key_E, [this]() {
         setMode(mMode == Read ? Mode(mSettings.value("lastEdit"_L1, int(Both)).toInt()) : Read);
     });
-    addMenuAction(tr("Find in Text"), QKeySequence::Find, [this]() { startFind(); });
-    addMenuAction(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { visit(-1); });
-    addMenuAction(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { visit(1); });
-    addMenuAction(tr("Close Page"), Qt::CTRL | Qt::Key_W, [this]() { emit closeWanted(); });
-    addMenuSeparator();
-    auto addEdit = [this](const QString &text, const QKeySequence &keys, auto function) {
-        addMenuAction(text, keys, [this, function]() {
+    menu.add(u"find"_s, tr("Find in Text"), QKeySequence::Find, [this]() { startFind(); });
+    menu.add(u"agent"_s, tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { emit askWanted(); });
+    menu.addRow(u"history"_s, tr("Where You Were"), tr("Alt"),
+                menu.make(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { visit(-1); }), nullptr,
+                menu.make(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { visit(1); }));
+    menu.add(u"close"_s, tr("Close"), Qt::CTRL | Qt::Key_W, [this]() { emit closeWanted(); });
+    menu.startGroup(tr("Text"));
+    auto addEdit = [this, &menu](const QString &symbol, const QString &text, const QKeySequence &keys, auto function) {
+        menu.add(symbol, text, keys, [this, function]() {
             if (mMode != Read && mCannotEdit.isEmpty()) {
                 function();
             }
         });
     };
-    addEdit(tr("Bold"), Qt::CTRL | Qt::Key_B, [this]() { mEdit->mark(u"**"_s); });
-    addEdit(tr("Italic"), Qt::CTRL | Qt::Key_I, [this]() { mEdit->mark(u"*"_s); });
-    addEdit(tr("Code"), Qt::CTRL | Qt::Key_QuoteLeft, [this]() { mEdit->mark(u"`"_s); });
-    addEdit(tr("Link"), Qt::CTRL | Qt::Key_K, [this]() { mEdit->makeLink(); });
-    addEdit(tr("Check Spelling"), Qt::Key_F7, [this]() { mEdit->spelling()->start(); });
-    QAction *typed = addMenuAction(tr("Check Spelling While Typing"), QKeySequence(), [](bool on) {
+    addEdit(u"bold"_s, tr("Bold"), Qt::CTRL | Qt::Key_B, [this]() { mEdit->mark(u"**"_s); });
+    addEdit(u"italic"_s, tr("Italic"), Qt::CTRL | Qt::Key_I, [this]() { mEdit->mark(u"*"_s); });
+    addEdit(u"code"_s, tr("Code"), Qt::CTRL | Qt::Key_QuoteLeft, [this]() { mEdit->mark(u"`"_s); });
+    addEdit(u"link"_s, tr("Link"), Qt::CTRL | Qt::Key_K, [this]() { mEdit->makeLink(); });
+    addEdit(u"spelling"_s, tr("Check Spelling"), Qt::Key_F7, [this]() { mEdit->spelling()->start(); });
+    QAction *typed = menu.add(u"spelling"_s, tr("Check While Typing"), QKeySequence(), [](bool on) {
         Spelling::setMode(on ? Spelling::WithDictionary : Spelling::NoCheck);
     });
     typed->setCheckable(true);
@@ -396,6 +422,8 @@ void PageTab::load(const QString &path)
 {
     mLoading = true;
     mPath = path;
+    mBefore.reset();
+    mEdit->setChanges({});
     mChangedBar->hide();
     QByteArray data;
     mMissing = !readFile(mPath, &data);
@@ -426,6 +454,12 @@ void PageTab::loaded(const QByteArray &data)
         showLine(before);
         return;
     }
+    const QString before = mEdit->text();
+    const double top = line();
+    const double now = lineNow(before, text, int(top) - 1) + 1 + top - int(top);
+    if (!mBefore) {
+        mBefore = before;
+    }
     mLoading = true;
     mDisk = data;
     mMissing = false;
@@ -434,6 +468,7 @@ void PageTab::loaded(const QByteArray &data)
     mEdit->document()->setModified(false);
     mChangedBar->hide();
     render();
+    showLine(now);
     mSaveTimer.start();
 }
 
@@ -520,6 +555,9 @@ bool PageTab::mayClose()
 void PageTab::saveAll()
 {
     mSaveTimer.stop();
+    if (mMore && isChanged()) {
+        save();
+    }
     mVisits[mVisit].line = line();
     QStringList paths, lines;
     for (const Visit &visit : std::as_const(mVisits)) {
@@ -560,8 +598,61 @@ void PageTab::render()
         mView->showLine(mMode == Both ? mEdit->topLine() : before);
     }
     mSyncing = false;
+    showChanges();
     mRenderMs = double(timer.elapsed());
     showOutline();
+}
+
+void PageTab::showChanges()
+{
+    const QList<TextPart> parts = mBefore ? newParts(*mBefore, mEdit->text()) : QList<TextPart>();
+    mEdit->setChanges(parts);
+    QList<int> lines;
+    for (const TextPart &part : parts) {
+        const int first = mEdit->document()->findBlock(int(part.start)).blockNumber() + 1;
+        const int last = mEdit->document()->findBlock(int(part.start + part.length - 1)).blockNumber() + 1;
+        for (int line = first; line <= last; line++) {
+            lines.append(line);
+        }
+    }
+    if (mMode != Edit) {
+        mView->setChanges(lines);
+    }
+}
+
+void PageTab::setDescription(const std::function<QString()> &more)
+{
+    mMore = more;
+    mCopy->show();
+    mOutlineButton->hide();
+    mBack->hide();
+    mForward->hide();
+    mEdit->setPlaceholderText(tr("What this branch changes, and why. An agent can write it: use Ask, and say what matters."));
+    update();
+}
+
+AskDialog *PageTab::ask(Workspace *workspace)
+{
+    if (!save()) {
+        return nullptr; // The user chooses what to keep first
+    }
+    const bool inPage = mMode == Read || (mMode == Both && mView->textCursor().hasSelection() && !mEdit->textCursor().hasSelection());
+    const QString selected = (inPage ? mView->textCursor() : mEdit->textCursor()).selection().toPlainText().trimmed();
+    const auto lines = inPage ? mView->selectedLines() : mEdit->selectedLines();
+    const QString name = QFileInfo(mPath).fileName();
+    QString text = u"This is about the page %1, which I have open in RepoWatch.\n"_s.arg(mPath) + (mMore ? mMore() : QString());
+    if (!selected.isEmpty()) {
+        text += u"  I selected this, %1 line %2:\n```\n%3\n```\n"_s.arg(inPage ? u"from the paragraph at"_s : u"from"_s,
+                QString::number(lines.first) + (lines.second > lines.first ? u" to %1"_s.arg(lines.second) : QString()), selected);
+    }
+    text += u"  When I want something changed, write it to that file. The page is loaded again then, and what is different is pointed out.\n"_s;
+    const QString title = mMore ? tr("The description") : name;
+    const AskText about{selected.isEmpty() ? title : tr("The text that is selected in %1").arg(mMore ? tr("the description") : name), mPath, text};
+    auto *dialog = new AskDialog(workspace ? workspace->agents() : nullptr, workspace ? workspace->terminals() : nullptr,
+                                 workspace && mMore ? workspace->viewer() : nullptr, {}, mWish, this, {about});
+    connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) { mWish = wish; });
+    dialog->show();
+    return dialog;
 }
 
 void PageTab::update()
@@ -573,7 +664,7 @@ void PageTab::update()
     mOpenSet->setVisible(!readRepoSet(mPath).repos.isEmpty());
     mTools->setVisible(mMode != Read && mCannotEdit.isEmpty());
     const bool canSave = mCannotEdit.isEmpty() && (isChanged() || mMissing);
-    mSave->setVisible(mMode != Read || canSave);
+    mSave->setVisible((mMode != Read || canSave) && !mMore);
     mSave->setEnabled(canSave);
     mSave->setProperty("primary", canSave);
     mSave->style()->unpolish(mSave);

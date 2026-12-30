@@ -73,6 +73,37 @@ QByteArray takeField(const QByteArray &data, qsizetype &pos)
     return field;
 }
 
+// What git tells about one file with --raw and --numstat, which come after each other. Returns the file, or nullptr when the field
+// is something else.
+const FileChange *takeChange(const QByteArray &data, const QByteArray &field, qsizetype &pos, QHash<QString, FileChange> &files)
+{
+    if (field.startsWith(':')) { // :old mode, new mode, old hash, new hash, status
+        FileChange file;
+        file.status = field.mid(field.lastIndexOf(' ') + 1, 1).at(0);
+        file.path = text(takeField(data, pos));
+        if (file.status == 'R' || file.status == 'C') {
+            file.oldPath = file.path;
+            file.path = text(takeField(data, pos));
+        }
+        return &*files.insert(file.path, file);
+    } else if (field.count('\t') >= 2) { // Added, removed, path
+        const qsizetype first = field.indexOf('\t');
+        const qsizetype second = field.indexOf('\t', first + 1);
+        QString name = text(field.mid(second + 1));
+        if (name.isEmpty()) {
+            takeField(data, pos);
+            name = text(takeField(data, pos));
+        }
+        FileChange &file = files[name];
+        file.path = name;
+        file.binary = field.startsWith('-');
+        file.added = file.binary ? -1 : field.left(first).toInt();
+        file.removed = file.binary ? -1 : field.mid(first + 1, second - first - 1).toInt();
+        return &file;
+    }
+    return nullptr;
+}
+
 QString findOperation(const QString &gitDir)
 {
     auto has = [&](const QString &name) { return QFileInfo::exists(gitDir + u'/' + name); };
@@ -385,31 +416,9 @@ bool StateReader::read(const QString &path, const Compare &compare, RepoState &s
     QSet<QString> maybeSame;
     for (qsizetype pos = 0; pos < diff.out.size();) {
         const QByteArray field = takeField(diff.out, pos);
-        if (field.startsWith(':')) { // :old mode, new mode, old hash, new hash, status
-            FileChange file;
-            file.status = field.mid(field.lastIndexOf(' ') + 1, 1).at(0);
-            file.path = text(takeField(diff.out, pos));
-            if (file.status == 'R' || file.status == 'C') {
-                file.oldPath = file.path;
-                file.path = text(takeField(diff.out, pos));
-            }
-            if (file.status == 'M' && field.mid(1, 6) == field.mid(8, 6) && !uncommitted.contains(file.path)) {
-                maybeSame.insert(file.path);
-            }
-            files.insert(file.path, file);
-        } else if (field.count('\t') >= 2) { // Added, removed, path
-            qsizetype first = field.indexOf('\t');
-            qsizetype second = field.indexOf('\t', first + 1);
-            QString name = text(field.mid(second + 1));
-            if (name.isEmpty()) {
-                takeField(diff.out, pos);
-                name = text(takeField(diff.out, pos));
-            }
-            FileChange &file = files[name];
-            file.path = name;
-            file.binary = field.startsWith('-');
-            file.added = file.binary ? -1 : field.left(first).toInt();
-            file.removed = file.binary ? -1 : field.mid(first + 1, second - first - 1).toInt();
+        if (const FileChange *file = takeChange(diff.out, field, pos, files); file && file->status == 'M'
+            && field.startsWith(':') && field.mid(1, 6) == field.mid(8, 6) && !uncommitted.contains(file->path)) {
+            maybeSame.insert(file->path);
         }
     }
     // Files that were written with what they had before are listed too, until something else updates the index
@@ -508,6 +517,45 @@ QList<Branch> listBranches(const QString &path)
         }
     }
     return branches;
+}
+
+QList<Commit> listCommits(const QString &path, const QString &since, int most)
+{
+    const QByteArray start("\x01");
+    const GitResult result = runGit(path, {u"log"_s, u"-n%1"_s.arg(most), u"--raw"_s, u"--numstat"_s, u"-z"_s, u"-M"_s, u"--no-ext-diff"_s,
+                                           u"--no-textconv"_s, u"--diff-merges=first-parent"_s, u"--format=format:%x01%h%x00%an%x00%ct%x00%B%x00"_s,
+                                           since.isEmpty() ? u"HEAD"_s : since + u"..HEAD"_s, u"--"_s});
+    QList<Commit> commits;
+    QHash<QString, FileChange> files;
+    auto finish = [&]() {
+        if (!commits.isEmpty()) {
+            commits.last().files = files.values();
+            std::sort(commits.last().files.begin(), commits.last().files.end(),
+                      [](const FileChange &a, const FileChange &b) { return a.path < b.path; });
+        }
+        files.clear();
+    };
+    for (qsizetype pos = 0; pos < result.out.size();) {
+        QByteArray field = takeField(result.out, pos);
+        if (field.startsWith('\n')) {
+            field.remove(0, 1);
+        }
+        if (field.startsWith(start)) {
+            finish();
+            Commit commit;
+            commit.hash = text(field.mid(1));
+            commit.author = text(takeField(result.out, pos));
+            commit.time = takeField(result.out, pos).toLongLong() * 1000;
+            const QString message = text(takeField(result.out, pos)).trimmed();
+            commit.subject = message.section(u'\n', 0, 0);
+            commit.body = message.section(u'\n', 1).trimmed();
+            commits.append(commit);
+        } else {
+            takeChange(result.out, field, pos, files);
+        }
+    }
+    finish();
+    return commits;
 }
 
 QStringList listFiles(const QString &path)
