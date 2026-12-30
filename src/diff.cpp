@@ -238,6 +238,21 @@ QStringList diffArguments(const QString &command)
             u"--src-prefix=a/"_s, u"--dst-prefix=b/"_s};
 }
 
+// What the file was called before the commit, when it was renamed in it. git does not find that when it only looks at the new
+// name, and --follow also says it of new files that look like another one.
+QString nameBefore(const DiffRequest &request, const CancelFlag &cancel)
+{
+    const GitResult result = runGit(request.path, {u"show"_s, u"--format="_s, u"--diff-merges=first-parent"_s, u"-M"_s, u"--diff-filter=R"_s,
+                                                   u"--name-status"_s, u"-z"_s, u"--end-of-options"_s, request.commit, u"--"_s}, cancel, maxBytes);
+    const QList<QByteArray> fields = result.out.split('\0'); // Rename, old name, new name
+    for (qsizetype i = 0; i + 2 < fields.size(); i += 3) {
+        if (fields[i + 2] == request.file.toUtf8()) {
+            return QString::fromUtf8(fields[i + 1]);
+        }
+    }
+    return QString();
+}
+
 Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
 {
     Diff diff;
@@ -245,8 +260,10 @@ Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
                        u"--date=format:%Y-%m-%d %H:%M"_s, request.file.isEmpty() ? u"--format=format:%h  %s%n%an, %ad%n%+b%x00"_s : u"--format=format:%h  %s%n%an, %ad%x00"_s,
                        u"--end-of-options"_s, request.commit, u"--"_s};
     if (!request.file.isEmpty()) {
-        args.insert(args.size() - 3, u"--follow"_s); // Or a file that was renamed is all new
         args.append(request.file);
+        if (const QString before = nameBefore(request, cancel); !before.isEmpty()) {
+            args.append(before); // Or it is all new
+        }
     } else if (!request.folder.isEmpty()) {
         args.append(request.folder);
     }
@@ -473,7 +490,7 @@ Diff readChanges(const DiffRequest &request, const CancelFlag &cancel)
     qsizetype length = longestCommand;
     for (const FileChange &file : std::as_const(files)) {
         int count = std::max(file.added, 0) + std::max(file.removed, 0);
-        const bool isLarge = file.status == '?' && file.added < 0 && !file.binary; // Its lines were not counted
+        const bool isLarge = file.status == '?' && file.added < 0 && !file.binary && file.size > maxCountSize; // Its lines were not counted
         if (request.withHeaders && (isLarge || count > maxLines || total + count > maxLinesAll)) {
             leftOut.insert(file.path);
             continue;

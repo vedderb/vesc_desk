@@ -543,6 +543,13 @@ private slots:
         repo.commit();
         request.commit = u"HEAD"_s;
         check(request, 1);
+
+        // A new file is not a copy of one that looks like it
+        repo.write(u"like.txt"_s, numbered(1, 50) + "other\n");
+        repo.commit();
+        request.file = u"like.txt"_s;
+        const QStringList lines = text(readDiff(request));
+        QCOMPARE(lines.filter(QRegularExpression(u"^\\+"_s)).size(), 51);
     }
 
     // Names that are not UTF-8, and times that are not here yet

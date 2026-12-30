@@ -61,7 +61,7 @@ constexpr int checkMs = 150; // Programs write files in several steps
 constexpr int saveMs = 1000;
 constexpr double slowMs = 60; // Pages that take longer to draw get a new text size first when the user pauses
 constexpr int zoomPauseMs = 200;
-constexpr qint64 largestFile = 20 * 1024 * 1024;
+constexpr qint64 largestFile = 5 * 1024 * 1024; // The layout of a larger page would take minutes
 const QByteArray byteOrderMark("\xef\xbb\xbf");
 
 bool hasWindowsLines(const QByteArray &data)
@@ -196,7 +196,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent) : Tab(parent), mSett
     mSplitter->restore(mSettings.value("splitter"_L1).toByteArray());
     mOutlineButton->setChecked(mSettings.value("outline"_L1, true).toBool());
     load(mSettings.value("page"_L1).toString());
-    if (mSettings.contains("text"_L1)) {
+    if (mSettings.contains("text"_L1) && (mMissing || mCannotEdit.isEmpty())) {
         // It was not saved, and the file can be another one by now or not be there any more
         const QByteArray disk = mDisk;
         mCannotEdit.clear();
@@ -435,7 +435,8 @@ void PageTab::load(const QString &path)
     const QString text = decoded(data);
     mEdit->setPlainText(text);
     // The editor and the way back to bytes can not keep everything, and nothing is changed that the user did not change
-    mCannotEdit = mMissing ? tr("%1 can not be read.").arg(QDir::toNativeSeparators(mPath))
+    mCannotEdit = mMissing ? (QFileInfo(mPath).size() > largestFile ? tr("%1 is too large to be shown as a page.") : tr("%1 can not be read."))
+                             .arg(QDir::toNativeSeparators(mPath))
                   : encoded(mEdit->text(), data) != data ? tr("This file is not UTF-8, or its lines end in different ways. It can be "
                                                                "read here, but not edited.") : QString();
     mEdit->setReadOnly(!mCannotEdit.isEmpty());
@@ -503,7 +504,7 @@ void PageTab::check()
     if (!QFileInfo::exists(mPath)) {
         if (!mMissing) {
             mMissing = true;
-            mEdit->document()->setModified(true); // The only copy is here now
+            mEdit->document()->setModified(mCannotEdit.isEmpty()); // The only copy is here now, when it has everything
             showMissing();
             updateBar();
             mSaveTimer.start();
@@ -511,15 +512,17 @@ void PageTab::check()
         return;
     }
     if (!readFile(mPath, &data)) {
+        mUnreadable = true;
         showBar(tr("The file was changed, but it can not be read."));
         return;
     }
+    const bool wasGone = std::exchange(mMissing, false) || mUnreadable;
+    mUnreadable = false;
     const bool isMine = isChanged() && mEdit->text() != decoded(mDisk);
     if (data == mDisk) {
-        if (mMissing) {
-            mMissing = false;
+        if (wasGone) {
             mEdit->document()->setModified(isMine);
-            mChangedBar->hide();
+            mCannotEdit.isEmpty() ? mChangedBar->hide() : showBar(mCannotEdit);
             updateBar();
         }
         return;
@@ -814,7 +817,7 @@ void PageTab::showEvent(QShowEvent *event)
 
 void PageTab::showMissing()
 {
-    showBar(tr("The file is not there any more. Save writes it again."));
+    showBar(mCannotEdit.isEmpty() ? tr("The file is not there any more. Save writes it again.") : tr("The file is not there any more."));
 }
 
 void PageTab::showBar(const QString &text, const QString &load, const QString &keep)

@@ -409,6 +409,31 @@ private slots:
         QCOMPARE(read(path), "New Two\n");
     }
 
+    // What can only be shown and not written back stays so when it was gone
+    void onlyToReadIsGone()
+    {
+        TempHome home;
+        const QString path = home.dir.path() + u"/page.md"_s;
+        const QByteArray latin("K\xe4rnan\n");
+        write(path, latin);
+        const QString state = PageTab::newState(path);
+        {
+            PageTab page(state);
+            page.show();
+            QVERIFY(page.edit()->isReadOnly());
+            QFile::remove(path);
+            QTest::qWait(500);
+            QVERIFY(!page.isChanged());
+            page.saveAll();
+        }
+        write(path, latin);
+        PageTab page(state);
+        QVERIFY(page.edit()->isReadOnly());
+        QVERIFY(!page.isChanged());
+        page.save();
+        QCOMPARE(read(path), latin);
+    }
+
 #ifdef Q_OS_LINUX
     // The entry in the menu makes it the program for Markdown, all in a folder that is not the one of the user
     void joinsDesktop()

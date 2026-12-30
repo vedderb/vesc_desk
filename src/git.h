@@ -45,6 +45,8 @@ GitResult runGit(const QString &folder, const QStringList &args, const CancelFla
 // For commands that compare the files in the folder, which git first sends through the filters that are set for them
 GitResult runGitOnFiles(const QString &folder, const QStringList &args, const CancelFlag &cancel = {}, qint64 maxBytes = 64 << 20);
 
+constexpr qint64 maxCountSize = 2 << 20; // The lines of new files that are larger are not counted
+
 struct FileChange {
     QString path; // Relative to the repository
     QString oldPath; // When it was renamed

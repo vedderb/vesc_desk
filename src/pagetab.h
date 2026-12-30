@@ -127,6 +127,7 @@ private:
     QByteArray mDisk; // The file when it was read or saved
     QString mCannotEdit; // Why, or nothing when it can be edited
     bool mMissing = false;
+    bool mUnreadable = false; // For now
     bool mIsKept = true; // The state could be written
     Mode mMode = Read;
     QList<Visit> mVisits;

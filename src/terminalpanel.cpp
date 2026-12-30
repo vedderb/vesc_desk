@@ -342,7 +342,7 @@ void TerminalPanel::reset()
     }
     // Some can have ended before the user answered
     for (const Repo *repo : mModel->repos()) {
-        if (std::none_of(mPages.cbegin(), mPages.cend(), [&](const Page &page) { return page.repo == repo->path(); })) {
+        if (std::none_of(mPages.cbegin(), mPages.cend(), [&](const Page &page) { return page.repo == repo->path() && !others.contains(page.terminal); })) {
             add(repo->path(), repo->path());
         }
     }

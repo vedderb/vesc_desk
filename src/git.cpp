@@ -33,7 +33,6 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr int maxFolders = 8000;
-constexpr qint64 maxCountSize = 2 << 20;
 constexpr int timeoutMs = 60000;
 
 QProcessEnvironment gitEnvironment()
