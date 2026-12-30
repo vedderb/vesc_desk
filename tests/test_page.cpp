@@ -360,6 +360,18 @@ private slots:
             QVERIFY(mime.waitForFinished());
             QCOMPARE(mime.readAllStandardOutput().trimmed(), "repowatch.desktop");
         }
+
+        // And it can be taken out again, with nothing else changed
+        QCOMPARE((*action)->text(), u"Remove from the Application Menu"_s);
+        const QString defaults = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/mimeapps.list"_s;
+        write(defaults, "[Default Applications]\ntext/html=repowatch.desktop\ntext/markdown=repowatch.desktop\n"
+                        "[Added Associations]\ntext/markdown=repowatch.desktop;other.desktop;\n");
+        answer(QMessageBox::Ok);
+        (*action)->trigger();
+        QVERIFY(!QFile::exists(data.path() + u"/applications/repowatch.desktop"_s));
+        QVERIFY(!QFile::exists(data.path() + u"/icons/hicolor/256x256/apps/repowatch.png"_s));
+        QCOMPARE(read(defaults), "[Default Applications]\ntext/html=repowatch.desktop\n[Added Associations]\ntext/markdown=other.desktop;\n");
+        QVERIFY((*action)->text().startsWith(u"Add to"_s));
         qunsetenv("XDG_DATA_HOME");
     }
 #endif

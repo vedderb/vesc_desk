@@ -83,7 +83,9 @@ private:
     void updateTab(Tab *tab);
     void chooseFolder();
     void chooseFile();
-    void addToMenu();
+    void addToMenu(); // Of the desktop
+    void removeFromMenu();
+    void updateMenuEntry(); // Which of the two can be done
     void restart();
     bool mayEnd();
     Workspace *agentsFor(const QString &path) const;
@@ -99,6 +101,7 @@ private:
     Commands mAddCommands{this}; // What a new tab can be
     Commands mCommands{this}; // After those of the tab in the menu
     QAction *mNormalSize;
+    QAction *mMenuEntry = nullptr;
     QToolButton *mAdd;
     QWidget *mRestartBar;
     QList<Tab *> mOpen;

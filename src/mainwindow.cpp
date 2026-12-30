@@ -43,6 +43,7 @@
 #include <QMimeData>
 #include <QProcess>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -63,6 +64,36 @@ constexpr int refreshWhenActiveMs = 10000;
 QSettings settings()
 {
     return QSettings(settingsFile(), QSettings::IniFormat);
+}
+
+// ---- The entry in the application menu of the desktop ----
+
+QString menuFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/applications/repowatch.desktop"_s;
+}
+
+QString menuIcon()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/icons/hicolor/256x256/apps/repowatch.png"_s;
+}
+
+// With the rules for quoting in these files
+QString menuCommand()
+{
+    QString program = programPath();
+    for (const QChar c : u"\\\"`$"_s) {
+        program.replace(c, u"\\\\"_s + c);
+    }
+    program.replace(u'%', "%%"_L1);
+    return u"Exec=\"%1\" %F"_s.arg(program);
+}
+
+// Not when it is for the program in another place
+bool isInMenu()
+{
+    QFile file(menuFile());
+    return file.open(QIODevice::ReadOnly) && file.readAll().split('\n').contains(menuCommand().toUtf8());
 }
 } // namespace
 
@@ -233,7 +264,8 @@ void MainWindow::makeMenu()
     light->setCheckable(true);
     light->setChecked(!colors().dark);
 #ifdef Q_OS_LINUX
-    menu.add(u"apps"_s, tr("Add to the Application Menu…"), QKeySequence(), [this]() { addToMenu(); });
+    mMenuEntry = menu.add(u"apps"_s, QString(), QKeySequence(), [this]() { isInMenu() ? removeFromMenu() : addToMenu(); });
+    updateMenuEntry();
 #endif
     menu.add(u"restart"_s, tr("Restart"), QKeySequence(), [this]() { restart(); });
 }
@@ -241,6 +273,7 @@ void MainWindow::makeMenu()
 void MainWindow::showMenu(const QPoint &corner)
 {
     mNormalSize->setIconText(u"%1 %"_s.arg(qRound(mZoom * 100)));
+    updateMenuEntry();
     const Tab *tab = currentTab();
     auto *menu = new MainMenu((tab ? tab->commands().entries() : QList<Commands::Entry>()) + mCommands.entries(),
                               QStringLiteral(APP_NAME) + u' ' + QString::fromLatin1(buildVersion()), this);
@@ -581,23 +614,16 @@ void MainWindow::saveLookSoon()
 // So that it can be started like other programs, also when it is an AppImage or was built here
 void MainWindow::addToMenu()
 {
-    const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    const QString icon = data + u"/icons/hicolor/256x256/apps/repowatch.png"_s;
-    const QString path = data + u"/applications/repowatch.desktop"_s;
+    const QString icon = menuIcon();
+    const QString path = menuFile();
     QDir().mkpath(QFileInfo(icon).path());
     QDir().mkpath(QFileInfo(path).path());
     QFile file(path);
     bool ok = QGuiApplication::windowIcon().pixmap(256).save(icon) && file.open(QIODevice::WriteOnly);
     if (ok) {
-        // The rules for quoting in these files
-        QString program = programPath();
-        for (const QChar c : u"\\\"`$"_s) {
-            program.replace(c, u"\\\\"_s + c);
-        }
-        program.replace(u'%', "%%"_L1);
         file.write(u"[Desktop Entry]\nType=Application\nName=%1\nComment=Shows the changes in git repositories while they "
-                   "are made\nExec=\"%2\" %F\nIcon=%3\nTerminal=false\nCategories=Development;RevisionControl;\n"
-                   "StartupWMClass=repowatch\nMimeType=text/markdown;\n"_s.arg(QStringLiteral(APP_NAME), program, icon).toUtf8());
+                   "are made\n%2\nIcon=%3\nTerminal=false\nCategories=Development;RevisionControl;\n"
+                   "StartupWMClass=repowatch\nMimeType=text/markdown;\n"_s.arg(QStringLiteral(APP_NAME), menuCommand(), icon).toUtf8());
         ok = file.flush();
     }
     if (!ok) {
@@ -611,6 +637,45 @@ void MainWindow::addToMenu()
     if (answer == QMessageBox::Yes && QProcess::execute(u"xdg-mime"_s, {u"default"_s, u"repowatch.desktop"_s, u"text/markdown"_s}) != 0) {
         QMessageBox::warning(this, tr("Markdown"), tr("That did not work here. You can choose it in the file manager, where you "
                              "select with which program a file opens."));
+    }
+    updateMenuEntry();
+}
+
+void MainWindow::removeFromMenu()
+{
+    if (!QFile::remove(menuFile())) {
+        QMessageBox::warning(this, tr("Application Menu"), tr("%1 could not be removed.").arg(menuFile()));
+        return;
+    }
+    QFile::remove(menuIcon());
+
+    // Nothing takes back what xdg-mime wrote. Only the line for Markdown is changed, when it is this program.
+    QFile defaults(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/mimeapps.list"_s);
+    if (defaults.open(QIODevice::ReadOnly)) {
+        const QByteArray before = defaults.readAll();
+        QList<QByteArray> lines = before.split('\n');
+        lines.removeIf([](const QByteArray &line) { return line.startsWith("text/markdown=") && line.trimmed().endsWith("=repowatch.desktop"); });
+        for (QByteArray &line : lines) {
+            if (line.startsWith("text/markdown=")) {
+                line.replace("=repowatch.desktop;", "=").replace(";repowatch.desktop;", ";");
+            }
+        }
+        const QByteArray after = lines.join('\n');
+        QSaveFile file(defaults.fileName());
+        if (after != before && (!file.open(QIODevice::WriteOnly) || file.write(after) != after.size() || !file.commit())) {
+            QMessageBox::warning(this, tr("Application Menu"), tr("%1 could not be written.").arg(file.fileName()));
+        }
+    }
+    QProcess::execute(u"update-desktop-database"_s, {QFileInfo(menuFile()).path()});
+    updateMenuEntry();
+    QMessageBox::information(this, tr("Application Menu"), tr("%1 is not in the application menu any more, and Markdown files open with "
+        "another program. The program itself and your tabs are still there.").arg(QStringLiteral(APP_NAME)));
+}
+
+void MainWindow::updateMenuEntry()
+{
+    if (mMenuEntry) {
+        mMenuEntry->setText(isInMenu() ? tr("Remove from the Application Menu") : tr("Add to the Application Menu…"));
     }
 }
 

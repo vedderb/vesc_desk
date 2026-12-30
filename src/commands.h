@@ -39,7 +39,14 @@ public:
         QAction *middle = nullptr;
         QAction *next = nullptr;
     };
-    const QList<Entry> &entries() const { return mEntries; }
+    QList<Entry> entries() const
+    {
+        QList<Entry> list = mEntries;
+        for (Entry &entry : list) {
+            entry.text = entry.next ? entry.text : entry.action->text(); // Some change
+        }
+        return list;
+    }
     const QList<QAction *> &actions() const { return mActions; }
 
     void startGroup(const QString &title) { mGroup = title; } // For those that are added after it
