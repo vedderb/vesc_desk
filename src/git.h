@@ -55,6 +55,16 @@ struct FileChange {
     bool operator==(const FileChange &) const = default;
 };
 
+// What the files are compared with, and which ones count
+struct Compare {
+    bool wholeBranch = true; // With a base, and not only with the last commit
+    QString base = {}; // Branch, tag or commit. Empty when it is found automatically.
+    bool direct = false; // With the base as it is now, and not with where this branch left it
+    bool untracked = true; // Also the files that git does not track
+
+    bool operator==(const Compare &) const = default;
+};
+
 struct RepoState {
     bool missing = false; // The folder is gone
     QString error;
@@ -62,7 +72,7 @@ struct RepoState {
     QString branch;
     QString operation; // Such as "merging"
     QString gitDir;
-    QString base; // Name of the branch that it is compared with, empty for uncommitted changes
+    QString base; // Name of the branch that it is compared with, empty for the last commit
     QString against; // The commit that the files are compared with
     QList<FileChange> files; // What changed last is first
     int fileCount = 0; // Can be more than there are in files
@@ -74,8 +84,7 @@ struct RepoState {
 class StateReader {
 public:
     // Returns false when nothing changed since the last time
-    bool read(const QString &path, bool wholeBranch, const QString &wantedBase, RepoState &state,
-              const CancelFlag &cancel = {});
+    bool read(const QString &path, const Compare &compare, RepoState &state, const CancelFlag &cancel = {});
 
 private:
     struct LineCount {
@@ -84,7 +93,7 @@ private:
         bool binary;
     };
 
-    void findBase(const QString &path, const QString &head, const QString &branch, const QString &wanted,
+    void findBase(const QString &path, const QString &head, const QString &branch, const Compare &compare,
                   const CancelFlag &cancel);
     void countLines(const QString &path, FileChange &file);
 
@@ -108,7 +117,11 @@ struct Worktree {
 
 QString findRepository(const QString &folder); // Top folder of the repository, empty when there is none
 QList<Worktree> listWorktrees(const QString &path); // Only those that exist
-QStringList listBranches(const QString &path); // The most recent ones first
+struct Branch {
+    QString name;
+    qint64 changed = 0; // When its last commit was made, as in FileChange
+};
+QList<Branch> listBranches(const QString &path); // The most recent ones first
 
 QStringList listFiles(const QString &path); // All of them that git does not ignore
 

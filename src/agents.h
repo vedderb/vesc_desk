@@ -46,6 +46,9 @@ public:
 
     bool allowed() const { return mAllowed; }
     void setAllowed(bool allowed);
+    // They show more than an agent is told, such as other repositories and comments that were not sent
+    bool picturesAllowed() const { return mAllowed && mPicturesAllowed; }
+    void setPicturesAllowed(bool allowed) { mPicturesAllowed = allowed; }
     void sayRestart(); // To those that wait, so that they come back
     QString lastAction() const { return mLastAction; }
 
@@ -55,7 +58,7 @@ public:
     QString connectText() const;
 
     void handle(QLocalSocket *socket, const QJsonObject &request);
-    static void answer(QLocalSocket *socket, bool ok, const QString &text);
+    static void answer(QLocalSocket *socket, bool ok, const QString &text, const QByteArray &picture = QByteArray());
 
 signals:
     void changed(); // Who waits and what was done last
@@ -64,12 +67,14 @@ signals:
 private:
     void show(QLocalSocket *socket, const QString &name, const QJsonArray &places, bool onlyAdd);
     QString status() const;
+    void sendPicture(QLocalSocket *socket, const QString &name);
     QString command(const QString &name) const; // The whole command line
 
     QString mTabId;
     Workspace *mWorkspace;
     QThreadPool mPool;
     bool mAllowed = false;
+    bool mPicturesAllowed = false;
     QList<Waiting> mWaiting;
     QString mLastAction;
 };

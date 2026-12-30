@@ -29,6 +29,7 @@
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QRegularExpression>
+#include <QTemporaryFile>
 #include <QThread>
 #include <cstdio>
 
@@ -125,7 +126,7 @@ QString socketPath()
 
 bool isAgentCommand(const QString &name)
 {
-    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"check"_s, u"log"_s}.contains(name);
+    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"screenshot"_s, u"check"_s, u"log"_s}.contains(name);
 }
 
 QString helpText(const QString &program)
@@ -160,6 +161,9 @@ repository that you are in, and the user has to allow them there with Agents.
         --commit <commit>   The changes in this commit. With a line the file as it was then.
       Example: %1 show src/net.cpp:120-134 --note "The retry is here" src/net.h:20 --note "The limit"
   %1 status             What the user sees now: file, lines, selection, open files and repositories
+  %1 screenshot         Take a picture of the window with its dialogs and menus, and print the name of the file. For when
+                               the user means something that they see. They have to allow it with Pictures. Remove the file
+                               when it is not needed any more.
   %1 add <folder>...    Add repositories or worktrees to the list
   %1 clear              Remove the places that were shown
   %1 wait               Wait until the user sends something from the window, print it and end. Run it in the
@@ -299,6 +303,17 @@ int runAgentCommand(const QStringList &arguments)
     const QString text = answer.value("text"_L1).toString();
     if (!answer.value("ok"_L1).toBool()) {
         return fail(text);
+    }
+    if (command == "screenshot"_L1) {
+        QTemporaryFile file(QDir::tempPath() + u"/repowatch-XXXXXX.png"_s); // Only this user can read it
+        file.setAutoRemove(false);
+        const QByteArray picture = QByteArray::fromBase64(answer.value("picture"_L1).toString().toLatin1());
+        if (!file.open() || file.write(picture) != picture.size() || !file.flush()) {
+            file.remove();
+            return fail(u"The picture can not be written: %1"_s.arg(file.errorString()));
+        }
+        print(stdout, file.fileName() + u'\n' + text);
+        return 0;
     }
     print(stdout, text);
     return 0;

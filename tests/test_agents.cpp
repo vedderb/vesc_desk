@@ -29,6 +29,8 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDialog>
+#include <QImage>
 #include <QListWidget>
 #include <QLocalSocket>
 #include <QPlainTextEdit>
@@ -114,8 +116,8 @@ private slots:
         QVERIFY(mWindow->agents()->allowed());
         output = shell(program(u"status"_s));
         QCOMPARE(output.code, 0);
-        QVERIFY(output.out.contains(u"- %1/src/net.cpp\n  its changes since main"_s.arg(mRepo->path))
-                || output.out.contains(u"- %1/src/net.cpp\n  its changes that are not committed"_s.arg(mRepo->path)));
+        QVERIFY(output.out.contains(u"- %1/src/net.cpp\n  its changes since the branch left main"_s.arg(mRepo->path))
+                || output.out.contains(u"- %1/src/net.cpp\n  its changes compared with the last commit"_s.arg(mRepo->path)));
     }
 
     void show()
@@ -161,6 +163,42 @@ private slots:
         mWindow->clearPlaces();
     }
 
+    // Only with a box of its own, and never of another tab
+    void pictures()
+    {
+        QCheckBox *allow = nullptr;
+        for (QCheckBox *box : mWindow->findChildren<QCheckBox *>()) {
+            allow = box->text() == u"Pictures"_s ? box : allow;
+        }
+        QVERIFY(allow && allow->isVisible() && !allow->isChecked());
+        Output output = shell(program(u"screenshot"_s));
+        QCOMPARE(output.code, 1);
+        QVERIFY(output.out.isEmpty() && output.err.contains(u"has not allowed pictures"_s));
+
+        allow->setChecked(true);
+        QDialog dialog(mWindow);
+        dialog.setGeometry(QRect(mMain->geometry().center(), QSize(80, 60)));
+        dialog.setStyleSheet(u"background: #ff00ff"_s);
+        dialog.show();
+        output = shell(program(u"screenshot"_s));
+        QCOMPARE(output.err, QString());
+        const QString name = output.out.section(u'\n', 0, 0);
+        const QImage image(name);
+        QCOMPARE(QFile::permissions(name) & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+        QVERIFY(QFile::remove(name));
+        QCOMPARE(image.size(), (QSizeF(mMain->size()) * mMain->devicePixelRatioF()).toSize());
+        QCOMPARE(image.pixelColor(image.rect().center() + QPoint(20, 20)), QColor(0xff, 0, 0xff));
+        QVERIFY(image.pixelColor(20, 20) != QColor(0xff, 0, 0xff));
+
+        mWindow->hide();
+        output = shell(program(u"screenshot"_s));
+        mWindow->show();
+        QCOMPARE(output.code, 1);
+        QVERIFY(output.err.contains(u"in another tab"_s));
+        allow->setChecked(false);
+        QCOMPARE(shell(program(u"screenshot"_s)).code, 1);
+    }
+
     void copyAttachAndWait()
     {
         Viewer *viewer = mWindow->viewer();
@@ -179,7 +217,7 @@ private slots:
         QVERIFY(mWindow->findChildren<QCheckBox *>().size() > 0);
         const QString text = QGuiApplication::clipboard()->text();
         QVERIFY(text.startsWith(u"Make this faster\n\n"_s));
-        QVERIFY(text.contains(u"- %1/src/net.cpp lines 10-12\n  the whole file; repository %1, branch main\n"_s.arg(mRepo->path)));
+        QVERIFY(text.contains(u"- %1/src/net.cpp lines 10-12\n  the whole file as it is now\n  repository %1, working branch main\n"_s.arg(mRepo->path)));
 
         // An agent that only has the text runs the line with attach
         QString line;

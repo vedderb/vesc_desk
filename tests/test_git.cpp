@@ -33,7 +33,7 @@ private:
     static RepoState read(const TempRepo &repo, bool wholeBranch = false, const QString &base = QString())
     {
         RepoState state;
-        StateReader().read(repo.path, wholeBranch, base, state);
+        StateReader().read(repo.path, {wholeBranch, base}, state);
         return state;
     }
     static FileChange file(const RepoState &state, const QString &path)
@@ -158,7 +158,7 @@ private slots:
         // What is new on the base is not a change of the branch
         repo.git({"stash", "-q", "-u"});
         repo.git({"checkout", "-q", "main"});
-        repo.write(u"on main.txt"_s, "1\n");
+        repo.write(u"on main.txt"_s, "other\n");
         repo.commit();
         repo.git({"checkout", "-q", "work"});
         QCOMPARE(read(repo, true).fileCount, 1);
@@ -166,9 +166,44 @@ private slots:
         state = read(repo, true, u"HEAD~1"_s);
         QCOMPARE(state.base, u"HEAD~1"_s);
         QCOMPARE(state.fileCount, 1);
+        // With what is new on the other branch it is removed here, and nothing in the repository changed for that
+        const auto direct = [&repo](const QString &base) {
+            RepoState state;
+            StateReader().read(repo.path, {true, base, true}, state);
+            return state;
+        };
+        for (const QString &base : {QString(), u"main"_s}) {
+            state = direct(base);
+            QCOMPARE(state.base, u"main"_s);
+            QCOMPARE(state.fileCount, 2);
+            QCOMPARE(file(state, u"on main.txt"_s).status, 'D');
+            QCOMPARE(file(state, u"committed.txt"_s).status, 'A');
+        }
         state = read(repo, true, u"not there"_s);
         QCOMPARE(state.error, u"not there was not found"_s);
         QCOMPARE(state.fileCount, 0);
+    }
+
+    void untracked()
+    {
+        TempRepo repo;
+        repo.write(u"a.txt"_s, "a\n");
+        repo.commit();
+        repo.write(u"a.txt"_s, "b\n");
+        repo.write(u"new.txt"_s, "1\n");
+        repo.write(u"added.txt"_s, "1\n");
+        repo.git({"add", "added.txt"});
+        StateReader reader;
+        RepoState state;
+        QVERIFY(reader.read(repo.path, {}, state));
+        QCOMPARE(state.fileCount, 3);
+        Compare compare;
+        compare.untracked = false;
+        state = RepoState();
+        QVERIFY(reader.read(repo.path, compare, state));
+        QCOMPARE(state.fileCount, 2);
+        QCOMPARE(file(state, u"added.txt"_s).status, 'A');
+        QCOMPARE(file(state, u"new.txt"_s).status, '-');
     }
 
     // The local main can be older than the one on the remote that the branch was made from
@@ -335,10 +370,12 @@ private slots:
         QCOMPARE(trees[1].path, repo.path + u"/trees/work"_s);
         QCOMPARE(trees[1].branch, u"work"_s);
         QCOMPARE(findRepository(repo.path + u"/trees/work/src"_s), repo.path + u"/trees/work"_s);
-        QCOMPARE(listBranches(repo.path).size(), 2);
+        const QList<Branch> branches = listBranches(repo.path);
+        QCOMPARE(branches.size(), 2);
+        QVERIFY(qAbs(branches[0].changed - QDateTime::currentMSecsSinceEpoch()) < 60000);
 
         RepoState state;
-        StateReader().read(trees[1].path, true, QString(), state);
+        StateReader().read(trees[1].path, {}, state);
         QCOMPARE(state.project, u"repo"_s);
         QCOMPARE(state.base, u"main"_s);
     }
@@ -351,26 +388,26 @@ private slots:
         repo.commit();
         StateReader reader;
         RepoState state;
-        QVERIFY(reader.read(repo.path, false, QString(), state));
-        QVERIFY(!reader.read(repo.path, false, QString(), state));
+        QVERIFY(reader.read(repo.path, Compare{false}, state));
+        QVERIFY(!reader.read(repo.path, Compare{false}, state));
         repo.write(u"a.txt"_s, "b\n");
-        QVERIFY(reader.read(repo.path, false, QString(), state));
-        QVERIFY(!reader.read(repo.path, false, QString(), state));
+        QVERIFY(reader.read(repo.path, Compare{false}, state));
+        QVERIFY(!reader.read(repo.path, Compare{false}, state));
         QTest::qWait(20);
         repo.write(u"a.txt"_s, "c\n"); // The same size and as many lines
-        QVERIFY(reader.read(repo.path, false, QString(), state));
+        QVERIFY(reader.read(repo.path, Compare{false}, state));
 
         // The one that is removed now is the last change
         QTest::qWait(20);
         QFile::remove(repo.path + u"/b.txt"_s);
-        QVERIFY(reader.read(repo.path, false, QString(), state));
+        QVERIFY(reader.read(repo.path, Compare{false}, state));
         QCOMPARE(state.files[0].path, u"b.txt"_s);
         QVERIFY(state.files[0].changed > state.files[1].changed);
 
         QVERIFY(QDir(repo.path).removeRecursively());
-        QVERIFY(reader.read(repo.path, false, QString(), state));
+        QVERIFY(reader.read(repo.path, Compare{false}, state));
         QVERIFY(state.missing);
-        QVERIFY(!reader.read(repo.path, false, QString(), state));
+        QVERIFY(!reader.read(repo.path, Compare{false}, state));
     }
 
     // Nothing in the repository may be written, not even the index to refresh it

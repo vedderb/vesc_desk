@@ -32,7 +32,9 @@
 class CommentPanel;
 class QCheckBox;
 class QLabel;
+class QMenu;
 class QListWidget;
+class QPushButton;
 class SideSplitter;
 class QTreeView;
 
@@ -48,7 +50,7 @@ public:
 
     // Adds the repositories that the folders are in. Other worktrees of them are offered in a dialog.
     void addFolders(const QStringList &folders, bool offerMore = true);
-    Repo *addRepo(const QString &path, bool wholeBranch = true, const QString &base = QString(), bool expanded = true);
+    Repo *addRepo(const QString &path, const Compare &compare = {}, bool expanded = true);
 
     void showChanges(Repo *repo, const QString &path); // Without a path those of all files
     void setFollow(bool follow);
@@ -93,6 +95,10 @@ private:
     void selectInTree(Repo *repo, const QString &path, bool scroll);
     void selectCurrent(); // What the viewer shows
     void showContextMenu(const QPoint &pos);
+    void showListMenu(); // What the list has, and in which order
+    void addAges(QMenu *menu); // After which files are older ones
+    void setOrder(const ListOrder &order);
+    void setUntracked(bool untracked);
     void userMoved(); // The view stays where the user went
     void goToNewest(bool onlyWhenAllAreRead);
     void followTo(Repo *repo, const QString &path);
@@ -115,15 +121,18 @@ private:
     QString mSearchText;
     QString mWish; // What was written to an agent but not sent
     bool mLoading = true;
+    bool mUntracked = true; // Files that git does not track are in the list
     bool mUpdatingTree = false; // The selection does not come from the user
 
     SideSplitter *mSplitter;
     QTreeView *mTree;
+    QPushButton *mView;
     QCheckBox *mFollow;
     Viewer *mViewer;
 
     Agents *mAgents;
     QCheckBox *mAllowAgents;
+    QCheckBox *mAllowPictures; // Only shown when agents are allowed
     QLabel *mAgentStatus;
     QWidget *mAskedBar; // When an agent that is not allowed yet wants something
     QLabel *mAsked;

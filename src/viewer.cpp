@@ -22,9 +22,11 @@
 #include "comments.h"
 #include "diffview.h"
 #include "tabbar.h"
+#include "repomodel.h"
 #include "theme.h"
 #include "placelabel.h"
 #include "reposet.h"
+#include <QActionGroup>
 #include <QCheckBox>
 #include <QDir>
 #include <QFileInfo>
@@ -99,7 +101,8 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mPage->setFocusPolicy(Qt::NoFocus);
     connect(mPage, &QPushButton::clicked, this, [this]() { emit pageWanted(current().repo->path() + u'/' + current().path); });
     mBase = new QPushButton;
-    mBase->setToolTip(tr("What is shown: only what is not committed, or everything since the branch that this one is compared with"));
+    mBase->setToolTip(tr("The branch that is checked out here, and what it is compared with. Click to compare with the last commit or "
+                         "with another branch. Nothing is checked out."));
     mBase->setFocusPolicy(Qt::NoFocus);
     mView = new DiffView;
     mView->setAcceptDrops(false); // They go to the window
@@ -196,6 +199,11 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     connect(mBase, &QPushButton::clicked, this, &Viewer::showBases);
 
     connect(mView, &DiffView::commentWanted, this, &Viewer::startComment);
+    connect(mView, &DiffView::viewMoved, this, [this]() {
+        if (mCommentBox->isVisible() && mEdited < 0) {
+            mCommentBox->place(mView->selection().rect.translated(mView->mapTo(this, QPoint())));
+        }
+    });
     connect(mCommentBox, &CommentBox::done, this, [this]() {
         if (mEdited >= 0 && mEdited < mComments.size()) {
             mComments[mEdited] = mCommentBox->comment();
@@ -496,7 +504,7 @@ void Viewer::updateHeader()
     mWholeFile->setVisible(repo && !location.path.isEmpty());
     mWholeFile->setChecked(location.wholeFile);
     mPage->setVisible(repo && live && isMarkdown(location.path) && QFileInfo::exists(repo->path() + u'/' + location.path));
-    mBase->setVisible(live && !location.wholeFile);
+    mBase->setVisible(live);
     if (!repo) {
         PlaceLabel::Place none;
         none.rest = tr("Select a repository or a file to see its changes");
@@ -505,15 +513,16 @@ void Viewer::updateHeader()
     }
 
     const QString commit = live ? QString() : tr("commit %1").arg(location.commit.left(12));
-    const QString place = repo->place();
+    const QString place = repo->place(!live); // The button has the branch
     const bool hasFile = !location.path.isEmpty();
     mPlace->setPlace({repo->color(), repo->name(), hasFile ? location.path : live ? tr("All changes") : commit, repo->path(),
                       (live || !hasFile ? QString() : commit + u" · "_s)
-                      + (place.startsWith(repo->name() + u" · "_s) ? place.mid(repo->name().size() + 3) : place),
+                      + (place.startsWith(repo->name() + u" · "_s) ? place.mid(repo->name().size() + 3) : place == repo->name() ? QString() : place),
                       repo->path() + (hasFile ? u'/' + location.path : QString())});
 
-    const QString base = !repo->wantedBase().isEmpty() ? repo->wantedBase() : repo->state().base;
-    mBase->setText(!repo->wholeBranch() ? tr("Uncommitted") : base.isEmpty() ? tr("Select Base…") : tr("Since %1").arg(base));
+    // A long name must not take the space of the file
+    const QString branch = fontMetrics().elidedText(repo->state().branch, Qt::ElideMiddle, 24 * fontMetrics().averageCharWidth());
+    mBase->setText((branch + u' ' + repo->comparedWith()).replace(u'&', "&&"_L1));
 }
 
 void Viewer::toggleWholeFile()
@@ -795,52 +804,72 @@ void Viewer::showBases()
         return;
     }
     mPool.start([this, repo, path = repo->path()]() {
-        const QStringList branches = listBranches(path);
+        const QList<Branch> branches = listBranches(path);
         QMetaObject::invokeMethod(this, [this, repo, branches]() {
-            if (!repo) {
-                return;
+            if (repo) {
+                showBaseMenu(repo, branches);
             }
-            auto choose = [this, repo](const QString &base) {
-                if (repo) {
-                    repo->setCompare(true, base);
-                    updateHeader();
-                    emit compareChanged();
-                }
-            };
-            auto *menu = new QMenu(this);
-            menu->setObjectName(u"bases"_s);
-            menu->setAttribute(Qt::WA_DeleteOnClose);
-            auto addBase = [&](const QString &text, const QString &base) {
-                QAction *action = menu->addAction(text, this, [choose, base]() { choose(base); });
-                action->setCheckable(true);
-                action->setChecked(repo->wholeBranch() && repo->wantedBase() == base);
-            };
-            QAction *uncommitted = menu->addAction(tr("Uncommitted Changes"), this, [this, repo]() {
-                if (repo) {
-                    repo->setCompare(false, repo->wantedBase());
-                    updateHeader();
-                    emit compareChanged();
-                }
-            });
-            uncommitted->setCheckable(true);
-            uncommitted->setChecked(!repo->wholeBranch());
-            menu->addSection(tr("Whole Branch Since"));
-            addBase(tr("Find Automatically"), QString());
-            for (const QString &branch : branches.first(std::min<qsizetype>(branches.size(), 25))) {
-                if (branch != repo->state().branch) {
-                    addBase(QString(branch).replace(u'&', "&&"_L1), branch);
-                }
-            }
-            menu->addSeparator();
-            menu->addAction(tr("Other…"), this, [this, repo, choose]() {
-                bool ok = false;
-                const QString base = QInputDialog::getText(this, tr("Base"), tr("Branch, tag or commit:"),
-                                                           QLineEdit::Normal, repo ? repo->wantedBase() : QString(), &ok);
-                if (ok) {
-                    choose(base.trimmed());
-                }
-            });
-            menu->popup(mBase->mapToGlobal(QPoint(0, mBase->height())));
         }, Qt::QueuedConnection);
     });
+}
+
+void Viewer::showBaseMenu(Repo *shown, const QList<Branch> &branches)
+{
+    constexpr int maxBranches = 25;
+    const QPointer<Repo> repo = shown;
+    const Compare now = repo->compare();
+    auto choose = [this, repo](const Compare &compare) {
+        if (repo) {
+            repo->setCompare(compare);
+            updateHeader();
+            emit compareChanged();
+        }
+    };
+    auto *menu = new QMenu(this);
+    menu->setObjectName(u"bases"_s);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setToolTipsVisible(true);
+    auto *choices = new QActionGroup(menu);
+    auto add = [&](const QString &text, const Compare &compare, const QString &tip = QString()) {
+        QAction *action = addMenuChoice(choices, text, compare == now || (!compare.wholeBranch && !now.wholeBranch));
+        action->setToolTip(tip);
+        connect(action, &QAction::triggered, this, [choose, compare]() { choose(compare); });
+        menu->addAction(action);
+    };
+    auto with = [&now](bool wholeBranch, const QString &base) {
+        Compare compare = now;
+        compare.wholeBranch = wholeBranch;
+        compare.base = base;
+        return compare;
+    };
+    const QString branch = repo->state().branch;
+    addMenuTitle(menu, tr("Compare %1 With").arg(branch));
+    add(tr("Its Last Commit"), with(false, now.base), tr("Only what is not committed"));
+    add(tr("The Branch That It Came From"), with(true, QString()), tr("Everything since then, also what is committed. It is found automatically"));
+    addMenuTitle(menu, tr("Another Branch"));
+    int count = 0;
+    for (const Branch &other : branches) {
+        if (other.name != branch && count++ < maxBranches) {
+            add(QString(other.name).replace(u'&', "&&"_L1) + u'\t' + ageText(other.changed), with(true, other.name));
+        }
+    }
+    menu->addAction(tr("Other…"), this, [this, repo, with, choose]() {
+        bool ok = false;
+        const QString base = QInputDialog::getText(this, tr("Compare With"), tr("Branch, tag or commit:"), QLineEdit::Normal,
+                                                   repo ? repo->compare().base : QString(), &ok).trimmed();
+        if (ok) {
+            choose(with(true, base));
+        }
+    });
+    menu->addSeparator();
+    QAction *direct = menu->addAction(tr("Also What Is New in the Other One"), this, [now, choose](bool on) {
+        Compare compare = now;
+        compare.direct = on;
+        choose(compare);
+    });
+    direct->setToolTip(tr("Off: what changed here since the two were the same. On: everything that is different between them now"));
+    direct->setCheckable(true);
+    direct->setChecked(now.direct);
+    direct->setEnabled(now.wholeBranch);
+    menu->popup(mBase->mapToGlobal(QPoint(0, mBase->height())));
 }

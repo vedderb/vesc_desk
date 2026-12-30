@@ -69,6 +69,7 @@ signals:
     void userMoved(); // The user scrolled or clicked
     void backPressed(); // On the mouse
     void forwardPressed();
+    void viewMoved(); // The lines are at another place in it
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -86,6 +87,7 @@ private:
     void updateGutter();
     void selectLines(int y, bool extend); // With the mouse on the numbers
     void placeCommentButton();
+    void moved();
     QPair<int, int> selectedBlocks() const;
     void updateTabWidth();
     QPair<int, int> numbersBetween(int first, int last) const;
@@ -93,6 +95,7 @@ private:
     template <typename Function> void forVisibleLines(Function function);
 
     QPushButton *mCommentButton; // Beside the selection
+    bool mCommentButtonDone = false; // It was used for this selection
     QSet<int> mCommented; // Numbers of the blocks
     int mFirstSelected = 0;
     QList<DiffLine> mLines; // As many as there are lines in the document, or none

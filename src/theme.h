@@ -23,6 +23,10 @@
 #include <QColor>
 
 // The colors of the desktop UI of VESC Tool, and what this one needs besides them
+class QAction;
+class QActionGroup;
+class QMenu;
+
 struct Colors {
     bool dark = true;
     QColor frame, page, card, well, raised, lightest; // Surfaces, from the outside
@@ -45,5 +49,10 @@ bool isLightWanted();
 void setLightWanted(bool light);
 double zoomWanted();
 void setZoomWanted(double zoom);
+
+// What the choices after it are about. The titles of addSection() are not drawn with a style sheet.
+void addMenuTitle(QMenu *menu, const QString &text, const QString &toolTip = QString());
+// One of several choices
+QAction *addMenuChoice(QActionGroup *group, const QString &text, bool checked);
 
 #endif // THEME_H

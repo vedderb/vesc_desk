@@ -35,7 +35,7 @@ class Repo : public QObject
     Q_OBJECT
 
 public:
-    Repo(const QString &path, bool wholeBranch, const QString &base, QThreadPool *pool, QObject *parent = nullptr);
+    Repo(const QString &path, const Compare &compare, QThreadPool *pool, QObject *parent = nullptr);
     ~Repo() override;
 
     const QString &path() const { return mPath; }
@@ -43,7 +43,8 @@ public:
     const RepoState &state() const { return mState; }
     bool hasState() const { return mHasState; }
     const FileChange *file(const QString &path) const;
-    QString place() const; // Which repository, worktree and branch this is, in words
+    QString place(bool withBranch = true) const; // Which repository, worktree and branch this is, in words
+    QString comparedWith() const; // Such as "since main"
 
     // What it is, from the file with the set of repositories
     const QString &about() const { return mAbout; }
@@ -54,9 +55,8 @@ public:
     void setColorIndex(int index) { mColorIndex = index; }
     QColor color() const;
 
-    bool wholeBranch() const { return mWholeBranch; }
-    QString wantedBase() const { return mWantedBase; } // Empty when it is found automatically
-    void setCompare(bool wholeBranch, const QString &wantedBase);
+    const Compare &compare() const { return mCompare; }
+    void setCompare(const Compare &compare);
 
     void refresh(); // Now, or when the one that is running is done
     void setPaused(bool paused);
@@ -79,8 +79,7 @@ private:
 
     QString mPath;
     QString mAbout;
-    bool mWholeBranch;
-    QString mWantedBase;
+    Compare mCompare;
     QThreadPool *mPool;
     CancelFlag mCancel;
     std::shared_ptr<StateReader> mReader; // Used by one job at a time

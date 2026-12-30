@@ -37,6 +37,7 @@ public:
     explicit CommentBox(QWidget *parent);
 
     void start(const Comment &comment, const QRect &lines); // Beside the lines, so that they can be read
+    void place(const QRect &lines); // When they moved
     const Comment &comment() const { return mComment; }
 
 signals:

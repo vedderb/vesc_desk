@@ -56,6 +56,7 @@ private:
     struct Entry {
         Location location;
         int comment = -1; // Its number in the viewer when it is one
+        QString more = {}; // What the agent is told besides where it is
     };
     QList<Entry> mEntries; // As in the list
     QComboBox *mTo;

@@ -19,6 +19,10 @@
 
 #include "theme.h"
 #include "config.h"
+#include <QActionGroup>
+#include <QLabel>
+#include <QMenu>
+#include <QWidgetAction>
 #include <QApplication>
 #include <QFile>
 #include <QFontDatabase>
@@ -226,4 +230,26 @@ void applyTheme(bool light, double zoom)
     }
     QApplication::setPalette(palette);
     applyZoom(zoom);
+}
+
+void addMenuTitle(QMenu *menu, const QString &text, const QString &toolTip)
+{
+    if (!menu->isEmpty()) {
+        menu->addSeparator();
+    }
+    auto *label = new QLabel(text);
+    label->setObjectName(u"menuTitle"_s);
+    label->setTextFormat(Qt::PlainText);
+    label->setToolTip(toolTip);
+    auto *action = new QWidgetAction(menu);
+    action->setDefaultWidget(label);
+    menu->addAction(action);
+}
+
+QAction *addMenuChoice(QActionGroup *group, const QString &text, bool checked)
+{
+    auto *action = new QAction(text, group);
+    action->setCheckable(true);
+    action->setChecked(checked);
+    return action;
 }

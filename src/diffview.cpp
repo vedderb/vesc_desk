@@ -71,7 +71,10 @@ DiffView::DiffView(QWidget *parent) : QPlainTextEdit(parent), mGutter(new Gutter
     mCommentButton->setProperty("primary", true);
     mCommentButton->hide();
     connect(mCommentButton, &QPushButton::clicked, this, &DiffView::commentWanted);
-    connect(this, &QPlainTextEdit::selectionChanged, this, &DiffView::placeCommentButton);
+    connect(this, &QPlainTextEdit::selectionChanged, this, [this]() {
+        mCommentButtonDone = false;
+        placeCommentButton();
+    });
 
     // Only sent for what the user does, not when the value is set
     connect(verticalScrollBar(), &QScrollBar::actionTriggered, this, &DiffView::userMoved);
@@ -189,7 +192,7 @@ void DiffView::scrollContentsBy(int dx, int dy)
     if (dy) {
         highlightVisible();
     }
-    placeCommentButton();
+    moved();
 }
 
 int DiffView::firstMarked() const
@@ -318,21 +321,37 @@ void DiffView::selectLines(int y, bool extend)
 
 void DiffView::hideCommentButton()
 {
+    mCommentButtonDone = true;
     mCommentButton->hide();
 }
 
+// After the text of the line where the selection ends, or starts when it was made upwards. It covers no text there.
 void DiffView::placeCommentButton()
 {
-    const bool wanted = textCursor().hasSelection() && !mLines.isEmpty() && QGuiApplication::mouseButtons() == Qt::NoButton;
+    const bool wanted = textCursor().hasSelection() && !mLines.isEmpty() && !mCommentButtonDone
+                        && QGuiApplication::mouseButtons() == Qt::NoButton;
     if (wanted) {
-        const QRectF rect = blockBoundingGeometry(document()->findBlockByNumber(selectedBlocks().second)).translated(contentOffset());
+        const QPair<int, int> blocks = selectedBlocks();
+        const QTextBlock block = document()->findBlockByNumber(qBound(blocks.first, textCursor().blockNumber(), blocks.second));
+        const QRectF line = blockBoundingGeometry(block).translated(contentOffset());
+        const qreal textWidth = block.layout()->lineCount() > 0 ? block.layout()->lineAt(0).naturalTextWidth() : 0;
+        const int space = fontMetrics().horizontalAdvance(u' ');
         mCommentButton->adjustSize();
-        const int y = std::min(int(rect.bottom()) + 2, viewport()->height() - mCommentButton->height() - 2);
-        mCommentButton->move(viewport()->width() - mCommentButton->width() - 8, y);
-        mCommentButton->setVisible(rect.bottom() > 0 && rect.top() < viewport()->height());
+        const QSize size = mCommentButton->size();
+        const int x = qRound(line.left() + document()->documentMargin() + textWidth) + 2 * space;
+        const int y = qRound(line.center().y() - size.height() / 2.0);
+        mCommentButton->move(qBound(space, x, qMax(space, viewport()->width() - size.width() - space)),
+                             qBound(0, y, qMax(0, viewport()->height() - size.height())));
+        mCommentButton->setVisible(line.bottom() > 0 && line.top() < viewport()->height());
     } else {
         mCommentButton->hide();
     }
+}
+
+void DiffView::moved()
+{
+    placeCommentButton();
+    emit viewMoved();
 }
 
 void DiffView::mouseReleaseEvent(QMouseEvent *event)
@@ -564,6 +583,7 @@ void DiffView::resizeEvent(QResizeEvent *event)
     QPlainTextEdit::resizeEvent(event);
     mGutter->setGeometry(contentsRect().left(), contentsRect().top(), mGutter->width(), viewport()->height());
     highlightVisible();
+    moved();
 }
 
 void DiffView::changeEvent(QEvent *event)
@@ -575,6 +595,8 @@ void DiffView::changeEvent(QEvent *event)
     } else if (event->type() == QEvent::FontChange) {
         updateTabWidth();
         updateGutter();
+        // The button gets its new font after this
+        QMetaObject::invokeMethod(this, &DiffView::moved, Qt::QueuedConnection);
     }
 }
 

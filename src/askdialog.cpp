@@ -67,14 +67,14 @@ AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &plac
     layout->addLayout(bottom);
     resize(620, 380);
 
-    auto add = [this](const Location &location, const QString &note, bool checked, int comment = -1) {
+    auto add = [this](const Location &location, const QString &note, bool checked, int comment = -1, const QString &more = {}) {
         const QString name = (location.path.isEmpty() ? tr("All changes") : location.path) + rangeText(location);
         auto *item = new QListWidgetItem(colorIcon(location.repo->color()), name + u"  –  "_s + location.repo->name()
                                          + (note.isEmpty() ? QString() : u"  –  "_s + note), mList);
         item->setToolTip(location.repo->place());
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
         item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
-        mEntries.append({location, comment});
+        mEntries.append({location, comment, more});
     };
     bool hasComments = false;
     for (int i = 0; i < viewer->comments().size(); i++) {
@@ -89,16 +89,20 @@ AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &plac
     }
     Location current = viewer->current();
     if (current.repo) {
-        const auto selected = viewer->view()->selectedNumbers();
-        const bool hasSelection = !current.path.isEmpty() && selected.first > 0;
-        if (hasSelection) {
+        const DiffView::Selection selected = viewer->view()->selection();
+        if (viewer->view()->textCursor().hasSelection() && !selected.code.isEmpty()) {
             Location lines = current;
-            lines.firstLine = selected.first;
-            lines.lastLine = selected.second;
-            add(lines, tr("selected lines"), !hasComments);
+            lines.path = selected.file.isEmpty() ? current.path : selected.file;
+            lines.firstLine = selected.firstLine;
+            lines.lastLine = selected.lastLine;
+            constexpr qsizetype most = 8000;
+            const QString code = selected.code.size() > most ? selected.code.left(most) + u"\n…"_s : selected.code;
+            add(lines, tr("selected lines"), true, -1, u"  the lines:\n```\n%1\n```\n"_s.arg(code));
         }
         current.firstLine = current.lastLine = 0;
-        add(current, tr("shown now"), !hasSelection && !hasComments);
+        const auto visible = viewer->view()->visibleNumbers();
+        add(current, tr("shown now"), true, -1, current.path.isEmpty() || visible.first <= 0 ? QString()
+            : u"  I see the lines %1 to %2\n"_s.arg(visible.first).arg(visible.second));
         const QList<Location> tabs = viewer->openTabs();
         for (Location tab : tabs) {
             tab.firstLine = tab.lastLine = 0;
@@ -158,7 +162,7 @@ QString AskDialog::text() const
         if (mList->item(int(i))->checkState() != Qt::Checked || !entry.location.repo) {
             continue;
         } else if (entry.comment < 0) {
-            about += Agents::describe(entry.location);
+            about += Agents::describe(entry.location) + entry.more;
         } else if (mViewer && entry.comment < mViewer->comments().size()) {
             const Comment &comment = mViewer->comments()[entry.comment];
             comments += u"\nComment %1\n%2  the lines:\n```\n%3\n```\n%4\n"_s.arg(QString::number(++number),

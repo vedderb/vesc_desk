@@ -169,9 +169,10 @@ GitResult runGit(const QString &folder, const QStringList &args, const CancelFla
 
 // Finds the commit where the branch left its base. Without a wanted one that is the closest of main and master here and
 // on the remotes, as the local one can be older than what the branch was made from.
-void StateReader::findBase(const QString &path, const QString &head, const QString &branch, const QString &wanted,
+void StateReader::findBase(const QString &path, const QString &head, const QString &branch, const Compare &compare,
                            const CancelFlag &cancel)
 {
+    const QString &wanted = compare.base;
     GitResult refs;
     if (wanted.isEmpty()) {
         refs = runGit(path, {u"for-each-ref"_s, u"--format=%(refname) %(objectname) %(symref)"_s, u"refs/heads/main"_s,
@@ -182,7 +183,7 @@ void StateReader::findBase(const QString &path, const QString &head, const QStri
                              wanted + u"^{commit}"_s}, cancel);
     }
 
-    QByteArray key = head.toUtf8() + '\n' + branch.toUtf8() + '\n' + wanted.toUtf8() + '\n' + refs.out;
+    QByteArray key = head.toUtf8() + '\n' + branch.toUtf8() + '\n' + wanted.toUtf8() + '\n' + (compare.direct ? "direct\n" : "") + refs.out;
     if (key == mBaseKey) {
         return;
     }
@@ -196,6 +197,11 @@ void StateReader::findBase(const QString &path, const QString &head, const QStri
     if (!wanted.isEmpty()) {
         if (!refs.ok) {
             mBaseError = u"%1 was not found"_s.arg(wanted);
+            return;
+        }
+        if (compare.direct) { // They do not even need a common history
+            mBaseName = wanted;
+            mBaseCommit = line(refs);
             return;
         }
         candidates.append({wanted, line(refs)});
@@ -227,7 +233,7 @@ void StateReader::findBase(const QString &path, const QString &head, const QStri
         if (best < 0 || distance < best) {
             best = distance;
             mBaseName = candidate.name;
-            mBaseCommit = commit;
+            mBaseCommit = compare.direct ? candidate.commit : commit;
         }
     }
     if (best < 0 && !wanted.isEmpty()) {
@@ -263,10 +269,9 @@ void StateReader::countLines(const QString &path, FileChange &file)
     file.binary = known->binary;
 }
 
-bool StateReader::read(const QString &path, bool wholeBranch, const QString &wantedBase, RepoState &state,
-                       const CancelFlag &cancel)
+bool StateReader::read(const QString &path, const Compare &compare, RepoState &state, const CancelFlag &cancel)
 {
-    QString settings = path + (wholeBranch ? u"\n1\n"_s : u"\n0\n"_s) + wantedBase;
+    const QString settings = u"%1\n%2%3%4\n%5"_s.arg(path).arg(compare.wholeBranch).arg(compare.direct).arg(compare.untracked).arg(compare.base);
     if (settings != mSettings) {
         *this = StateReader();
         mSettings = settings;
@@ -303,7 +308,7 @@ bool StateReader::read(const QString &path, bool wholeBranch, const QString &wan
     }
 
     GitResult status = runGit(path, {u"status"_s, u"--porcelain=v2"_s, u"-z"_s, u"--branch"_s, u"--no-ahead-behind"_s,
-                                     u"--untracked-files=all"_s, u"--no-renames"_s}, cancel);
+                                     compare.untracked ? u"--untracked-files=all"_s : u"--untracked-files=no"_s, u"--no-renames"_s}, cancel);
     if (!status.ok || status.truncated) {
         return fail(status.ok ? u"There are too many changed files"_s : status.error);
     }
@@ -357,8 +362,8 @@ bool StateReader::read(const QString &path, bool wholeBranch, const QString &wan
     if (!hasCommits) {
         state.against = line(runGit(path, {u"hash-object"_s, u"-t"_s, u"tree"_s, u"--stdin"_s}, cancel)); // Empty tree
         state.operation = u"no commits yet"_s;
-    } else if (wholeBranch) {
-        findBase(path, head, state.branch, wantedBase, cancel);
+    } else if (compare.wholeBranch) {
+        findBase(path, head, state.branch, compare, cancel);
         state.error = mBaseError;
         if (!mBaseCommit.isEmpty()) {
             state.base = mBaseName;
@@ -490,18 +495,19 @@ QList<Worktree> listWorktrees(const QString &path)
     return list;
 }
 
-QStringList listBranches(const QString &path)
+QList<Branch> listBranches(const QString &path)
 {
-    const QString out = line(runGit(path, {u"for-each-ref"_s, u"--sort=-committerdate"_s, u"--format=%(refname)"_s,
-                                           u"refs/heads"_s, u"refs/remotes"_s}));
-    QStringList names;
-    const auto refs = out.split(u'\n', Qt::SkipEmptyParts);
-    for (const QString &ref : refs) {
+    const QString out = line(runGit(path, {u"for-each-ref"_s, u"--sort=-committerdate"_s,
+                                           u"--format=%(committerdate:unix) %(refname)"_s, u"refs/heads"_s, u"refs/remotes"_s}));
+    QList<Branch> branches;
+    const auto rows = out.split(u'\n', Qt::SkipEmptyParts);
+    for (const QString &row : rows) {
+        const QString ref = row.section(u' ', 1);
         if (!ref.endsWith("/HEAD"_L1)) {
-            names.append(ref.mid(ref.startsWith("refs/heads/"_L1) ? 11 : 13));
+            branches.append({ref.mid(ref.startsWith("refs/heads/"_L1) ? 11 : 13), row.section(u' ', 0, 0).toLongLong() * 1000});
         }
     }
-    return names;
+    return branches;
 }
 
 QStringList listFiles(const QString &path)

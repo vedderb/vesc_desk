@@ -22,6 +22,7 @@
 #include "mainwindow.h"
 #include "placelabel.h"
 #include "temprepo.h"
+#include "theme.h"
 #include "workspace.h"
 #include <QAbstractButton>
 #include <QAbstractItemModelTester>
@@ -251,7 +252,7 @@ private slots:
         QCOMPARE(place.repo, u"second"_s);
         QCOMPARE(place.file, u"src/a.cpp"_s);
         QCOMPARE(place.folder, two->path());
-        QCOMPARE(place.rest, u"worktree of first · branch work"_s);
+        QCOMPARE(place.rest, u"worktree of first"_s);
         QCOMPARE(place.path, two->path() + u"/src/a.cpp"_s);
 
         // The tab that is not kept is used again, and back goes to the place in the file
@@ -367,7 +368,7 @@ private slots:
 
         window.showChanges(tree, QString());
         for (QPushButton *button : window.findChildren<QPushButton *>()) {
-            if (button->text() == u"Since main"_s) {
+            if (button->text() == u"work since main"_s) {
                 button->click();
             }
         }
@@ -375,12 +376,139 @@ private slots:
         QStringList names;
         for (QAction *action : window.findChild<QMenu *>(u"bases"_s)->actions()) {
             names.append(action->text());
-            if (action->text() == u"other"_s) {
+            if (action->text().startsWith(u"other\t"_s)) {
                 action->trigger();
             }
         }
-        QCOMPARE(names.filter(QRegularExpression(u"."_s)).size(), 6); // Uncommitted, the title, automatically, main, other and Other…
+        QCOMPARE(names.filter(QRegularExpression(u"."_s)).size(), 6); // The last commit, automatically, main, other, Other… and both ways
         QTRY_COMPARE(tree->state().base, u"other"_s);
+        QCOMPARE(tree->comparedWith(), u"since other"_s);
+    }
+
+    // It is beside the text of the line where the selection ends, also after zooming, scrolling and resizing
+    void commentButton()
+    {
+        DiffView view;
+        view.resize(1200, 400);
+        view.show();
+        QStringList lines;
+        for (int i = 0; i < 100; i++) {
+            lines.append(u"line %1"_s.arg(i));
+        }
+        view.setDiff(makeDiff(lines));
+        QPushButton *button = nullptr;
+        for (QPushButton *one : view.findChildren<QPushButton *>()) {
+            button = one->text() == u"Comment"_s ? one : button;
+        }
+        QVERIFY(button);
+        auto isBeside = [&](int number) {
+            QTextCursor end(view.document()->findBlockByNumber(number));
+            end.movePosition(QTextCursor::EndOfBlock);
+            const QRect text = view.cursorRect(end);
+            const int gap = button->x() - text.right();
+            return button->isVisible() && gap > 0 && gap < 3 * text.height() && button->size() == button->sizeHint()
+                   && qAbs(button->geometry().center().y() - text.center().y()) <= 2;
+        };
+        auto select = [&](int from, int to) {
+            QTextCursor cursor(view.document()->findBlockByNumber(from));
+            cursor.setPosition(view.document()->findBlockByNumber(to).position(), QTextCursor::KeepAnchor);
+            view.setTextCursor(cursor);
+        };
+        select(3, 6); // Whole lines, so the last one is 5
+        QVERIFY(isBeside(5));
+        for (const double zoom : {1.1, 1.5, 0.8, 1.0}) {
+            applyZoom(zoom);
+            QTRY_VERIFY(isBeside(5));
+        }
+        view.resize(700, 300);
+        QVERIFY(isBeside(5));
+        view.verticalScrollBar()->setValue(2);
+        QVERIFY(isBeside(5));
+        view.verticalScrollBar()->setValue(50);
+        QVERIFY(!button->isVisible());
+        view.verticalScrollBar()->setValue(0);
+        QVERIFY(isBeside(5));
+        select(8, 6); // Upwards
+        QVERIFY(isBeside(6));
+        view.hideCommentButton();
+        view.verticalScrollBar()->setValue(1);
+        QVERIFY(!button->isVisible());
+    }
+
+    // Files that were changed long ago are below a line that opens, and the order can be chosen
+    void olderFiles()
+    {
+        TempRepo temp;
+        const QDateTime now = QDateTime::currentDateTime();
+        const QList<std::pair<QString, int>> files{{u"src/b.txt"_s, 1}, {u"a.txt"_s, 5}, {u"z.txt"_s, 3000}, {u"lib/C.txt"_s, 4000}};
+        for (const auto &[name, minutes] : files) {
+            temp.write(name, "1\n");
+            QFile file(temp.path + u'/' + name);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(now.addSecs(-60 * minutes), QFileDevice::FileModificationTime));
+        }
+        TempHome home;
+        MainWindow main;
+        main.show();
+        main.openFolders({temp.path}, false);
+        QTRY_COMPARE(main.current()->model()->repos().size(), 1);
+        Workspace &window = *main.current();
+        const RepoModel *model = window.model();
+        const QAbstractItemModelTester tester(const_cast<RepoModel *>(model));
+        auto shown = [&]() {
+            QStringList names;
+            for (int i = 0; i < model->rowCount(model->index(0, 0)); i++) {
+                names.append(model->index(i, 0, model->index(0, 0)).data().toString());
+            }
+            return names.join(u' ');
+        };
+        auto choose = [&](const QString &text) {
+            for (QPushButton *button : window.findChildren<QPushButton *>()) {
+                if (button->text() == u"View…"_s) {
+                    button->click();
+                }
+            }
+            auto *menu = window.findChild<QMenu *>(u"view"_s);
+            for (QAction *action : menu->actions()) {
+                if (action->text() == text) {
+                    action->trigger();
+                }
+            }
+            delete menu;
+        };
+        QTRY_COMPARE(shown(), u"src/b.txt a.txt 2 older files"_s);
+        auto *tree = window.findChild<QTreeView *>();
+        auto click = [&](int row) {
+            const QRect rect = tree->visualRect(model->index(row, 0, model->index(0, 0)));
+            QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, rect.center());
+        };
+        window.setFollow(true);
+        click(2);
+        QCOMPARE(shown(), u"src/b.txt a.txt 2 older files z.txt lib/C.txt"_s);
+        QVERIFY(window.follow()); // Nothing else is shown for it
+        choose(u"File Name"_s);
+        QCOMPARE(shown(), u"a.txt src/b.txt 2 older files lib/C.txt z.txt"_s);
+        QVERIFY(model->index(2, 0, model->index(0, 0)).data(Qt::ToolTipRole).toString().contains(u"more than 1 day ago"_s));
+        click(2);
+        QCOMPARE(shown(), u"a.txt src/b.txt 2 older files"_s);
+        choose(u"After 1 week"_s);
+        QCOMPARE(shown(), u"a.txt src/b.txt lib/C.txt z.txt"_s);
+        choose(u"After 1 day"_s);
+
+        // It moves up when it is written
+        temp.write(u"z.txt"_s, "2\n");
+        QTRY_COMPARE(shown(), u"a.txt src/b.txt z.txt 1 older file"_s);
+        temp.git({"add", "a.txt"});
+        choose(u"Also Those That Git Does Not Track"_s);
+        QTRY_COMPARE(shown(), u"a.txt"_s);
+
+        // A new tab starts like this one
+        TempRepo other;
+        main.openFolders({other.path}, false);
+        QVERIFY(main.current() != &window);
+        QVERIFY(main.current()->model()->order().byName);
+        QTRY_COMPARE(main.current()->model()->repos().size(), 1);
+        QVERIFY(!main.current()->model()->repos()[0]->compare().untracked);
     }
 
     // The window with its tabs, also when it is not closed as it should
@@ -399,8 +527,8 @@ private slots:
             Workspace *both = window.current();
             QVERIFY(both);
             QTRY_COMPARE(both->model()->repos().size(), 2);
-            both->model()->repos()[1]->setCompare(true, u"some/branch"_s);
-            both->model()->repos()[0]->setCompare(false, QString());
+            both->model()->repos()[1]->setCompare({true, u"some/branch"_s, true});
+            both->model()->repos()[0]->setCompare({false});
             both->setFollow(false);
             window.open({c.path});
             QVERIFY(window.current() != both);
@@ -425,8 +553,9 @@ private slots:
             QCOMPARE(both, window.workspaces()[0]);
             QCOMPARE(both->model()->repos().size(), 2);
             QCOMPARE(both->model()->repos()[0]->path(), a.path);
-            QCOMPARE(both->model()->repos()[0]->wholeBranch(), false);
-            QCOMPARE(both->model()->repos()[1]->wantedBase(), u"some/branch"_s);
+            QCOMPARE(both->model()->repos()[0]->compare().wholeBranch, false);
+            QCOMPARE(both->model()->repos()[1]->compare().base, u"some/branch"_s);
+            QVERIFY(both->model()->repos()[1]->compare().direct);
             QVERIFY(!both->follow());
 
             // Closed and opened again it is as it was

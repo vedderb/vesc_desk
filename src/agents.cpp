@@ -21,7 +21,12 @@
 #include "actionlog.h"
 #include "agentclient.h"
 #include "diffview.h"
+#include "theme.h"
 #include "workspace.h"
+#include <QApplication>
+#include <QBuffer>
+#include <QPainter>
+#include <algorithm>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -125,9 +130,12 @@ Agents::~Agents()
     }
 }
 
-void Agents::answer(QLocalSocket *socket, bool ok, const QString &text)
+void Agents::answer(QLocalSocket *socket, bool ok, const QString &text, const QByteArray &picture)
 {
-    const QJsonObject object{{u"ok"_s, ok}, {u"text"_s, text}};
+    QJsonObject object{{u"ok"_s, ok}, {u"text"_s, text}};
+    if (!picture.isEmpty()) {
+        object.insert(u"picture"_s, QString::fromLatin1(picture.toBase64()));
+    }
     socket->write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
     socket->flush();
     socket->disconnectFromServer();
@@ -201,6 +209,8 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
         mLastAction = tr("%1 looked at what is open").arg(name);
         answer(socket, true, status());
         emit changed();
+    } else if (command == "screenshot"_L1) {
+        sendPicture(socket, name);
     } else if (command == "clear"_L1) {
         mWorkspace->clearPlaces();
         answer(socket, true, u"The places were removed"_s);
@@ -220,6 +230,57 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
     } else {
         answer(socket, false, u"%1 is not known"_s.arg(command));
     }
+}
+
+// All windows of this program with their dialogs and menus as they are, and nothing else of the screen
+static QImage pictureOfWindows(QWidget *main)
+{
+    QWidgetList windows{main};
+    QRect area = main->geometry();
+    const auto others = QApplication::topLevelWidgets();
+    for (QWidget *window : others) {
+        if (window != main && window->isVisible() && !window->isMinimized()) {
+            windows.append(window);
+            area |= window->geometry();
+        }
+    }
+    // Menus and tooltips are above dialogs
+    std::stable_sort(windows.begin() + 1, windows.end(), [](const QWidget *a, const QWidget *b) {
+        const auto isPopup = [](const QWidget *window) { return window->windowType() == Qt::Popup || window->windowType() == Qt::ToolTip; };
+        return !isPopup(a) && isPopup(b);
+    });
+    const qreal ratio = main->devicePixelRatioF();
+    QImage image((QSizeF(area.size()) * ratio).toSize(), QImage::Format_RGB32);
+    image.setDevicePixelRatio(ratio);
+    image.fill(Qt::black);
+    QPainter painter(&image);
+    for (QWidget *window : std::as_const(windows)) {
+        painter.drawPixmap(window->geometry().topLeft() - area.topLeft(), window->grab());
+    }
+    return image;
+}
+
+void Agents::sendPicture(QLocalSocket *socket, const QString &name)
+{
+    if (!picturesAllowed()) {
+        mLastAction = tr("%1 wants to see a picture of this window. Turn on Pictures to allow it").arg(name);
+        answer(socket, false, u"The user has not allowed pictures of the window. They can turn on Pictures beside Agents in it. "
+                              "Try again when they have, or use status, which says what is open."_s);
+    } else if (!mWorkspace->isVisible()) {
+        // The other tab has its own setting
+        mLastAction = tr("%1 wanted a picture, but another tab was shown").arg(name);
+        answer(socket, false, u"The user is in another tab. Ask them to go to %1, where pictures are allowed."_s.arg(mWorkspace->title()));
+    } else {
+        const QImage image = pictureOfWindows(mWorkspace->window());
+        QByteArray data;
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::WriteOnly);
+        const bool ok = image.save(&buffer, "PNG");
+        mLastAction = tr("%1 took a picture of this window").arg(name);
+        answer(socket, ok, ok ? u"%1x%2 pixels, text size %3 %"_s.arg(image.width()).arg(image.height()).arg(qRound(textZoom() * 100))
+                              : u"The picture could not be made"_s, data);
+    }
+    emit changed();
 }
 
 void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &array, bool onlyAdd)
@@ -284,26 +345,42 @@ void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &a
     });
 }
 
+// Enough to find it and to see the same without this window
 QString Agents::describe(const Location &location)
 {
     const Repo *repo = location.repo;
     const RepoState &state = repo->state();
+    const QString git = u"git -C %1 "_s.arg(shellQuoted(repo->path()));
+    const QString file = location.path.isEmpty() ? QString() : u" -- "_s + shellQuoted(location.path);
     QString text = u"- "_s + repo->path() + (location.path.isEmpty() ? QString() : u'/' + location.path)
                    + lineRange(location.firstLine, location.lastLine) + u"\n  "_s;
+    QString command;
     if (!location.commit.isEmpty()) {
         text += (location.wholeFile ? u"as it was in commit %1"_s : u"the changes in commit %1"_s).arg(location.commit);
+        command = location.wholeFile ? QString() : u"show "_s + location.commit + file;
     } else if (location.wholeFile) {
-        text += u"the whole file"_s;
+        text += u"the whole file as it is now"_s;
     } else {
-        text += (location.path.isEmpty() ? u"all changes"_s : u"its changes"_s)
-                + (state.base.isEmpty() ? u" that are not committed"_s
-                                        : u" since %1 (commit %2)"_s.arg(state.base, state.against.left(12)));
+        text += location.path.isEmpty() ? u"all changes"_s : u"its changes"_s;
+        if (state.base.isEmpty()) {
+            text += u" compared with the last commit"_s;
+        } else if (repo->compare().direct) {
+            text += u" compared with %1 (commit %2)"_s.arg(state.base, state.against.left(12));
+        } else {
+            text += u" since the branch left %1 (at commit %2), committed or not"_s.arg(state.base, state.against.left(12));
+        }
+        command = u"diff "_s + (state.base.isEmpty() ? u"HEAD"_s : state.against.left(12)) + file;
     }
-    text += u"; repository %1"_s.arg(repo->path());
+    text += u"\n  repository %1"_s.arg(repo->path());
     if (!state.project.isEmpty() && state.project != repo->name()) {
         text += u", a worktree of "_s + state.project;
     }
-    return text + u", branch "_s + state.branch + u'\n';
+    text += u", working branch %1\n"_s.arg(state.branch);
+    const FileChange *change = repo->file(location.path);
+    if (location.commit.isEmpty() && change && change->status == '?') {
+        return text + u"  a new file that git does not track yet\n"_s;
+    }
+    return text + (command.isEmpty() ? QString() : u"  the same in a terminal: %1%2\n"_s.arg(git, command));
 }
 
 QString Agents::status() const
@@ -333,7 +410,7 @@ QString Agents::status() const
     for (const Repo *repo : mWorkspace->model()->repos()) {
         const RepoState &state = repo->state();
         text += u"- %1, branch %2, %3 changed files%4\n"_s.arg(repo->path(), state.branch).arg(state.fileCount)
-                .arg(state.base.isEmpty() ? QString() : u" since "_s + state.base);
+                .arg(u' ' + repo->comparedWith());
         text += repo->about().isEmpty() ? QString() : u"  what it is: %1\n"_s.arg(repo->about());
     }
     return text;

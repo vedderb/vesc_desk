@@ -24,6 +24,7 @@
 #include <QDir>
 #include <QLocale>
 #include <QPainter>
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -63,6 +64,14 @@ QString ageText(qint64 changed)
     return u"%1 d"_s.arg(minutes / (24 * 60));
 }
 
+QString hoursText(int hours)
+{
+    const auto count = [](int number, const QString &unit) {
+        return u"%1 %2"_s.arg(number).arg(number == 1 ? unit : unit + u's');
+    };
+    return hours % (7 * 24) == 0 ? count(hours / (7 * 24), u"week"_s) : hours % 24 == 0 ? count(hours / 24, u"day"_s) : count(hours, u"hour"_s);
+}
+
 void RepoModel::addRepo(Repo *repo)
 {
     int row = int(mRepos.size());
@@ -78,6 +87,7 @@ void RepoModel::removeRepo(Repo *repo)
     beginRemoveRows({}, row, row);
     mRepos.removeAt(row);
     mFiles.remove(repo);
+    mOlderShown.remove(repo);
     endRemoveRows();
     findNewest();
 }
@@ -91,6 +101,77 @@ void RepoModel::moveRepo(int from, int to)
     }
 }
 
+QList<FileChange> RepoModel::rows(Repo *repo) const
+{
+    QList<FileChange> files = repo->state().files; // What changed last is first
+    qsizetype recent = files.size();
+    if (mOrder.olderHours > 0) {
+        const qint64 limit = QDateTime::currentMSecsSinceEpoch() - mOrder.olderHours * qint64(3600000);
+        const auto isOlder = [limit](const FileChange &file) { return file.changed < limit; };
+        recent = std::find_if(files.cbegin(), files.cend(), isOlder) - files.cbegin();
+    }
+    if (mOrder.byName) {
+        const auto before = [](const FileChange &a, const FileChange &b) {
+            const int names = a.path.section(u'/', -1).compare(b.path.section(u'/', -1), Qt::CaseInsensitive);
+            return names != 0 ? names < 0 : a.path < b.path;
+        };
+        std::sort(files.begin(), files.begin() + recent, before);
+        std::sort(files.begin() + recent, files.end(), before);
+    }
+    if (recent < files.size()) {
+        FileChange line;
+        line.size = files.size() - recent;
+        if (!mOlderShown.contains(repo)) {
+            files.resize(recent);
+        }
+        files.insert(recent, line);
+    }
+    return files;
+}
+
+void RepoModel::setOrder(const ListOrder &order)
+{
+    if (order != mOrder) {
+        mOrder = order;
+        for (Repo *repo : std::as_const(mRepos)) {
+            updateRepo(repo);
+        }
+    }
+}
+
+void RepoModel::updateAges()
+{
+    for (Repo *repo : std::as_const(mRepos)) {
+        if (mFiles.value(repo).size() != rows(repo).size() || (mOlderShown.contains(repo) && mFiles.value(repo) != rows(repo))) {
+            updateRepo(repo);
+        }
+    }
+}
+
+void RepoModel::setOlderShown(Repo *repo, bool shown)
+{
+    if (shown) {
+        mOlderShown.insert(repo);
+    } else {
+        mOlderShown.remove(repo);
+    }
+    updateRepo(repo);
+}
+
+int RepoModel::olderCount(const QModelIndex &index) const
+{
+    if (!index.isValid() || !index.internalPointer()) {
+        return 0;
+    }
+    const FileChange row = mFiles.value(static_cast<Repo *>(index.internalPointer())).value(index.row());
+    return row.path.isEmpty() ? int(row.size) : 0;
+}
+
+Qt::ItemFlags RepoModel::flags(const QModelIndex &index) const
+{
+    return olderCount(index) > 0 ? Qt::ItemIsEnabled : QAbstractItemModel::flags(index);
+}
+
 // Removes, moves and inserts single rows, so that the view keeps what is selected and where it is
 void RepoModel::updateRepo(Repo *repo)
 {
@@ -99,7 +180,7 @@ void RepoModel::updateRepo(Repo *repo)
         return;
     }
     QList<FileChange> &files = mFiles[repo];
-    const QList<FileChange> &wanted = repo->state().files;
+    const QList<FileChange> wanted = rows(repo);
 
     QSet<QString> names;
     for (const FileChange &file : wanted) {
@@ -158,9 +239,9 @@ void RepoModel::updateRepo(Repo *repo)
 void RepoModel::findNewest()
 {
     mNewest = 0;
-    for (const QList<FileChange> &files : std::as_const(mFiles)) {
-        if (!files.isEmpty()) {
-            mNewest = std::max(mNewest, files.first().changed);
+    for (const Repo *repo : std::as_const(mRepos)) {
+        if (!repo->state().files.isEmpty()) {
+            mNewest = std::max(mNewest, repo->state().files.first().changed);
         }
     }
 }
@@ -180,7 +261,8 @@ const FileChange *RepoModel::file(const QModelIndex &index) const
         return nullptr;
     }
     auto files = mFiles.constFind(static_cast<Repo *>(index.internalPointer()));
-    return files != mFiles.constEnd() && index.row() < files->size() ? &files->at(index.row()) : nullptr;
+    const FileChange *file = files != mFiles.constEnd() && index.row() < files->size() ? &files->at(index.row()) : nullptr;
+    return file && !file->path.isEmpty() ? file : nullptr;
 }
 
 QModelIndex RepoModel::find(Repo *repo, const QString &path) const
@@ -234,8 +316,13 @@ QVariant RepoModel::data(const QModelIndex &index, int role) const
     if (!repo) {
         return QVariant();
     } else if (role == Qt::DisplayRole) {
-        return file ? file->path : repo->name();
+        const int older = olderCount(index);
+        return file ? file->path : older == 1 ? tr("1 older file") : older > 1 ? tr("%1 older files").arg(older) : repo->name();
     } else if (role == Qt::ToolTipRole) {
+        if (olderCount(index) > 0) {
+            return tr("These files were changed more than %1 ago. Click to show or hide them.\n"
+                      "A file moves up again as soon as it changes. Right-click for another age.").arg(hoursText(mOrder.olderHours));
+        }
         if (file) {
             QString text = file->path + u'\n' + statusText(*file);
             if (file->changed > 0) {
@@ -244,7 +331,7 @@ QVariant RepoModel::data(const QModelIndex &index, int role) const
             return text;
         }
         QString text = QDir::toNativeSeparators(repo->path()) + u'\n' + repo->place()
-                       + (repo->state().base.isEmpty() ? QString() : u" · since "_s + repo->state().base);
+                       + u" · "_s + repo->comparedWith();
         if (!repo->about().isEmpty()) {
             text += u'\n' + repo->about();
         }
@@ -352,6 +439,17 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
                 drawLeft(file->path.left(slash), c.muted, font, Qt::ElideLeft);
             }
         }
+    } else if (model->olderCount(index) > 0) {
+        const double size = metrics.height() / 3.5;
+        const QPointF middle(rect.left() + size / 2, rect.center().y() + 0.5);
+        const bool shown = model->isOlderShown(model->repo(index));
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(option.state & QStyle::State_MouseOver ? c.title : c.muted);
+        painter->drawPolygon(shown ? QPolygonF({middle + QPointF(-size, -size / 2), middle + QPointF(size, -size / 2), middle + QPointF(0, size / 2)})
+                                   : QPolygonF({middle + QPointF(-size / 2, -size), middle + QPointF(size / 2, 0), middle + QPointF(-size / 2, size)}));
+        rect.setLeft(rect.left() + metrics.height() / 3 + 2 * space);
+        drawLeft(index.data().toString(), option.state & QStyle::State_MouseOver ? c.title : c.muted, font, Qt::ElideRight);
     } else if (repo) {
         const RepoState &state = repo->state();
         if (!state.files.isEmpty()) {
@@ -375,9 +473,15 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         drawLeft(repo->name(), state.missing ? c.muted : c.title, bold, Qt::ElideMiddle);
         rect.setLeft(rect.left() + 2 * space);
 
+        // The branch is what tells worktrees apart, so it is easier to see than the rest
+        const bool failed = !state.error.isEmpty();
+        if (repo->hasState() && !failed && rect.width() > 6 * space) {
+            drawLeft(state.branch, c.info, font, Qt::ElideMiddle);
+            rect.setLeft(rect.left() + 2 * space);
+        }
         QStringList parts;
-        if (!state.branch.isEmpty()) {
-            parts.append(state.branch);
+        if (!state.base.isEmpty()) {
+            parts.append(repo->comparedWith());
         }
         if (!state.operation.isEmpty()) {
             parts.append(state.operation);
@@ -386,7 +490,6 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
             parts.append(state.project);
         }
         if (rect.width() > 6 * space) {
-            const bool failed = !state.error.isEmpty();
             drawLeft(!repo->hasState() ? u"Reading…"_s : failed ? state.error : parts.join(u" · "_s),
                      failed ? c.removed : c.muted, font, Qt::ElideRight);
         }

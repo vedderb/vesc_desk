@@ -44,7 +44,7 @@ private slots:
         temp.write(u"src/a.txt"_s, "a\n");
         temp.write(u".gitignore"_s, "build\n*.log\n");
         temp.commit();
-        Repo repo(temp.path, false, QString(), &mPool);
+        Repo repo(temp.path, Compare{false}, &mPool);
         QString newest;
         connect(&repo, &Repo::updated, this, [&](Repo *, const QSet<QString> &, const QString &file) { newest = file; });
         waitUntilWatched(repo);
@@ -90,7 +90,7 @@ private slots:
         TempRepo temp;
         temp.write(u"src/a.txt"_s, "a\n");
         temp.commit();
-        Repo repo(temp.path, false, QString(), &mPool);
+        Repo repo(temp.path, Compare{false}, &mPool);
         waitUntilWatched(repo);
         QSignalSpy spy(&repo, &Repo::updated);
         for (int i = 0; i < 200; i++) {
@@ -107,14 +107,14 @@ private slots:
         temp.write(u"a.txt"_s, "a\n");
         temp.commit();
         temp.git({"checkout", "-q", "-b", "work"});
-        Repo repo(temp.path, true, QString(), &mPool);
+        Repo repo(temp.path, Compare(), &mPool);
         QTRY_VERIFY(repo.watchedFolders() > 1);
         QTest::qWait(300);
         temp.write(u"b.txt"_s, "a\n");
         QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 1, 1500);
         temp.commit();
         QTRY_COMPARE_WITH_TIMEOUT(repo.file(u"b.txt"_s)->status, 'A', 1500);
-        repo.setCompare(false, QString());
+        repo.setCompare({false});
         QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 0, 1500);
     }
 
@@ -125,7 +125,7 @@ private slots:
         temp.commit();
         temp.git({"worktree", "add", "-q", "-b", "work", "../tree"});
         const QString path = QDir::cleanPath(temp.path + u"/../tree"_s);
-        Repo repo(path, true, QString(), &mPool);
+        Repo repo(path, Compare(), &mPool);
         waitUntilWatched(repo);
         temp.git({"worktree", "remove", "--force", "../tree"});
         QTRY_VERIFY_WITH_TIMEOUT(repo.state().missing, 2500);
@@ -146,7 +146,7 @@ private slots:
         TempRepo temp;
         temp.write(u"a.txt"_s, "a\n");
         temp.commit();
-        Repo repo(temp.path, false, QString(), &mPool);
+        Repo repo(temp.path, Compare{false}, &mPool);
         waitUntilWatched(repo);
         repo.setPaused(true);
         temp.write(u"a.txt"_s, "b\n");
@@ -161,7 +161,7 @@ private slots:
         TempRepo temp;
         temp.write(u"a.txt"_s, "a\n");
         for (int i = 0; i < 20; i++) {
-            Repo repo(temp.path, true, QString(), &mPool);
+            Repo repo(temp.path, Compare(), &mPool);
             QTest::qWait(i);
         }
         mPool.waitForDone();

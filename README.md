@@ -28,9 +28,17 @@ is remembered.
 
 **The list** at the left has the changed files of each repository, with what changed last first. Click a file to see its changes
 or a repository to see all of them after each other. With **Follow** on it goes to the file that was just changed. That turns off
-as soon as you select or scroll something. **Since main** shows everything since the branch left its base, also what is
-committed. Click it to only see what is not committed or to choose another base. **Whole File** shows the file as it is, with
-marks at what changed.
+as soon as you select or scroll something. **Whole File** shows the file as it is, with marks at what changed.
+
+Files that did not change for a day are put away below a line such as **3 older files**. Click it to see them. A file moves up
+again as soon as it changes. **View** has how long that is, the order by latest change or name, and whether files that git does not
+track are in the list.
+
+**What it is compared with.** The button above the text has the branch that is checked out and what it is compared with, such as
+**work since main**. Click it to compare with the last commit, which only shows what is not committed, with the branch that it came
+from, or with any other branch, where the ones with the latest commits are first. Normally that shows what changed here since the
+two branches were the same. **Also What Is New in the Other One** shows everything that is different between them now. Nothing is
+checked out for it.
 
 **Where it is.** The row above the text has the folder of what you see. Click it to open that folder, or right-click it to copy
 the path.
@@ -77,7 +85,12 @@ them to an agent, with the lines that they are about.
 
 **Agents.** Turn on **Agents** in a tab to let programs such as Claude Code and Codex see what is open there and show you places.
 **Ask** sends what you write, with what is open or selected, to an agent that waits for it. **Copy for an Agent** puts the same in
-the clipboard for any other one, with how it can connect.
+the clipboard for any other one, with how it can connect. Both say what you look at: the repository, the branch, what it is
+compared with, the file, the lines and the text that you selected.
+
+**Pictures** beside it lets them take pictures of this window too, so that you can say "this button looks wrong". It is off until
+you turn it on, as a picture has everything in the window, also comments that you did not send. They only get one while this tab
+is shown, and the line at the bottom left says when it was taken.
 
 **The log.** RepoWatch writes down what you search for, open and use, so that an agent can find out what to improve, such as a
 search that had the wrong things first. There is one file for each time that it runs, in `~/.config/RepoWatch/logs/` on Linux,
@@ -128,12 +141,14 @@ To work with the user, who has to turn on **Agents** in the tab first:
 ```
 repowatch status                 What the user sees: file, lines, selection and repositories
 repowatch show src/net.cpp:120-134 --note "The retry is here" src/net.h:20 --note "The limit"
+repowatch screenshot             A picture of the window, when the user means something that they see
 repowatch wait                   Ends when the user sends something, and prints it
 ```
 
 - Run them in the repository that you work in. They go to the tab that has it.
 - Use `show` when the user asks where something is. Name several places in the order in which they are best read.
 - Run `wait` in the background, do what it prints, and run it again.
+- `screenshot` prints the name of a file, which you can remove when you have seen it. The user has to turn on **Pictures** for it.
 - When a command says that agents are not allowed or that it can not be reached, go on without the window.
 
 To improve the search of RepoWatch itself, start with `repowatch log`.

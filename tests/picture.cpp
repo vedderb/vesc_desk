@@ -26,6 +26,8 @@
 #include "workspace.h"
 #include "temprepo.h"
 #include "theme.h"
+#include <QPushButton>
+#include <QMenu>
 #include <QApplication>
 
 using namespace Qt::StringLiterals;
@@ -98,6 +100,19 @@ int main(int argc, char *argv[])
     kettle.write(u"src/kettle.cpp"_s, source(true));
     QTest::qWait(2500);
     main.grab().save(to + u"window.png"_s);
+
+    // The menus of the list and of what is compared with
+    for (QPushButton *button : window.findChildren<QPushButton *>()) {
+        const bool isView = button->text() == u"View…"_s;
+        if (isView || button->text() == u"heat-rate since main"_s) {
+            button->click();
+            QTest::qWait(300);
+            if (auto *menu = window.findChild<QMenu *>(isView ? u"view"_s : u"bases"_s)) {
+                menu->grab().save(to + (isView ? u"menu-view.png"_s : u"menu-compare.png"_s));
+                menu->close();
+            }
+        }
+    }
 
     // Comments, and places from an agent
     Repo *repo = window.model()->repos()[0];

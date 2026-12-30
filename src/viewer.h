@@ -110,7 +110,8 @@ private:
     void load(); // Another location is shown
     void updateTabs();
     void updateHeader();
-    void showBases();
+    void showBases(); // What to compare with
+    void showBaseMenu(Repo *shown, const QList<Branch> &branches);
     void find(bool backward);
     void startDiff();
     void diffDone(int target, const Diff &diff);

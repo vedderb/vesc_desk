@@ -30,8 +30,8 @@ constexpr int slowCheckMs = 60000;
 constexpr int slowCheckUnwatchedMs = 3000;
 }
 
-Repo::Repo(const QString &path, bool wholeBranch, const QString &base, QThreadPool *pool, QObject *parent)
-    : QObject(parent), mPath(path), mWholeBranch(wholeBranch), mWantedBase(base), mPool(pool),
+Repo::Repo(const QString &path, const Compare &compare, QThreadPool *pool, QObject *parent)
+    : QObject(parent), mPath(path), mCompare(compare), mPool(pool),
       mCancel(std::make_shared<std::atomic_bool>(false)), mReader(std::make_shared<StateReader>()), mWaitMs(waitMs)
 {
     mTimer.setSingleShot(true);
@@ -58,19 +58,25 @@ const FileChange *Repo::file(const QString &path) const
     return nullptr;
 }
 
-QString Repo::place() const
+QString Repo::place(bool withBranch) const
 {
     QString text = name();
     if (!mState.project.isEmpty() && mState.project != name()) {
         text += u" · worktree of "_s + mState.project;
     }
-    if (!mState.branch.isEmpty()) {
+    if (withBranch && !mState.branch.isEmpty()) {
         text += (mState.branch.startsWith("detached"_L1) ? u" · "_s : u" · branch "_s) + mState.branch;
     }
     if (!mState.operation.isEmpty()) {
         text += u" · "_s + mState.operation;
     }
     return text;
+}
+
+QString Repo::comparedWith() const
+{
+    const QString base = !mCompare.wholeBranch ? QString() : !mCompare.base.isEmpty() ? mCompare.base : mState.base;
+    return base.isEmpty() ? u"vs last commit"_s : (mCompare.direct ? u"vs "_s : u"since "_s) + base;
 }
 
 QColor Repo::color() const
@@ -80,11 +86,10 @@ QColor Repo::color() const
     return colors[mColorIndex % 8];
 }
 
-void Repo::setCompare(bool wholeBranch, const QString &wantedBase)
+void Repo::setCompare(const Compare &compare)
 {
-    if (wholeBranch != mWholeBranch || wantedBase != mWantedBase) {
-        mWholeBranch = wholeBranch;
-        mWantedBase = wantedBase;
+    if (compare != mCompare) {
+        mCompare = compare;
         mIsFirstRead = true;
         mFirstReadAgain = mBusy; // The one that is running still has the old choice
         refresh();
@@ -173,9 +178,9 @@ void Repo::start()
 void Repo::startRead()
 {
     struct Read { bool isNew; RepoState state; };
-    runJob([path = mPath, wholeBranch = mWholeBranch, base = mWantedBase, reader = mReader, cancel = mCancel]() {
+    runJob([path = mPath, compare = mCompare, reader = mReader, cancel = mCancel]() {
         Read read;
-        read.isNew = reader->read(path, wholeBranch, base, read.state, cancel);
+        read.isNew = reader->read(path, compare, read.state, cancel);
         return read;
     }, [this](const Read &read) { readDone(read.isNew, read.state); });
 }

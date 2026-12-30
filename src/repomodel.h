@@ -25,6 +25,15 @@
 #include <QStyledItemDelegate>
 #include <QTreeView>
 
+// How the files are listed. Older ones are below a line that opens and closes them, so that what was changed long ago is not in
+// the way.
+struct ListOrder {
+    bool byName = false; // Or else what changed last is first
+    int olderHours = 24; // 0 when there is no such line
+
+    bool operator==(const ListOrder &) const = default;
+};
+
 // The repositories and under each one its changed files
 class RepoModel : public QAbstractItemModel
 {
@@ -38,9 +47,16 @@ public:
     void moveRepo(int from, int to);
     void updateRepo(Repo *repo); // Takes over its state
 
+    const ListOrder &order() const { return mOrder; }
+    void setOrder(const ListOrder &order);
+    void updateAges(); // Files get older by themselves
+    void setOlderShown(Repo *repo, bool shown);
+    bool isOlderShown(Repo *repo) const { return mOlderShown.contains(repo); }
+    int olderCount(const QModelIndex &index) const; // For the line above the older ones, and 0 for all other rows
+
     const QList<Repo *> &repos() const { return mRepos; }
     Repo *repo(const QModelIndex &index) const;
-    const FileChange *file(const QModelIndex &index) const; // nullptr for a repository
+    const FileChange *file(const QModelIndex &index) const; // nullptr for a repository and the line above older ones
     QModelIndex find(Repo *repo, const QString &path = QString()) const;
     bool isNewest(const FileChange &file) const { return file.changed > 0 && file.changed == mNewest; }
 
@@ -49,12 +65,16 @@ public:
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     int columnCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role) const override;
+    Qt::ItemFlags flags(const QModelIndex &index) const override;
 
 private:
+    QList<FileChange> rows(Repo *repo) const; // The line has no path, and how many there are as its size
     void findNewest();
 
     QList<Repo *> mRepos;
-    QHash<Repo *, QList<FileChange>> mFiles;
+    QHash<Repo *, QList<FileChange>> mFiles; // As they are listed
+    QSet<Repo *> mOlderShown;
+    ListOrder mOrder;
     qint64 mNewest = 0; // When the last change of all repositories was
 };
 
@@ -81,5 +101,6 @@ public:
 };
 
 QString ageText(qint64 changed); // Such as "4 min"
+QString hoursText(int hours); // Such as "1 day"
 
 #endif // REPOMODEL_H

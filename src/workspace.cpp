@@ -29,6 +29,7 @@
 #include "sidesplitter.h"
 #include "theme.h"
 #include "version.h"
+#include <QActionGroup>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -111,6 +112,8 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
 
     auto *add = new QPushButton(tr("Add…"));
     add->setToolTip(tr("Add a git repository or a worktree. A folder can be dropped on the window too."));
+    mView = new QPushButton(tr("View…"));
+    mView->setToolTip(tr("The order of the files, which ones are older, and whether those that git does not track are listed"));
     mFollow = new QCheckBox(tr("Follow"));
     mFollow->setToolTip(tr("Go to the file that was just changed. This turns off when you select or scroll something."));
 
@@ -130,6 +133,10 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
 
     mAllowAgents = new QCheckBox(tr("Agents"));
     mAllowAgents->setToolTip(tr("Let agents on this computer see what is open here and show you places in this window"));
+    mAllowPictures = new QCheckBox(tr("Pictures"));
+    mAllowPictures->setToolTip(tr("Let agents also take pictures of this window, so that you can talk about what you see.\n"
+                                  "They show everything in it while this tab is open, also comments that you did not send."));
+    mAllowPictures->hide();
     mAgentStatus = new QLabel;
     mAgentStatus->setObjectName(u"agents"_s);
     mAgentStatus->setContentsMargins(6, 2, 6, 2);
@@ -161,8 +168,11 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     leftBar->setContentsMargins(4, 2, 4, 2);
     leftBar->setSpacing(4);
     leftBar->addWidget(add);
+    leftBar->addWidget(mView);
     leftBar->addStretch();
     leftBar->addWidget(mAllowAgents);
+    leftBar->addSpacing(6);
+    leftBar->addWidget(mAllowPictures);
     leftBar->addSpacing(6);
     leftBar->addWidget(mFollow);
     leftLayout->addLayout(leftBar);
@@ -184,6 +194,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     layout->addWidget(mSplitter, 1);
 
     connect(add, &QPushButton::clicked, this, &Workspace::chooseFolder);
+    connect(mView, &QPushButton::clicked, this, &Workspace::showListMenu);
     connect(mFollow, &QCheckBox::toggled, this, [this](bool on) {
         if (on) {
             goToNewest(false);
@@ -199,7 +210,21 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     connect(mViewer, &Viewer::sessionChanged, this, &Workspace::saveSoon);
     connect(mSplitter, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
     connect(mViewer, &Viewer::compareChanged, this, &Workspace::save);
-    connect(mTree, &QTreeView::pressed, this, &Workspace::userMoved);
+    connect(mTree, &QTreeView::pressed, this, [this](const QModelIndex &index) {
+        if (mModel.olderCount(index) == 0) {
+            userMoved();
+        }
+    });
+    connect(mTree, &QTreeView::clicked, this, [this](const QModelIndex &index) {
+        if (mModel.olderCount(index) > 0) {
+            Repo *repo = mModel.repo(index);
+            mUpdatingTree = true;
+            mModel.setOlderShown(repo, !mModel.isOlderShown(repo));
+            mUpdatingTree = false;
+            selectCurrent();
+            save();
+        }
+    });
     connect(mTree->verticalScrollBar(), &QScrollBar::actionTriggered, this, &Workspace::userMoved);
     connect(mTree->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this](const QItemSelection &selected) {
         if (!mUpdatingTree && !selected.isEmpty()) {
@@ -222,7 +247,12 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     // The ages of the files are in minutes
     mAgeTimer.setInterval(20000);
     mAgeTimer.setTimerType(Qt::VeryCoarseTimer);
-    connect(&mAgeTimer, &QTimer::timeout, mTree->viewport(), qOverload<>(&QWidget::update));
+    connect(&mAgeTimer, &QTimer::timeout, this, [this]() {
+        mUpdatingTree = true;
+        mModel.updateAges();
+        mUpdatingTree = false;
+        mTree->viewport()->update();
+    });
     mAgeTimer.start();
 
     mSaveTimer.setSingleShot(true);
@@ -238,8 +268,13 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     });
 
     mAgents = new Agents(tabIdFor(stateFile), this);
+    connect(mAllowPictures, &QCheckBox::toggled, this, [this](bool on) {
+        mAgents->setPicturesAllowed(on);
+        save();
+    });
     connect(mAllowAgents, &QCheckBox::toggled, this, [this](bool on) {
         mAgents->setAllowed(on);
+        mAllowPictures->setVisible(on);
         mAskedBar->hide();
         save();
     });
@@ -527,13 +562,21 @@ void Workspace::load()
 {
     mSplitter->restore(mSettings.value("splitter"_L1).toByteArray());
     mFollow->setChecked(mSettings.value("follow"_L1, true).toBool());
+    mAllowPictures->setChecked(mSettings.value("pictures"_L1, false).toBool());
     mAllowAgents->setChecked(mSettings.value("agents"_L1, false).toBool());
+    // New tabs start with what was chosen last
+    const QSettings last(settingsFile(), QSettings::IniFormat);
+    auto choice = [&](QLatin1StringView name, const QVariant &normal) { return mSettings.value(name, last.value(name, normal)); };
+    mModel.setOrder({choice("sortByName"_L1, false).toBool(), qMax(0, choice("olderHours"_L1, ListOrder().olderHours).toInt())});
+    mUntracked = choice("untracked"_L1, true).toBool();
     const int count = mSettings.beginReadArray("repositories"_L1);
     for (int i = 0; i < count; i++) {
         mSettings.setArrayIndex(i);
-        addRepo(mSettings.value("path"_L1).toString(), mSettings.value("wholeBranch"_L1, true).toBool(),
-                mSettings.value("base"_L1).toString(), mSettings.value("expanded"_L1, true).toBool())
-            ->setColorIndex(mSettings.value("color"_L1, i).toInt());
+        const Compare compare{mSettings.value("wholeBranch"_L1, true).toBool(), mSettings.value("base"_L1).toString(),
+                              mSettings.value("direct"_L1, false).toBool(), mUntracked};
+        Repo *repo = addRepo(mSettings.value("path"_L1).toString(), compare, mSettings.value("expanded"_L1, true).toBool());
+        repo->setColorIndex(mSettings.value("color"_L1, i).toInt());
+        mModel.setOlderShown(repo, mSettings.value("olderShown"_L1, false).toBool());
     }
     mSettings.endArray();
 }
@@ -666,14 +709,20 @@ void Workspace::save()
     }
     mSettings.setValue("follow"_L1, mFollow->isChecked());
     mSettings.setValue("agents"_L1, mAllowAgents->isChecked());
+    mSettings.setValue("pictures"_L1, mAllowPictures->isChecked());
+    mSettings.setValue("sortByName"_L1, mModel.order().byName);
+    mSettings.setValue("olderHours"_L1, mModel.order().olderHours);
+    mSettings.setValue("untracked"_L1, mUntracked);
     mSettings.remove("repositories"_L1);
     mSettings.beginWriteArray("repositories"_L1, int(mModel.repos().size()));
     for (int i = 0; i < mModel.repos().size(); i++) {
         const Repo *repo = mModel.repos()[i];
         mSettings.setArrayIndex(i);
         mSettings.setValue("path"_L1, repo->path());
-        mSettings.setValue("wholeBranch"_L1, repo->wholeBranch());
-        mSettings.setValue("base"_L1, repo->wantedBase());
+        mSettings.setValue("wholeBranch"_L1, repo->compare().wholeBranch);
+        mSettings.setValue("base"_L1, repo->compare().base);
+        mSettings.setValue("direct"_L1, repo->compare().direct);
+        mSettings.setValue("olderShown"_L1, mModel.isOlderShown(mModel.repos()[i]));
         mSettings.setValue("expanded"_L1, mTree->isExpanded(mModel.index(i, 0)));
         mSettings.setValue("color"_L1, repo->colorIndex());
     }
@@ -815,14 +864,16 @@ void Workspace::readSet(bool all)
     mSettings.setValue("setRepositories"_L1, now);
 }
 
-Repo *Workspace::addRepo(const QString &path, bool wholeBranch, const QString &base, bool expanded)
+Repo *Workspace::addRepo(const QString &path, const Compare &compare, bool expanded)
 {
     for (Repo *repo : mModel.repos()) {
         if (repo->path() == path) {
             return repo;
         }
     }
-    auto *repo = new Repo(path, wholeBranch, base, &mStatePool, this);
+    Compare wanted = compare;
+    wanted.untracked = mUntracked;
+    auto *repo = new Repo(path, wanted, &mStatePool, this);
     int color = 0; // The first one that no other has
     auto used = [&]() {
         return std::any_of(mModel.repos().cbegin(), mModel.repos().cend(), [&](const Repo *other) {
@@ -1065,6 +1116,65 @@ void Workspace::showChanges(Repo *repo, const QString &path)
     mViewer->open({repo, path});
 }
 
+void Workspace::setOrder(const ListOrder &order)
+{
+    mUpdatingTree = true;
+    mModel.setOrder(order);
+    mUpdatingTree = false;
+    selectCurrent();
+    QSettings last(settingsFile(), QSettings::IniFormat);
+    last.setValue("sortByName"_L1, order.byName);
+    last.setValue("olderHours"_L1, order.olderHours);
+    save();
+}
+
+void Workspace::setUntracked(bool untracked)
+{
+    mUntracked = untracked;
+    for (Repo *repo : mModel.repos()) {
+        Compare compare = repo->compare();
+        compare.untracked = untracked;
+        repo->setCompare(compare);
+    }
+    QSettings(settingsFile(), QSettings::IniFormat).setValue("untracked"_L1, untracked);
+    save();
+}
+
+void Workspace::addAges(QMenu *menu)
+{
+    addMenuTitle(menu, tr("Put Away as Older"), tr("Files that did not change for this long are below a line that you can open"));
+    auto *ages = new QActionGroup(menu);
+    for (const int hours : {1, 24, 7 * 24, 0}) {
+        QAction *age = addMenuChoice(ages, hours > 0 ? tr("After %1").arg(hoursText(hours)) : tr("Never"),
+                                     mModel.order().olderHours == hours);
+        connect(age, &QAction::triggered, this, [this, hours]() { setOrder({mModel.order().byName, hours}); });
+    }
+    menu->addActions(ages->actions());
+}
+
+void Workspace::showListMenu()
+{
+    auto *menu = new QMenu(this);
+    menu->setObjectName(u"view"_s);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setToolTipsVisible(true);
+    addMenuTitle(menu, tr("Order"));
+    auto *orders = new QActionGroup(menu);
+    for (const bool byName : {false, true}) {
+        QAction *order = addMenuChoice(orders, byName ? tr("File Name") : tr("Latest Change First"), mModel.order().byName == byName);
+        connect(order, &QAction::triggered, this, [this, byName]() { setOrder({byName, mModel.order().olderHours}); });
+    }
+    menu->addActions(orders->actions());
+    addAges(menu);
+    addMenuTitle(menu, tr("Files"));
+    QAction *untracked = menu->addAction(tr("Also Those That Git Does Not Track"));
+    untracked->setToolTip(tr("New files that were never added to git. Those that git ignores are never listed."));
+    untracked->setCheckable(true);
+    untracked->setChecked(mUntracked);
+    connect(untracked, &QAction::toggled, this, &Workspace::setUntracked);
+    menu->popup(mView->mapToGlobal(QPoint(0, mView->height())));
+}
+
 void Workspace::showContextMenu(const QPoint &pos)
 {
     const QModelIndex index = mTree->indexAt(pos);
@@ -1074,7 +1184,9 @@ void Workspace::showContextMenu(const QPoint &pos)
     }
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    if (const FileChange *file = mModel.file(index)) {
+    if (mModel.olderCount(index) > 0) {
+        addAges(menu);
+    } else if (const FileChange *file = mModel.file(index)) {
         const QString path = repo->path() + u'/' + file->path;
         const Location location{repo, file->path};
         menu->addAction(tr("Open in a New Tab"), this, [this, location]() { mViewer->open(location, Viewer::Keep); });

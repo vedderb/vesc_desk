@@ -78,14 +78,19 @@ void CommentBox::start(const Comment &comment, const QRect &lines)
     mPlace->setText(comment.location.path.section(u'/', -1) + rangeText(comment.location));
     mText->setPlainText(comment.text);
     mText->moveCursor(QTextCursor::End);
+    place(lines);
+    show();
+    raise();
+    mText->setFocus();
+}
+
+void CommentBox::place(const QRect &lines)
+{
     resize(std::min(qRound(520 * textZoom()), parentWidget()->width() - 20), qRound(118 * textZoom()));
     // Below them, or above them at the end of the window
     const int lowest = parentWidget()->height() - height() - 6;
     const int y = lines.bottom() + 4 <= lowest ? lines.bottom() + 4 : lines.top() - height() - 4;
     move(lines.left() + 4, std::clamp(y, 4, std::max(4, lowest)));
-    show();
-    raise();
-    mText->setFocus();
 }
 
 void CommentBox::add()
