@@ -82,6 +82,7 @@ QScrollBar:vertical { width: 9px; }
 QScrollBar:horizontal { height: 9px; }
 QScrollBar::handle { background: @scroll; border-radius: 3px; }
 QScrollBar::handle:hover { background: @muted; }
+QScrollBar::handle:disabled { background: transparent; }
 QScrollBar::handle:vertical { min-height: 24px; }
 QScrollBar::handle:horizontal { min-width: 24px; }
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: transparent; border: none; width: 0px; height: 0px; }

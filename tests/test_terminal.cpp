@@ -96,12 +96,14 @@ private slots:
     void history()
     {
         Screen screen;
-        const int rows = screen.terminal.cells().height();
+        const QSize cells = screen.terminal.cells();
+        const int rows = cells.height();
         QByteArray bytes;
         for (int i = 0; i < 200; i++) {
             bytes += "line " + QByteArray::number(i) + "\r\n";
         }
         screen.receive(bytes);
+        QCOMPARE(screen.terminal.cells(), cells); // The scroll bar has its space already
         QStringList lines = screen.lines();
         QCOMPARE(lines.size(), 200);
         QCOMPARE(lines.first(), u"line 0"_s);
@@ -161,19 +163,23 @@ private slots:
         }
 
         // The history is wrapped for the width that there is, and what the user reads stays there
-        const int columns = screen.terminal.cells().width();
         screen.receive("\r\n" + QByteArray("end\r\n").repeated(50));
-        const QStringList rows = screen.terminal.text().split(u'\n');
-        QCOMPARE(rows[0].size(), 6000); // One line, not one for each row
-        QScrollBar *bar = screen.terminal.verticalScrollBar();
+        QCOMPARE(screen.terminal.text().split(u'\n')[0].size(), 6000); // One line, not one for each row
+        Screen reader;
+        const int columns = reader.terminal.cells().width();
+        reader.receive(QByteArray(6000, 'y') + "\r\n" + QByteArray("end\r\n").repeated(50));
+        QScrollBar *bar = reader.terminal.verticalScrollBar();
         QTRY_COMPARE(bar->maximum(), bar->value());
         const int wrapped = (6000 + columns - 1) / columns;
         bar->setValue(wrapped); // The first "end"
-        screen.terminal.resize(300, 200);
-        QTRY_VERIFY(screen.terminal.cells().width() < columns);
-        const int narrow = screen.terminal.cells().width();
+        reader.terminal.resize(300, 200);
+        QTRY_VERIFY(reader.terminal.cells().width() < columns);
+        const int narrow = reader.terminal.cells().width();
         QCOMPARE(bar->value(), (6000 + narrow - 1) / narrow);
-        QCOMPARE(screen.terminal.text().count(u'y'), 6000);
+        QCOMPARE(reader.terminal.text().count(u'y'), 6000);
+
+        screen.terminal.resize(300, 200);
+        QTest::qWait(100);
 
         // Also while a program uses the whole screen, which is not what goes to the history
         screen.receive("\x1b[?1049h\x1b[Hzzzz");
@@ -341,6 +347,16 @@ private slots:
             }
             bytes += "\x1b[38;2;10;200;30;48;5;17m \xc3\xa5 \xe6\x97\xa5\xe6\x9c\xac e\xcc\x81 \x1b[0;7;3;9mback\x1b[0m\x1b[3;5H";
             screen.receive(bytes);
+            QCOMPARE(same(screen), QString());
+        }
+        {
+            Screen screen; // Halves of wide characters
+            screen.receive("\xe6\x97\xa5\xe6\x9c\xac end\x1b[1;2Hx");
+            QCOMPARE(same(screen), QString());
+        }
+        {
+            Screen screen; // Wrapped rows that are empty at the end, or altogether
+            screen.receive(QByteArray(200, 'w') + "\x1b[1;20H\x1b[30X\x1b[1;50H\x1b[100X\x1b[2;1H\x1b[200X\x1b[5;1Hend");
             QCOMPARE(same(screen), QString());
         }
         {

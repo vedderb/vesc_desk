@@ -152,6 +152,7 @@ Terminal::Terminal(QWidget *parent) : QAbstractScrollArea(parent)
 {
     setFrameShape(QFrame::NoFrame);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn); // Or programs would get another size when it comes and goes
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_InputMethodEnabled);
     setAcceptDrops(true);
@@ -333,7 +334,7 @@ bool Terminal::isComplete() const
 QByteArray Terminal::toBytes(bool alternate)
 {
     const VTermState *state = vterm_obtain_state(mTerm);
-    QByteArray bytes;
+    QByteArray bytes, empty;
     Cell look; // The colors and the style that are set
     for (int row = 0; row < mRows; row++) {
         QList<Cell> cells;
@@ -342,14 +343,23 @@ QByteArray Terminal::toBytes(bool alternate)
             vterm_screen_get_cell_of(mTermScreen, alternate, {row, column}, &cell);
             cells.append(fromScreen(cell));
         }
+        // What belongs to the row before it is wrapped again, so that it is known to belong there. For that the row before has to
+        // be full, so what is empty is written too and removed at the end.
+        const bool belongs = row > 0 && vterm_state_is_continuation(state, alternate, row);
+        QList<Cell> used = cells;
+        removeEmptyEnd(used);
         if (!vterm_state_is_continuation(state, alternate, row + 1)) {
-            removeEmptyEnd(cells);
+            cells.resize(qMax<qsizetype>(used.size(), belongs ? 1 : 0));
         }
-        // What belongs to the row before it is wrapped again, so that it is known to belong there
-        if (row == 0 || !vterm_state_is_continuation(state, alternate, row)) {
+        if (cells.size() > used.size()) {
+            empty += "\x1b[" + QByteArray::number(row + 1) + ';' + QByteArray::number(used.size() + 1) + "H\x1b["
+                     + QByteArray::number(cells.size() - used.size()) + 'X';
+        }
+        if (!belongs) {
             bytes += "\x1b[" + QByteArray::number(row + 1) + ";1H";
         }
-        for (const Cell &cell : std::as_const(cells)) {
+        for (qsizetype i = 0; i < cells.size(); i++) {
+            const Cell &cell = cells[i];
             if (cell.width == 0) {
                 continue;
             }
@@ -373,9 +383,12 @@ QByteArray Terminal::toBytes(bool alternate)
                 bytes += 'm';
             }
             bytes += cell.text ? toText(cell.text).toUtf8() : " "_ba;
+            if (cell.text >= 0x80 && cell.width == 1 && i + 1 < cells.size()) { // It can be a wide one with something over its other half
+                bytes += "\x1b[" + QByteArray::number(i + 2) + 'G';
+            }
         }
     }
-    return bytes + "\x1b[0m";
+    return bytes + "\x1b[0m" + empty;
 }
 
 QByteArray Terminal::save()
@@ -651,6 +664,7 @@ void Terminal::updateScrollBar(bool toEnd)
     QScrollBar *bar = verticalScrollBar();
     bar->setPageStep(mRows);
     bar->setRange(0, mAlternate ? 0 : int(mHistory.size()));
+    bar->setEnabled(bar->maximum() > 0); // It is not drawn without
     if (toEnd) {
         bar->setValue(bar->maximum());
     }
