@@ -47,6 +47,7 @@ struct Place {
     // Found by resolve
     QString repo;
     QString file; // Relative to the repository, empty for all of it
+    QString folder; // In the repository, when only the changes in it are wanted
     QString text; // Of the first line
     QString error;
 };
@@ -66,7 +67,10 @@ void resolve(Place &place)
         place.error = exists ? u"%1 is not in a git repository"_s.arg(place.path) : u"%1 does not exist"_s.arg(place.path);
         return;
     }
-    if (!isFolder) {
+    if (isFolder) {
+        const QString inside = QDir(place.repo).relativeFilePath(QFileInfo(folder).canonicalFilePath());
+        place.folder = inside == "."_L1 ? QString() : inside;
+    } else {
         const QString real = QFileInfo(folder).canonicalFilePath() + place.path.mid(folder.size());
         place.file = QDir(place.repo).relativeFilePath(real);
     }
@@ -304,6 +308,7 @@ void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &a
         QMetaObject::invokeMethod(this, [this, socket, name, places, onlyAdd]() {
             QStringList lines;
             QList<Location> locations;
+            QHash<Repo *, QString> folders;
             bool ok = true;
             for (const Place &place : places) {
                 if (!place.error.isEmpty()) {
@@ -317,12 +322,32 @@ void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &a
                 location.firstLine = place.first;
                 location.lastLine = place.last;
                 location.note = place.note;
+                QString more = lineRange(place.first, place.last) + (place.text.isEmpty() ? QString() : u": "_s + place.text);
+                if (place.file.isEmpty() && !onlyAdd) {
+                    // The list and everything else is for one folder of a repository
+                    if (folders.value(location.repo, place.folder) != place.folder) {
+                        lines.append(u"%1 is not shown, as it can only be one folder of a repository at a time"_s.arg(place.path));
+                        ok = false;
+                        continue;
+                    }
+                    folders.insert(location.repo, place.folder);
+                    const RepoState &state = location.repo->state();
+                    const auto isInside = [&](const FileChange &file) { return file.path.startsWith(place.folder + u'/'); };
+                    const QList<FileChange> files = state.files + state.others;
+                    if (!place.folder.isEmpty() && place.commit.isEmpty() && !files.isEmpty() && std::none_of(files.cbegin(), files.cend(), isInside)) {
+                        more = u", where nothing changed %1"_s.arg(location.repo->comparedWith());
+                    }
+                }
                 locations.append(location);
-                lines.append(u"%1. %2%3%4"_s.arg(locations.size()).arg(place.file.isEmpty() ? place.repo : place.path,
-                             lineRange(place.first, place.last), place.text.isEmpty() ? QString() : u": "_s + place.text));
+                lines.append(u"%1. %2%3"_s.arg(locations.size()).arg(place.file.isEmpty() && onlyAdd ? place.repo : place.path, more));
             }
             if (!locations.isEmpty()) {
                 if (!onlyAdd) {
+                    for (auto it = folders.cbegin(); it != folders.cend(); ++it) {
+                        if (it.key()->compare().folder != it.value()) {
+                            mWorkspace->viewer()->setFolder(it.key(), it.value());
+                        }
+                    }
                     mWorkspace->showPlaces(locations.size() == 1 ? tr("%1 shows you a place").arg(name)
                                         : tr("%1 shows you %2 places").arg(name).arg(locations.size()), locations);
                     if (mWorkspace->window()->isMinimized()) {
@@ -331,7 +356,8 @@ void Agents::show(QLocalSocket *socket, const QString &name, const QJsonArray &a
                         lines.append(u"The user is in another tab, so tell them that this is in %1."_s.arg(mWorkspace->title()));
                     }
                 }
-                const QString file = locations.first().path.section(u'/', -1);
+                const QString shown = locations.first().path.isEmpty() ? folders.value(locations.first().repo) : locations.first().path;
+                const QString file = shown.section(u'/', -1);
                 mLastAction = onlyAdd ? tr("%1 added %2").arg(name, locations.first().repo->name())
                               : tr("%1 showed %2").arg(name, file.isEmpty() ? locations.first().repo->name() : file);
                 emit changed();

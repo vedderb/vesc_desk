@@ -187,6 +187,7 @@ To work with the user, who has to turn on **Agents** in the tab first:
 ```
 repowatch status                 What the user sees: file, lines, selection and repositories
 repowatch show src/net.cpp:120-134 --note "The retry is here" src/net.h:20 --note "The limit"
+repowatch show src               The changes in this folder, and only those. With . all of the repository again
 repowatch screenshot             A picture of the window, when the user means something that they see
 repowatch wait                   Ends when the user sends something, and prints it
 ```

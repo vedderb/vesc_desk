@@ -155,7 +155,8 @@ Commands for agents. They change what the window shows, never a file or a reposi
 repository that you are in, and the user has to allow them there with Agents.
 
   %1 show <place>...    Show one or more places, with notes that the user can step through.
-      A place is a file, file:line, file:first-last or the folder of a repository. These can come after each place:
+      A place is a file, file:line, file:first-last or a folder. The folder of a repository shows all of its changes, and one
+      in it only those in that folder. The list then has only that folder too. These can come after each place:
         --note "text"       Shown at the place. Plain text.
         --changes           The changes of the file and not the whole file
         --commit <commit>   The changes in this commit. With a line the file as it was then.

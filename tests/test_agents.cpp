@@ -163,6 +163,36 @@ private slots:
         mWindow->clearPlaces();
     }
 
+    void showFolder()
+    {
+        mRepo->write(u"doc/a/new.txt"_s, "new\n");
+        Repo *repo = mWindow->model()->repos()[0];
+        QTRY_VERIFY(repo->file(u"doc/a/new.txt"_s));
+        Output output = shell(program(u"show doc"_s));
+        QCOMPARE(output.code, 0);
+        QCOMPARE(output.out.trimmed(), u"Shown:\n1. %1/doc"_s.arg(mRepo->path));
+        QCOMPARE(repo->compare().folder, u"doc"_s);
+        QTRY_VERIFY(shown().contains(u"new.txt"_s) && !shown().contains(u"net.cpp"_s));
+        QVERIFY(shell(program(u"status"_s)).out.contains(u"all changes in the folder doc"_s));
+
+        // A file somewhere else can be shown with it, and the folder stays
+        QCOMPARE(shell(program(u"show src/net.cpp:5"_s)).code, 0);
+        QCOMPARE(repo->compare().folder, u"doc"_s);
+        output = shell(program(u"show doc/a src"_s));
+        QCOMPARE(output.code, 1);
+        QVERIFY(output.err.contains(u"src is not shown, as it can only be one folder"_s));
+        QCOMPARE(repo->compare().folder, u"doc/a"_s);
+
+        QDir(mRepo->path).mkdir(u"empty"_s);
+        QVERIFY(shell(program(u"show empty"_s)).out.contains(u"/empty, where nothing changed"_s));
+        QCOMPARE(shell(program(u"show ."_s)).code, 0);
+        QVERIFY(repo->compare().folder.isEmpty());
+        QTRY_VERIFY(shown().contains(u"new.txt"_s) && shown().contains(u"net.cpp"_s));
+        mWindow->clearPlaces();
+        QDir(mRepo->path + u"/doc"_s).removeRecursively();
+        QTRY_VERIFY(!repo->file(u"doc/a/new.txt"_s));
+    }
+
     // Only with a box of its own, and never of another tab
     void pictures()
     {
