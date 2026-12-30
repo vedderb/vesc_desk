@@ -419,6 +419,6 @@ QString Agents::status() const
 QString Agents::connectText() const
 {
     return u"You can work on the files without RepoWatch. To see what I have open now and to show me places in its window, "
-           "connect to it with:\n%1 attach %2\nIf that does not work, for example in a sandbox, go on without it.\n"_s
-           .arg(shellQuoted(programPath()), mTabId);
+           "connect to it with:\n%1 attach %2\nThen run this in the background, so that I can send you more from the window. It ends when I do:\n%3\nIf that does not work, for example in a sandbox, go on without it.\n"_s
+           .arg(shellQuoted(programPath()), mTabId, command(u"wait"_s));
 }

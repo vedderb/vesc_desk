@@ -50,8 +50,12 @@ AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &plac
     mTo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     mSend = new QPushButton(tr("Send"));
     mSend->setToolTip(tr("Send it to the agent that is chosen at the left"));
-    auto *copy = new QPushButton(tr("Copy for an Agent"));
-    copy->setToolTip(tr("Copies this with how to connect to this window, for any agent. This also turns on Agents."));
+    mCopy = new QPushButton(tr("Copy for an Agent"));
+    mCopy->setToolTip(tr("Copies this with how to connect to this window, for any agent. This also turns on Agents."));
+    mHint = new QLabel(tr("Copy this and paste it into Claude Code, Codex or another agent."));
+    mHint->setToolTip(tr("No agent is connected to this tab and waits for you now.\n"
+                         "What you paste tells it what you want and how to connect. When it has done that,\n"
+                         "it is listed here and you can send to it without copying."));
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
@@ -60,10 +64,11 @@ AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &plac
     layout->addWidget(new QLabel(tr("It is about:")));
     layout->addWidget(mList, 2);
     auto *bottom = new QHBoxLayout;
+    bottom->addWidget(mHint, 1);
     bottom->addWidget(mTo, 1);
     bottom->addWidget(mSend);
     bottom->addSpacing(12);
-    bottom->addWidget(copy);
+    bottom->addWidget(mCopy);
     layout->addLayout(bottom);
     resize(620, 380);
 
@@ -125,10 +130,10 @@ AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &plac
     connect(mWish, &QPlainTextEdit::textChanged, this, [this]() { emit wishChanged(mWish->toPlainText()); });
     connect(this, &QDialog::accepted, this, [this]() { emit wishChanged(QString()); });
     connect(mSend, &QPushButton::clicked, this, &AskDialog::send);
-    connect(copy, &QPushButton::clicked, this, &AskDialog::copy);
+    connect(mCopy, &QPushButton::clicked, this, &AskDialog::copy);
     connect(agents, &Agents::changed, this, &AskDialog::updateWaiting);
     auto *enter = new QShortcut(Qt::CTRL | Qt::Key_Return, this);
-    connect(enter, &QShortcut::activated, this, [this]() { mSend->isEnabled() ? send() : this->copy(); });
+    connect(enter, &QShortcut::activated, this, [this]() { mAgents->waiting().isEmpty() ? copy() : send(); });
     updateWaiting();
     mWish->setFocus();
 }
@@ -143,12 +148,10 @@ void AskDialog::updateWaiting()
     }
     mTo->setCurrentIndex(std::max(0, mTo->findText(before)));
     const bool any = mTo->count() > 0;
-    if (!any) {
-        mTo->addItem(tr("No agent is waiting. Copy it instead."));
-    }
-    mTo->setEnabled(any);
-    mSend->setEnabled(any);
-    mSend->setDefault(any);
+    mHint->setVisible(!any);
+    mTo->setVisible(any);
+    mSend->setVisible(any);
+    (any ? mSend : mCopy)->setDefault(true);
 }
 
 QString AskDialog::text() const

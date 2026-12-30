@@ -24,6 +24,7 @@
 #include <QDialog>
 
 class QComboBox;
+class QLabel;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
@@ -61,6 +62,8 @@ private:
     QList<Entry> mEntries; // As in the list
     QComboBox *mTo;
     QPushButton *mSend;
+    QPushButton *mCopy;
+    QLabel *mHint; // What to do when no agent waits
 };
 
 #endif // ASKDIALOG_H
