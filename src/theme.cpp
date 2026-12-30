@@ -211,6 +211,9 @@ void applyTheme(bool light, double zoom)
             QFontDatabase::addApplicationFont(u":/fonts/"_s + QLatin1StringView(name) + u".ttf"_s);
         }
         QApplication::setStyle(u"Fusion"_s);
+        // The first style sheet makes another style, and with a new style the lists, buttons and more get the fonts of the desktop.
+        // So that has to be done before applyZoom() sets the font, which is then for all of them.
+        qApp->setStyleSheet(u"* {}"_s);
     }
     current = makeColors(light);
     QGuiApplication::styleHints()->setColorScheme(light ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark); // The frame

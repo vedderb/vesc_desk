@@ -40,6 +40,7 @@ void SideSplitter::remember()
     const int side = sizes().value(0);
     if (!mAdapting && side > 0) { // It can be hidden
         mSide = side / textZoom();
+        mZoom = textZoom();
     }
 }
 
@@ -48,13 +49,16 @@ void SideSplitter::adapt()
     if (mZoom == textZoom() || !isVisible()) {
         return;
     }
-    mZoom = textZoom();
     // The handle, and not all sizes, as those of what is hidden now would be lost
     for (int i = 1; i < count() && !widget(0)->isHidden(); i++) {
         if (!widget(i)->isHidden()) {
             mAdapting = true;
-            moveSplitter(qMin(qRound(mSide * mZoom), width() / 2), i);
+            const int wanted = qMin(qRound(mSide * textZoom()), width() / 2);
+            moveSplitter(wanted, i);
             mAdapting = false;
+            if (sizes().value(0) == wanted) { // Or again when what is in it has got smaller
+                mZoom = textZoom();
+            }
             break;
         }
     }
