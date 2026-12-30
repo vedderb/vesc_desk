@@ -255,6 +255,10 @@ the work computer needs Linux and an SSH server that you can log in to (`sudo ap
 2. On the other one, click **Another Computer** on the Home tab or in the **+** menu, and write its address for SSH, such as
    `name@192.168.1.20` or a name from `~/.ssh/config`.
 
+With **Show in Network** on the work computer the other one lists it on its Home tab after a few seconds, and a click opens it. For that
+the names of the computer and of your user are sent to all computers in the network, but no names of repositories. It is off each time
+that RepoWatch starts. Anybody in the network can send such a name, so look at the question of SSH the first time that you open one.
+
 ![The terminals of another computer](doc/computer.png)
 
 - **With a key it just connects.** Otherwise SSH asks for your password in the tab. RepoWatch does not keep it.

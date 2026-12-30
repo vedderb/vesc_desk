@@ -20,6 +20,7 @@
 #include "startpage.h"
 #include "actionlog.h"
 #include "agentclient.h"
+#include "dialogs.h"
 #include "placelabel.h"
 #include "repomodel.h"
 #include "theme.h"
@@ -152,11 +153,23 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
                               "SSH can do that, so its server has to run on this computer. RepoWatch itself can not be reached from the network."));
         widget->hide();
     }
+    mAnnounce = new QPushButton(tr("Show in Network"));
+    mAnnounce->setCheckable(true);
+    mAnnounce->setToolTip(tr("RepoWatch on other computers in the same network lists this one on its Home tab, so that you do not have to write its\n"
+                             "address. For that the names of this computer and of your user are sent to all in the network, and nothing else.\n"
+                             "It is off again when RepoWatch is closed."));
+    mAnnounce->hide();
     connect(mOthers, &QCheckBox::toggled, this, &StartPage::othersAllowed);
+    connect(mAnnounce, &QPushButton::toggled, this, &StartPage::announceWanted);
+    mNearbyTitle = new QLabel(tr("In this network"));
+    mNearbyTitle->hide();
+    mNearby = new QHBoxLayout;
+    mNearby->setSpacing(6);
+    mNearby->addStretch();
 
     mLog = new QCheckBox(tr("Keep a log"));
     mLog->setChecked(ActionLog::isEnabled());
-    auto *logHint = new QLabel(tr("What you search for and open, to improve it. It stays on this computer."));
+    auto *logHint = new QLabel(tr("What you search for and open. It stays on this computer."));
     logHint->setObjectName(u"hint"_s);
     logHint->setWordWrap(true);
     mLogSize = new QLabel;
@@ -167,12 +180,15 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     switches->setHorizontalSpacing(10);
     switches->setVerticalSpacing(4);
     switches->setColumnStretch(1, 1);
-    switches->addWidget(mOthers, 0, 0);
-    switches->addWidget(mOthersHint, 0, 1, 1, 3);
-    switches->addWidget(mLog, 1, 0);
-    switches->addWidget(logHint, 1, 1);
-    switches->addWidget(mLogSize, 1, 2);
-    switches->addWidget(mClearLogs, 1, 3);
+    switches->addWidget(mNearbyTitle, 0, 0);
+    switches->addLayout(mNearby, 0, 1, 1, 3);
+    switches->addWidget(mOthers, 1, 0);
+    switches->addWidget(mOthersHint, 1, 1, 1, 2);
+    switches->addWidget(mAnnounce, 1, 3);
+    switches->addWidget(mLog, 2, 0);
+    switches->addWidget(logHint, 2, 1);
+    switches->addWidget(mLogSize, 2, 2);
+    switches->addWidget(mClearLogs, 2, 3);
     for (QWidget *widget : {static_cast<QWidget *>(mLog), static_cast<QWidget *>(logHint), static_cast<QWidget *>(mLogSize)}) {
         widget->setToolTip(tr("What you search for, open and use, with one file for each time that RepoWatch runs. An agent can read "
                               "them to improve the search. They are only in %1").arg(QDir::toNativeSeparators(ActionLog::folder())));
@@ -254,8 +270,32 @@ void StartPage::showOthers(bool allowed, const QStringList &connected)
     mOthers->setChecked(allowed);
     mOthersHint->setText(connected.isEmpty() ? tr("Let RepoWatch on your other computers use the terminals here, over SSH.")
                                              : tr("Connected now: %1").arg(connected.join(", "_L1)));
+    mAnnounce->setEnabled(allowed);
+    if (!allowed) {
+        mAnnounce->setChecked(false);
+    }
     mOthers->show();
     mOthersHint->show();
+    mAnnounce->show();
+}
+
+// Above the switches, where nothing else moves when one is found
+void StartPage::showNearby(const QList<std::pair<QString, QString>> &computers)
+{
+    while (mNearby->count() > 1) {
+        QLayoutItem *item = mNearby->takeAt(0);
+        item->widget()->hide();
+        item->widget()->deleteLater(); // It can be the one that was clicked
+        delete item;
+    }
+    for (const auto &[name, address] : computers) {
+        auto *button = new QPushButton(QString(name).replace(u'&', "&&"_L1));
+        button->setToolTip(plainTip(tr("RepoWatch is open there. Opens %1 with SSH, which asks you the first time whether it is the right computer.")
+                                    .arg(address)));
+        connect(button, &QPushButton::clicked, this, [this, address]() { emit computerChosen(address); });
+        mNearby->insertWidget(mNearby->count() - 1, button);
+    }
+    mNearbyTitle->setVisible(!computers.isEmpty());
 }
 
 void StartPage::showLogSize()

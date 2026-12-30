@@ -27,6 +27,7 @@
 #include "menus.h"
 #include "pagetab.h"
 #ifdef HAS_TERMINAL
+#include "nearby.h"
 #include "remotehost.h"
 #include "remotetab.h"
 #endif
@@ -189,7 +190,17 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     connect(mStart, &StartPage::chosen, this, &MainWindow::openFile);
 #ifdef HAS_TERMINAL
     mHost = new RemoteHost(this);
+    mNearby = new Nearby(this);
     connect(mStart, &StartPage::computerWanted, this, &MainWindow::chooseComputer);
+    connect(mStart, &StartPage::computerChosen, this, &MainWindow::openComputer);
+    connect(mStart, &StartPage::announceWanted, mNearby, &Nearby::setAnnounced);
+    connect(mNearby, &Nearby::changed, this, [this]() {
+        QList<std::pair<QString, QString>> found;
+        for (const Nearby::Computer &computer : mNearby->computers()) {
+            found.append({computer.name, computer.address});
+        }
+        mStart->showNearby(found);
+    });
     if (RemoteHost::isPossible()) {
         connect(mStart, &StartPage::othersAllowed, mHost, &RemoteHost::setAllowed);
         auto show = [this]() { mStart->showOthers(mHost->isAllowed(), mHost->names()); };
@@ -231,6 +242,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     }
     mLoading = false;
     mStart->setFolder(saved.value("workingFolder"_L1).toString());
+#ifdef HAS_TERMINAL
+    mNearby->setLooking(!currentTab());
+#endif
     mSinceRefresh.start();
 }
 
@@ -468,6 +482,9 @@ void MainWindow::tabChanged()
         setWindowTitle(QStringLiteral(APP_NAME));
         mStart->find();
     }
+#ifdef HAS_TERMINAL
+    mNearby->setLooking(!tab && !mLoading);
+#endif
     if (!mLoading) {
         ActionLog::add(u"tab"_s, {{u"title"_s, tab ? tab->title() : u"Home"_s}});
     }

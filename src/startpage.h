@@ -25,6 +25,7 @@
 #include <QWidget>
 
 class QCheckBox;
+class QHBoxLayout;
 class QLabel;
 class QListWidget;
 class QPushButton;
@@ -43,6 +44,7 @@ public:
     const QList<RepoSetFile> &sets() const { return mSets; } // Those that were found
     void find(); // Again, in the background
     void showOthers(bool allowed, const QStringList &connected); // Other computers. Without this they can not be let in.
+    void showNearby(const QList<std::pair<QString, QString>> &computers); // The names and addresses of those in the same network
 
 signals:
     void addWanted();
@@ -50,7 +52,9 @@ signals:
     void chosen(const QString &file);
     void folderChosen(const QString &folder);
     void computerWanted();
+    void computerChosen(const QString &address);
     void othersAllowed(bool allowed);
+    void announceWanted(bool announce); // In the network
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -66,6 +70,9 @@ private:
     QListWidget *mList;
     QCheckBox *mOthers;
     QLabel *mOthersHint;
+    QPushButton *mAnnounce;
+    QLabel *mNearbyTitle;
+    QHBoxLayout *mNearby;
     QCheckBox *mLog;
     QLabel *mLogSize;
     QPushButton *mClearLogs;

@@ -43,6 +43,7 @@ if(UNIX)
         src/chatpage.cpp src/chatpage.h
         src/chatpanel.cpp src/chatpanel.h
         src/filelink.cpp src/filelink.h
+        src/nearby.cpp src/nearby.h
         src/partsplitter.cpp src/partsplitter.h
         src/remotehost.cpp src/remotehost.h
         src/remotelink.cpp src/remotelink.h

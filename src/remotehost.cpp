@@ -141,6 +141,7 @@ void RemoteHost::setAllowed(bool allowed)
     } else {
         disconnectAll();
     }
+    emit changed();
 }
 
 QStringList RemoteHost::names() const

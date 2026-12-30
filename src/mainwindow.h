@@ -29,6 +29,7 @@
 
 class QStackedWidget;
 class QToolButton;
+class Nearby;
 class PageTab;
 class RemoteHost;
 class StartPage;
@@ -51,7 +52,8 @@ public:
     void openFolders(const QStringList &folders, bool offerMore = true); // Such as their other worktrees
     void openFile(const QString &file);
     void openComputer(const QString &address); // Its terminals, see RemoteTab
-    RemoteHost *host() const { return mHost; } // Nothing on Windows
+    RemoteHost *host() const { return mHost; } // Nothing on Windows, as the next one
+    Nearby *nearby() const { return mNearby; }
     PageTab *openPage(const QString &file); // Also when it has a list of repositories
 
     QList<Workspace *> workspaces() const; // The tabs with repositories
@@ -103,6 +105,7 @@ private:
     QStackedWidget *mPages;
     StartPage *mStart;
     RemoteHost *mHost = nullptr;
+    Nearby *mNearby = nullptr;
     Commands mAddCommands{this}; // What a new tab can be
     Commands mCommands{this}; // After those of the tab in the menu
     QAction *mNormalSize;

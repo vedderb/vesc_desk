@@ -21,6 +21,7 @@
 #include "agentserver.h"
 #include "config.h"
 #include "mainwindow.h"
+#include "nearby.h"
 #include "remotehost.h"
 #include "remotetab.h"
 #include "tabbar.h"
@@ -31,6 +32,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QUdpSocket>
 
 using namespace Qt::StringLiterals;
 
@@ -122,6 +124,64 @@ private slots:
         state.setValue("address"_L1, u"desk"_s);
         state.sync();
         QVERIFY(RemoteTab::addressIn(state.fileName()).isEmpty());
+    }
+
+    // Home lists the computers that want to be found, and only then
+    void nearby()
+    {
+        constexpr quint16 port = 47654; // Not the one of the user
+        const QHostAddress here(QHostAddress::LocalHost);
+        Nearby work(nullptr, port), other(nullptr, port);
+        work.targets = {here};
+        other.setLooking(true);
+        QTest::qWait(100);
+        QVERIFY(!work.isAnnounced() && other.computers().isEmpty());
+        work.setAnnounced(true);
+        QTRY_COMPARE(other.computers().size(), 1);
+        QCOMPARE(other.computers()[0].name, QSysInfo::machineHostName());
+        QVERIFY(other.computers()[0].address.endsWith("@127.0.0.1"_L1));
+        QVERIFY(!other.computers()[0].address.startsWith(u'@'));
+
+        // What others can send
+        QUdpSocket socket;
+        for (const QByteArray &bytes : {"x"_ba, "{}"_ba, "{\"repowatch\":\"1\",\"name\":\"bad\",\"user\":\"-oProxyCommand=x\"}"_ba,
+                                        "{\"repowatch\":\"2\",\"name\":\"bad\",\"user\":\"a@b\"}"_ba, "{\"repowatch\":\"3\",\"name\":\"\",\"user\":\"a\"}"_ba}) {
+            socket.writeDatagram(bytes, here, port);
+        }
+        for (int i = 0; i < 20; i++) {
+            socket.writeDatagram("{\"repowatch\":\"n" + QByteArray::number(i) + "\",\"name\":\"many\",\"user\":\"a\"}", here, port);
+        }
+        QTRY_COMPARE(other.computers().size(), 8);
+        QVERIFY(std::none_of(other.computers().cbegin(), other.computers().cend(), [](const auto &one) { return one.name == "bad"_L1; }));
+
+        work.setAnnounced(false);
+        QTRY_VERIFY_WITH_TIMEOUT(other.computers().isEmpty(), 12000);
+        other.setLooking(false);
+        work.setAnnounced(true);
+        QTest::qWait(200);
+        QVERIFY(other.computers().isEmpty());
+    }
+
+    // It is off until the user turns it on, and goes off with the switch for other computers
+    void nearbyAtHome()
+    {
+        auto button = [this](const QString &text) {
+            const QList<QPushButton *> all = mMain->findChildren<QPushButton *>();
+            const auto found = std::find_if(all.cbegin(), all.cend(), [&](const QPushButton *one) { return one->text() == text; });
+            return found == all.cend() ? nullptr : *found;
+        };
+        mMain->setCurrent(nullptr);
+        mMain->nearby()->targets = {QHostAddress(u"127.0.0.1"_s)};
+        QPushButton *show = button(u"Show in Network"_s);
+        QVERIFY(show && show->isVisible() && !show->isEnabled() && !mMain->nearby()->isAnnounced());
+        mMain->host()->setAllowed(true);
+        QVERIFY(!mMain->nearby()->isAnnounced());
+        QVERIFY(show->isEnabled());
+        show->click();
+        QVERIFY(mMain->nearby()->isAnnounced());
+        mMain->host()->setAllowed(false);
+        QVERIFY(!mMain->nearby()->isAnnounced() && !show->isEnabled() && !show->isChecked());
+        mMain->setCurrent(mMain->workspaces()[0]);
     }
 
     // Nothing reads from a connection that is being removed
