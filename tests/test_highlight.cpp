@@ -57,6 +57,10 @@ private slots:
             << QStringList{u"#include <a> // x"_s, u"int a = 0x1'0f; /* b"_s, u"c */ QString s(\"x\\\"y\"); // d"_s, u"foo('a');"_s}
             << u"[p:#include][s: <a> // x]\n[k:int] a = [n:0x1'0f]; [c:/* b]\n[c:c */] [t:QString] s([s:\"x\\\"y\"]); [c:// d]\n"
                "[f:foo]([s:'a']);"_s.replace(u" s("_s, u" [f:s]("_s);
+        QTest::newRow("long comment") << u"a.cpp"_s << QStringList{u"/*"_s, u"This is 1"_s, QString(), u"This for 2"_s, u"*/ int"_s}
+            << u"[c:/*]\n[c:This is 1]\n\n[c:This for 2]\n[c:*/] [k:int]"_s;
+        QTest::newRow("long string") << u"a.py"_s << QStringList{u"\"\"\"a"_s, QString(), u"for 1"_s, u"\"\"\" 1"_s}
+            << u"[s:\"\"\"a]\n\n[s:for 1]\n[s:\"\"\"] [n:1]"_s;
         QTest::newRow("indented define") << u"a.h"_s << QStringList{u"  #define X 1"_s} << u"  [p:#define] [t:X] [n:1]"_s;
         QTest::newRow("qml") << u"A.qml"_s << QStringList{u"Item { width: 3; property int a: `x"_s, u"y` }"_s}
             << u"[t:Item] { [K:width]: [n:3]; [k:property] [k:int] [K:a]: [s:`x]\n[s:y`] }"_s;

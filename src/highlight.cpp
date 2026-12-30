@@ -257,7 +257,7 @@ quint8 highlightCode(Language language, const Line &line, quint8 state)
         }
         pos++;
     }
-    return Normal;
+    return state; // Still in it when the whole line is in a comment or a string
 }
 
 quint8 highlightMarkdown(const Line &line, quint8 state)
