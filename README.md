@@ -100,7 +100,7 @@ them to an agent, with the lines that they are about.
 
 **Agents.** Turn on **Agents** in a tab to let programs such as Claude Code and Codex see what is open there and show you places.
 **Ask** sends what you write, with what is open or selected, to an agent that waits for it. **Copy for an Agent** puts the same in
-the clipboard for any other one, with how it can connect. Both say what you look at: the repository, the branch, what it is
+the clipboard for any other one, with how it can connect. You paste it there yourself, which the dialog tells you. Both say what you look at: the repository, the branch, what it is
 compared with, the file, the lines and the text that you selected.
 
 **Pictures** beside it lets them take pictures of this window too, so that you can say "this button looks wrong". It is off until

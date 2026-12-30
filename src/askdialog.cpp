@@ -34,6 +34,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QShortcut>
+#include <QStyle>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -54,12 +55,9 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
     mTo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     mSend = new QPushButton(tr("Send"));
     mSend->setToolTip(tr("Send it to the agent that is chosen at the left"));
-    mCopy = new QPushButton(tr("Copy for an Agent"));
-    mCopy->setToolTip(tr("Copies this with how to connect to this window, for any agent. This also turns on Agents."));
-    mHint = new QLabel(tr("Copy this and paste it into Claude Code, Codex or another agent."));
-    mHint->setToolTip(tr("No agent is connected to this tab and waits for you now.\n"
-                         "What you paste tells it what you want and how to connect. When it has done that,\n"
-                         "it is listed here and you can send to it without copying."));
+    mCopy = new QPushButton;
+    mHint = new QLabel;
+    mHint->setObjectName(u"askHint"_s);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
@@ -138,7 +136,11 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
 
     mWish->setPlainText(wish);
     mWish->moveCursor(QTextCursor::End);
-    connect(mWish, &QPlainTextEdit::textChanged, this, [this]() { emit wishChanged(mWish->toPlainText()); });
+    connect(mWish, &QPlainTextEdit::textChanged, this, [this]() {
+        emit wishChanged(mWish->toPlainText());
+        setCopied(false);
+    });
+    connect(mList, &QListWidget::itemChanged, this, [this]() { setCopied(false); });
     connect(this, &QDialog::accepted, this, [this]() { emit wishChanged(QString()); });
     connect(mSend, &QPushButton::clicked, this, &AskDialog::send);
     connect(mCopy, &QPushButton::clicked, this, &AskDialog::copy);
@@ -151,8 +153,8 @@ AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, c
     }
 #endif
     auto *enter = new QShortcut(Qt::CTRL | Qt::Key_Return, this);
-    connect(enter, &QShortcut::activated, this, [this]() { mTo->count() == 0 ? copy() : send(); });
-    updateWaiting();
+    connect(enter, &QShortcut::activated, this, [this]() { mCopied || mTo->count() == 0 ? copy() : send(); });
+    setCopied(false);
     mWish->setFocus();
 }
 
@@ -175,7 +177,11 @@ void AskDialog::updateWaiting()
     }
 #endif
     mTo->setCurrentIndex(std::max(0, mTo->findText(before)));
-    const bool any = mTo->count() > 0;
+    if (mCopied && mTo->count() > mKnown) {
+        mHint->setText(tr("An agent is connected now."));
+        mHint->setToolTip(QString());
+    }
+    const bool any = mTo->count() > 0 && !mCopied;
     mHint->setVisible(!any);
     mTo->setVisible(any);
     mSend->setVisible(any);
@@ -214,13 +220,33 @@ QString AskDialog::text() const
 }
 
 // The comments stay in the list, in case that they are needed again
-void AskDialog::markSent()
+void AskDialog::setCopied(bool copied)
+{
+    mCopied = copied;
+    if (copied) {
+        mHint->setText(tr("Copied, but not sent yet. Paste it into your agent."));
+        mHint->setToolTip(tr("It is in the clipboard. In a terminal Ctrl+Shift+V pastes it."));
+        mCopy->setText(tr("Close"));
+        mCopy->setToolTip(QString());
+    } else {
+        mHint->setText(tr("No agent is connected. Copy this and paste it into Claude Code, Codex or another one."));
+        mHint->setToolTip(tr("What you paste tells it what you want and how to connect. When it has done that,\n"
+                             "it is listed here and you can send to it without copying."));
+        mCopy->setText(tr("Copy for an Agent"));
+        mCopy->setToolTip(tr("Copies this with how to connect to this window, for any agent. This also turns on Agents."));
+    }
+    mHint->setProperty("marked", copied);
+    mHint->style()->polish(mHint);
+    updateWaiting();
+}
+
+void AskDialog::markSent(const QString &to)
 {
     int checked = 0;
     for (int i = 0; i < mList->count(); i++) {
         checked += mList->item(i)->checkState() == Qt::Checked;
     }
-    ActionLog::add(u"send"_s, {{u"places"_s, checked}, {u"letters"_s, text().size()}});
+    ActionLog::add(u"send"_s, {{u"to"_s, to}, {u"places"_s, checked}, {u"letters"_s, text().size()}});
     if (!mViewer) {
         return;
     }
@@ -254,18 +280,24 @@ bool AskDialog::sendTo(int index)
 
 void AskDialog::send()
 {
+    const QString name = mTo->currentText();
     if (sendTo(mTo->currentIndex())) {
-        markSent();
+        markSent(name);
         accept();
     }
 }
 
 void AskDialog::copy()
 {
+    if (mCopied) {
+        accept();
+        return;
+    }
     if (mAgents) {
         mAgents->setAllowed(true);
     }
     QGuiApplication::clipboard()->setText(mAgents ? text() + u'\n' + mAgents->connectText() : text());
-    markSent();
-    accept();
+    markSent(u"clipboard"_s);
+    mKnown = mTo->count();
+    setCopied(true);
 }

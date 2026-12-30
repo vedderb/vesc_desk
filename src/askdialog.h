@@ -58,7 +58,8 @@ private:
     bool sendTo(int index);
     void copy();
 
-    void markSent();
+    void markSent(const QString &to);
+    void setCopied(bool copied);
 
     QPointer<Agents> mAgents; // Can be nullptr as the viewer, and then it can only be copied
     QPointer<TerminalPanel> mTerminals; // nullptr where there are none
@@ -75,7 +76,9 @@ private:
     QComboBox *mTo;
     QPushButton *mSend;
     QPushButton *mCopy;
-    QLabel *mHint; // What to do when no agent waits
+    QLabel *mHint; // What to do when no agent waits, or after it was copied
+    int mKnown = 0; // How many could be chosen when it was copied
+    bool mCopied = false; // The user has to paste it, so the dialog stays to say that
 };
 
 #endif // ASKDIALOG_H

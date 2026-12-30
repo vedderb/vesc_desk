@@ -25,6 +25,7 @@
 #include "config.h"
 #include "workspace.h"
 #include "temprepo.h"
+#include <QLabel>
 #include <QSettings>
 #include <QCheckBox>
 #include <QClipboard>
@@ -212,8 +213,18 @@ private slots:
         AskDialog copy(mWindow->agents(), nullptr, viewer, {}, QString(), nullptr);
         copy.setAttribute(Qt::WA_DeleteOnClose, false);
         copy.findChild<QPlainTextEdit *>()->setPlainText(u"Make this faster"_s);
-        copy.findChildren<QPushButton *>().last()->click();
+        copy.show();
+        auto *button = copy.findChildren<QPushButton *>().last();
+        auto *hint = copy.findChild<QLabel *>(u"askHint"_s);
+        button->click();
         QVERIFY(mWindow->agents()->allowed()); // Copying it gives access
+        QVERIFY(copy.isVisible()); // It tells that nothing was sent, until the text is changed or it is closed
+        QVERIFY(hint->isVisible() && hint->text().contains(u"not sent"_s));
+        copy.findChild<QPlainTextEdit *>()->appendPlainText(u"Please"_s);
+        QVERIFY(!hint->text().contains(u"not sent"_s));
+        copy.findChild<QPlainTextEdit *>()->setPlainText(u"Make this faster"_s);
+        button->click();
+        QVERIFY(hint->text().contains(u"not sent"_s));
         QVERIFY(mWindow->findChildren<QCheckBox *>().size() > 0);
         const QString text = QGuiApplication::clipboard()->text();
         QVERIFY(text.startsWith(u"Make this faster\n\n"_s));
@@ -237,6 +248,9 @@ private slots:
         waiting.start(u"sh"_s, {u"-c"_s, program(u"wait"_s)});
         QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
         QCOMPARE(mWindow->agents()->waiting()[0].name, u"Tester in tree"_s);
+        QVERIFY(hint->text().contains(u"connected now"_s));
+        button->click();
+        QVERIFY(!copy.isVisible());
         AskDialog ask(mWindow->agents(), nullptr, viewer, {}, QString(), nullptr);
         ask.setAttribute(Qt::WA_DeleteOnClose, false);
         ask.findChild<QPlainTextEdit *>()->setPlainText(u"And å now?"_s);

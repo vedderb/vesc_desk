@@ -195,6 +195,8 @@ int main(int argc, char *argv[])
     ask.show();
     QTest::qWait(200);
     ask.grab().save(to + u"ask.png"_s);
+    ask.findChildren<QPushButton *>().last()->click();
+    ask.grab().save(to + u"ask-copied.png"_s);
 
     // A page and its text
     kettle.write(u"doc/boiling.md"_s, "# How long it takes to boil\n\nThe kettle heats with **2 kW**. How fast the water gets warm depends "

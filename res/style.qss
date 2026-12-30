@@ -113,4 +113,5 @@ QPushButton::menu-indicator { image: none; width: 0px; }
 #hint { color: @muted; }
 #terminals { background: @frame; }
 #terminalButton { padding: 1px 6px; }
+#askHint[marked="true"] { color: @accentText; font-weight: 500; }
 #terminalButton[marked="true"] { color: @accentText; }
