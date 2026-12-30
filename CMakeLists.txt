@@ -67,6 +67,8 @@ add_library(core STATIC
     src/agentserver.cpp src/agentserver.h
     src/startpage.cpp src/startpage.h
     src/repomodel.cpp src/repomodel.h
+    src/filesmodel.cpp src/filesmodel.h
+    src/filespanel.cpp src/filespanel.h
     src/reviewpanel.cpp src/reviewpanel.h
     src/textchanges.cpp src/textchanges.h
     src/diffview.cpp src/diffview.h

@@ -98,6 +98,10 @@ QSplitter::handle:hover { background: @accent; }
 #outline::item { padding: 1px 6px; border-left: 2px solid transparent; }
 #outline::item:selected { background: @card; color: @title; border-left: 2px solid @accent; }
 #modes QToolButton { background: @card; border: 1px solid @line; border-radius: 0px; padding: 0px 8px; }
+#listBar QPushButton { padding: 1px 6px; }
+#lists QPushButton { background: @card; border-radius: 0px; padding: 1px 7px; }
+#lists QPushButton:hover { background: @raised; }
+#lists QPushButton:checked { background: @accentDim; }
 #modes QToolButton:hover { background: @raised; }
 #page QToolButton:checked { background: @accentDim; color: @accentText; }
 #modes QToolButton:checked { background: @accentDim; color: @accentText; border-color: @accent; }

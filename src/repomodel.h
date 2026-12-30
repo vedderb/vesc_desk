@@ -100,6 +100,7 @@ struct RowPainter {
     void drawLeft(const QString &text, const QColor &color, const QFont &with, Qt::TextElideMode mode);
     void drawCounts(int added, int removed);
     void drawFile(const FileChange &file, bool strong, bool dotted, bool selected); // Without its age
+    void drawRepo(const Repo *repo);
     int ageWidth() const { return metrics.horizontalAdvance(QStringLiteral("000 min")); }
 
     QPainter *painter;
@@ -119,6 +120,8 @@ public:
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 };
 
+QString statusText(const FileChange &file); // Such as "New file"
+QString aboutRepo(const Repo *repo); // For a tooltip
 QString ageText(qint64 changed); // Such as "4 min"
 QString hoursText(int hours); // Such as "1 day"
 

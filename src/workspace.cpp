@@ -38,6 +38,7 @@
 #include <QRegularExpression>
 #include <QCryptographicHash>
 #include <QActionGroup>
+#include <QButtonGroup>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
@@ -51,6 +52,7 @@
 #include <QLabel>
 #include <QMenu>
 #include "dialogs.h"
+#include "filespanel.h"
 #include "listbar.h"
 #include "offerdialog.h"
 #include "placespanel.h"
@@ -134,8 +136,10 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
                 mReview->setRepo(repo);
             }
         }
-        setReviewing(true);
+        showList(Review);
         mDescriptionWanted = mSettings.value("describing"_L1).toBool(); // When the branch is known
+    } else if (mSettings.value("files"_L1).toBool()) {
+        showList(Files);
     }
     updateSymbols();
     updateFolders();
@@ -169,9 +173,24 @@ QWidget *Workspace::makeLeft()
     mFollow->setCheckable(true);
     mFollow->setToolTip(tr("Follow: go to the file that was just changed. This turns off when you select or scroll something (Ctrl+L)."));
 
-    mReviewButton = new QPushButton(tr("Review"));
-    mReviewButton->setCheckable(true);
-    mReviewButton->setToolTip(tr("The commits of a branch and what each one changed, with a description for the pull request (Ctrl+R)"));
+    auto *lists = new QWidget;
+    lists->setObjectName(u"lists"_s);
+    auto *listsLayout = new QHBoxLayout(lists);
+    listsLayout->setContentsMargins(0, 0, 0, 0);
+    listsLayout->setSpacing(0);
+    mLists = new QButtonGroup(this);
+    const QList<std::pair<QString, QString>> names{
+        {tr("Changes"), tr("The files that are different, and what changed in them")},
+        {tr("Files"), tr("All files in their folders, also those that did not change (Ctrl+O)")},
+        {tr("Review"), tr("The commits of a branch and what each one changed, with a description for the pull request (Ctrl+R)")}};
+    for (int i = 0; i < names.size(); i++) {
+        auto *button = new QPushButton(names[i].first);
+        button->setToolTip(names[i].second);
+        button->setCheckable(true);
+        button->setChecked(i == mList);
+        mLists->addButton(button, i);
+        listsLayout->addWidget(button);
+    }
 
     mTree = new RepoTree;
     mTree->setModel(&mModel);
@@ -203,18 +222,24 @@ QWidget *Workspace::makeLeft()
     auto *left = new QWidget;
     auto *leftLayout = new QVBoxLayout(left);
     auto *listBar = new ListBar({mFollow, mAllowAgents});
+    listBar->setObjectName(u"listBar"_s);
     auto *leftBar = new QHBoxLayout(listBar);
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(0);
     leftBar->setContentsMargins(4, 2, 4, 2);
     leftBar->setSpacing(4);
     leftBar->addWidget(add);
-    leftBar->addWidget(mReviewButton);
+    leftBar->addWidget(lists);
     leftBar->addWidget(mView);
     leftBar->addStretch();
-    leftBar->addWidget(mFollow); // Is not there in a review, and the others stay where they are then
+    leftBar->addWidget(mFollow);
     leftBar->addWidget(mAllowAgents);
     leftBar->addWidget(mAllowPictures);
+    for (QWidget *button : std::initializer_list<QWidget *>{mView, mFollow}) { // Not for all lists, but the others stay where they are
+        QSizePolicy policy = button->sizePolicy();
+        policy.setRetainSizeWhenHidden(true);
+        button->setSizePolicy(policy);
+    }
     leftLayout->addWidget(listBar);
     mFolders = new QWidget;
     mFolders->setObjectName(u"onlyFolders"_s);
@@ -224,6 +249,9 @@ QWidget *Workspace::makeLeft()
     folders->setSpacing(0);
     leftLayout->addWidget(mFolders);
     leftLayout->addWidget(mTree, 3);
+    mFiles = new FilesPanel(&mModel);
+    mFiles->hide();
+    leftLayout->addWidget(mFiles, 3);
     mReview = new ReviewPanel(&mModel);
     mReview->hide();
     leftLayout->addWidget(mReview, 3);
@@ -358,6 +386,10 @@ void Workspace::connectParts()
         auto *menu = new QMenu(this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         menu->setToolTipsVisible(true);
+        if (!path.isEmpty()) {
+            addShowInFiles(menu, mReview->repo(), path);
+            menu->addSeparator();
+        }
         addFolderActions(menu, mReview->repo(), path);
         menu->popup(pos);
     });
@@ -395,7 +427,15 @@ void Workspace::connectParts()
     });
     connect(mViewer, &Viewer::askClicked, this, &Workspace::ask);
     connect(mViewer, &Viewer::opened, this, &Workspace::hideDescription);
-    connect(mReviewButton, &QPushButton::toggled, this, &Workspace::setReviewing);
+    connect(mLists, &QButtonGroup::idClicked, this, [this](int id) { showList(List(id)); });
+    connect(mFiles, &FilesPanel::opened, this, [this](const Location &location, bool keep) {
+        userMoved();
+        mViewer->open(location, keep ? Viewer::Keep : Viewer::Preview);
+    });
+    connect(mFiles, &FilesPanel::changed, this, &Workspace::saveSoon);
+    connect(mFiles, &FilesPanel::menuWanted, this, [this](Repo *repo, const QString &path, bool isFolder, const QPoint &pos) {
+        path.isEmpty() ? showRepoMenu(repo, pos) : isFolder ? showFolderMenu(repo, path, pos) : showFileMenu(repo, path, pos);
+    });
     connect(mReview, &ReviewPanel::opened, this, [this](const Location &location) {
         userMoved();
         mViewer->open(location);
@@ -458,7 +498,8 @@ void Workspace::makeMenu()
 
     menu.startGroup(tr("This Tab"));
     menu.add(u"agent"_s, tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
-    menu.add(u"commits"_s, tr("Review Commits"), Qt::CTRL | Qt::Key_R, [this]() { mReviewButton->toggle(); });
+    menu.add(u"tabs"_s, tr("All Files"), Qt::CTRL | Qt::Key_O, [this]() { showList(mList == Files ? Changes : Files); });
+    menu.add(u"commits"_s, tr("Review Commits"), Qt::CTRL | Qt::Key_R, [this]() { showList(mList == Review ? Changes : Review); });
 #ifdef HAS_TERMINAL
     menu.add(u"terminal"_s, tr("Terminal"), Qt::Key_F12, [this]() { mTerminals->toggle(); });
 #endif
@@ -535,29 +576,28 @@ bool Workspace::hasAgents() const
     return !mAgents->waiting().isEmpty();
 }
 
-bool Workspace::isReviewing() const
+void Workspace::showList(List list)
 {
-    return mReviewButton->isChecked();
-}
-
-void Workspace::setReviewing(bool on)
-{
-    if (mReviewButton->isChecked() != on) {
-        mReviewButton->setChecked(on); // Comes back here
+    mLists->button(list)->setChecked(true);
+    if (list == mList) {
         return;
     }
+    const List before = std::exchange(mList, list);
+    const QList<QWidget *> widgets{mTree, mFiles, mReview};
     const QWidget *focus = QApplication::focusWidget();
-    const bool wasInList = focus && (focus == mTree || mReview->isAncestorOf(focus));
-    mReview->setVisible(on);
-    mTree->setVisible(!on);
-    mView->setVisible(!on);
-    mFollow->setVisible(!on);
-    setFocusProxy(on ? static_cast<QWidget *>(mReview) : mTree);
+    const bool wasInList = focus && (focus == widgets[before] || widgets[before]->isAncestorOf(focus));
+    widgets[before]->hide();
+    widgets[list]->show();
+    mView->setVisible(list != Review);
+    mFollow->setVisible(list == Changes);
+    setFocusProxy(widgets[list]);
     if (wasInList) {
         setFocus();
     }
-    if (on) {
+    if (list != Changes) {
         userMoved();
+    }
+    if (list == Review) {
         Repo *shown = mViewer->current().repo;
         if (!mReview->repo() && shown) {
             mReview->setRepo(shown);
@@ -799,6 +839,7 @@ void Workspace::loadSession()
     session.findOpen = mSettings.value("findOpen"_L1).toBool();
 
     mPlaces->load(mSettings, mModel.repos());
+    mFiles->load(mSettings);
     QList<Comment> comments;
     int none = -1;
     readList(u"comments"_s, none, [&](const Location &location) {
@@ -864,7 +905,9 @@ void Workspace::saveSession()
     }
     mSettings.endArray();
     mSettings.setValue("wish"_L1, mWish);
-    mSettings.setValue("reviewing"_L1, isReviewing());
+    mSettings.setValue("reviewing"_L1, mList == Review);
+    mSettings.setValue("files"_L1, mList == Files);
+    mFiles->save(mSettings);
     mSettings.setValue("reviewed"_L1, mReview->repo() ? mReview->repo()->path() : QString());
     mSettings.setValue("describing"_L1, mRight->currentWidget() != mViewer || mDescriptionWanted);
     mSettings.setValue("search"_L1, mSearchText);
@@ -1104,7 +1147,7 @@ Repo *Workspace::addRepo(const QString &path, const Compare &compare, bool expan
     repo->setColorIndex(color);
     connect(repo, &Repo::updated, this, &Workspace::repoUpdated);
     mModel.addRepo(repo);
-    if (isReviewing()) {
+    if (mList == Review) {
         mReview->updateRepos();
     }
     mTree->setExpanded(mModel.find(repo), expanded);
@@ -1225,7 +1268,8 @@ void Workspace::repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const
         bar->setValue(bar->value() + mTree->visualRect(anchor).top() - before);
     }
 
-    if (isReviewing()) {
+    mFiles->repoUpdated(repo);
+    if (mList == Review) {
         mReview->repoUpdated(repo);
         if (repo == mReview->repo()) {
             // Not while the user writes in the one that is there
@@ -1248,7 +1292,8 @@ void Workspace::selectCurrent()
 {
     const Location location = mViewer->current();
     selectInTree(location.repo, location.commit.isEmpty() ? location.path : QString(), false);
-    if (isReviewing() && mRight->currentWidget() == mViewer) {
+    mFiles->setCurrent(location);
+    if (mList == Review && mRight->currentWidget() == mViewer) {
         mReview->setCurrent(location);
     }
 }
@@ -1366,12 +1411,12 @@ void Workspace::addFolderActions(QMenu *menu, Repo *repo, const QString &path)
                     mViewer->setFolder(guarded, folder);
                 }
             });
-            only->setToolTip(tr("The list, all changes and the review only have what is in this folder"));
+            only->setToolTip(tr("The lists and all changes only have what is in this folder"));
         }
     }
     if (path.isEmpty()) {
         QMenu *folders = menu->addMenu(tr("Only One Folder"));
-        folders->menuAction()->setToolTip(tr("The list, all changes and the review only have what is in it"));
+        folders->menuAction()->setToolTip(tr("The lists and all changes only have what is in it"));
         mViewer->addFolders(folders, repo);
     } else if (!now.isEmpty()) {
         menu->addAction(tr("The Whole Repository"), this, [this, guarded = QPointer<Repo>(repo)]() {
@@ -1402,7 +1447,7 @@ void Workspace::updateFolders()
         color->setPixmap(colorIcon(repo->color()).pixmap(10, 10));
         auto *text = new QLabel(tr("%1: only %2").arg(repo->name(), folder));
         text->setTextFormat(Qt::PlainText);
-        text->setToolTip(plainTip(tr("The list, all changes and the review only have what is in\n%1")
+        text->setToolTip(plainTip(tr("The lists and all changes only have what is in\n%1")
                                   .arg(QDir::toNativeSeparators(repo->path() + u'/' + folder))));
         text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         auto *all = new QToolButton;
@@ -1442,14 +1487,16 @@ void Workspace::showListMenu()
     menu->setObjectName(u"view"_s);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->setToolTipsVisible(true);
-    addMenuTitle(menu, tr("Order"));
-    auto *orders = new QActionGroup(menu);
-    for (const bool byName : {false, true}) {
-        QAction *order = addMenuChoice(orders, byName ? tr("File Name") : tr("Latest Change First"), mModel.order().byName == byName);
-        connect(order, &QAction::triggered, this, [this, byName]() { setOrder({byName, mModel.order().olderHours}); });
+    if (mList == Changes) {
+        addMenuTitle(menu, tr("Order"));
+        auto *orders = new QActionGroup(menu);
+        for (const bool byName : {false, true}) {
+            QAction *order = addMenuChoice(orders, byName ? tr("File Name") : tr("Latest Change First"), mModel.order().byName == byName);
+            connect(order, &QAction::triggered, this, [this, byName]() { setOrder({byName, mModel.order().olderHours}); });
+        }
+        menu->addActions(orders->actions());
+        addAges(menu);
     }
-    menu->addActions(orders->actions());
-    addAges(menu);
     addMenuTitle(menu, tr("Files"));
     QAction *untracked = menu->addAction(tr("Also Those That Git Does Not Track"));
     untracked->setToolTip(tr("New files that were never added to git. Those that git ignores are never listed."));
@@ -1462,74 +1509,113 @@ void Workspace::showListMenu()
 void Workspace::showContextMenu(const QPoint &pos)
 {
     const QModelIndex index = mTree->indexAt(pos);
-    Repo *repo = mModel.repo(index);
-    if (!repo) {
-        return;
+    const QPoint where = mTree->viewport()->mapToGlobal(pos);
+    if (mModel.olderCount(index) > 0) {
+        auto *menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->setToolTipsVisible(true);
+        addAges(menu);
+        menu->popup(where);
+    } else if (const FileChange *file = mModel.file(index)) {
+        showFileMenu(mModel.repo(index), file->path, where);
+    } else if (Repo *repo = mModel.repo(index)) {
+        showRepoMenu(repo, where);
     }
+}
+
+void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
+{
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->setToolTipsVisible(true);
-    if (mModel.olderCount(index) > 0) {
-        addAges(menu);
-    } else if (const FileChange *file = mModel.file(index)) {
-        const QString path = repo->path() + u'/' + file->path;
-        const Location location{repo, file->path};
-        menu->addAction(tr("Open in a New Tab"), this, [this, location]() { mViewer->open(location, Viewer::Keep); });
-        if (isMarkdown(path) && QFileInfo::exists(path)) {
-            menu->addAction(tr("Open as Page"), this, [this, path]() { emit pageWanted(path); });
-        }
-        QAction *open = menu->addAction(tr("Open File"), this, [path]() {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-        });
-        open->setEnabled(QFileInfo::exists(path));
-        menu->addAction(tr("Copy Path"), this, [path]() {
-            QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path));
-        });
-        menu->addSeparator();
-        addFolderActions(menu, repo, file->path);
-    } else {
-        const int row = index.row();
-        QPointer<Repo> guarded(repo);
-#ifdef HAS_TERMINAL
-        menu->addAction(tr("Open Terminal"), this, [this, guarded]() {
-            if (guarded) {
-                mTerminals->openAt(guarded);
-            }
-        });
-        for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
-            QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
-                if (guarded) {
-                    mTerminals->startAgent(agent, guarded->path(), guarded->path());
-                }
-            });
-            start->setToolTip(tr("In a terminal, where it knows how to show you things in this window. Agents is turned on for it."));
-        }
-#endif
-        menu->addAction(tr("Open Folder"), this, [path = repo->path()]() {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-        });
-        menu->addAction(tr("Copy Path"), this, [path = repo->path()]() {
-            QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path));
-        });
-        menu->addAction(tr("Add Other Worktrees…"), this, [this, path = repo->path()]() { addFolders({path}); });
-        addFolderActions(menu, repo, QString());
-        menu->addSeparator();
-        const auto move = [this, guarded](int step) {
-            if (const int now = int(mModel.repos().indexOf(guarded)); now >= 0) {
-                mModel.moveRepo(now, now + step);
-                save();
-            }
-        };
-        QAction *up = menu->addAction(tr("Move Up"), this, [move]() { move(-1); });
-        QAction *down = menu->addAction(tr("Move Down"), this, [move]() { move(1); });
-        up->setEnabled(row > 0);
-        down->setEnabled(row < mModel.repos().size() - 1);
-        menu->addSeparator();
-        menu->addAction(tr("Remove from List"), this, [this, guarded]() {
-            if (guarded) {
-                removeRepo(guarded);
-            }
-        });
+    const QString path = repo->path() + u'/' + file;
+    const bool exists = QFileInfo::exists(path);
+    const Location location{repo, file, mList == Files};
+    menu->addAction(tr("Open in a New Tab"), this, [this, location]() { mViewer->open(location, Viewer::Keep); });
+    if (isMarkdown(path) && exists) {
+        menu->addAction(tr("Open as Page"), this, [this, path]() { emit pageWanted(path); });
     }
-    menu->popup(mTree->viewport()->mapToGlobal(pos));
+    if (mList != Files) {
+        addShowInFiles(menu, repo, file);
+    }
+    QAction *open = menu->addAction(tr("Open File"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+    open->setToolTip(tr("With the program that the system has for it"));
+    open->setEnabled(exists);
+    menu->addAction(tr("Copy Path"), this, [path]() { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
+    menu->addSeparator();
+    addFolderActions(menu, repo, file);
+    menu->popup(pos);
+}
+
+void Workspace::addShowInFiles(QMenu *menu, Repo *repo, const QString &file)
+{
+    QAction *action = menu->addAction(tr("Show in Files"), this, [this, location = Location{repo, file, true}]() {
+        mViewer->open(location);
+        showList(Files);
+    });
+    action->setToolTip(tr("The whole file as it is now, and what else is in its folder"));
+    action->setEnabled(QFileInfo::exists(repo->path() + u'/' + file));
+}
+
+void Workspace::showFolderMenu(Repo *repo, const QString &folder, const QPoint &pos)
+{
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setToolTipsVisible(true);
+    const QString path = repo->path() + u'/' + folder;
+    menu->addAction(tr("Open Folder"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+    menu->addAction(tr("Copy Path"), this, [path]() { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
+    menu->addSeparator();
+    addFolderActions(menu, repo, folder + u'/');
+    menu->popup(pos);
+}
+
+void Workspace::showRepoMenu(Repo *repo, const QPoint &pos)
+{
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setToolTipsVisible(true);
+    const int row = int(mModel.repos().indexOf(repo));
+    QPointer<Repo> guarded(repo);
+#ifdef HAS_TERMINAL
+    menu->addAction(tr("Open Terminal"), this, [this, guarded]() {
+        if (guarded) {
+            mTerminals->openAt(guarded);
+        }
+    });
+    for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
+        QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
+            if (guarded) {
+                mTerminals->startAgent(agent, guarded->path(), guarded->path());
+            }
+        });
+        start->setToolTip(tr("In a terminal, where it knows how to show you things in this window. Agents is turned on for it."));
+    }
+#endif
+    menu->addAction(tr("Open Folder"), this, [path = repo->path()]() {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    });
+    menu->addAction(tr("Copy Path"), this, [path = repo->path()]() {
+        QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path));
+    });
+    menu->addAction(tr("Add Other Worktrees…"), this, [this, path = repo->path()]() { addFolders({path}); });
+    addFolderActions(menu, repo, QString());
+    menu->addSeparator();
+    const auto move = [this, guarded](int step) {
+        if (const int now = int(mModel.repos().indexOf(guarded)); now >= 0) {
+            mModel.moveRepo(now, now + step);
+            save();
+        }
+    };
+    QAction *up = menu->addAction(tr("Move Up"), this, [move]() { move(-1); });
+    QAction *down = menu->addAction(tr("Move Down"), this, [move]() { move(1); });
+    up->setEnabled(row > 0);
+    down->setEnabled(row < mModel.repos().size() - 1);
+    menu->addSeparator();
+    menu->addAction(tr("Remove from List"), this, [this, guarded]() {
+        if (guarded) {
+            removeRepo(guarded);
+        }
+    });
+    menu->popup(pos);
 }

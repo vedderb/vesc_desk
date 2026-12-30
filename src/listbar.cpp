@@ -53,7 +53,7 @@ int ListBar::textWidth() const
 {
     int width = 0;
     for (int i = 0; i < mButtons.size(); i++) {
-        width += mButtons[i]->isHidden() ? 0 : mButtons[i]->fontMetrics().size(Qt::TextShowMnemonic, mTexts[i]).width();
+        width += mButtons[i]->fontMetrics().size(Qt::TextShowMnemonic, mTexts[i]).width();
     }
     return width;
 }

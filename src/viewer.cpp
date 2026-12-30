@@ -87,7 +87,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     connect(mPage, &QPushButton::clicked, this, [this]() { emit pageWanted(current().repo->path() + u'/' + current().path); });
     mFolder = new QPushButton;
     mFolder->setObjectName(u"folder"_s);
-    mFolder->setToolTip(tr("Click to see only one folder of the repository. The list, all changes and the review then only have what is in it.\n"
+    mFolder->setToolTip(tr("Click to see only one folder of the repository. The lists and all changes then only have what is in it.\n"
                            "For a folder further down, right-click a file that is in it."));
     mFolder->setFocusPolicy(Qt::NoFocus);
     connect(mFolder, &QPushButton::clicked, this, [this]() {

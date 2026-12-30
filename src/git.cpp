@@ -639,9 +639,13 @@ QList<Commit> listCommits(const QString &path, const QString &since, int most, c
     return commits;
 }
 
-QStringList listFiles(const QString &path, const CancelFlag &cancel)
+QStringList listFiles(const QString &path, const CancelFlag &cancel, bool untracked, bool *ok)
 {
-    const GitResult result = runGit(path, {u"ls-files"_s, u"-z"_s, u"--cached"_s, u"--others"_s, u"--exclude-standard"_s}, cancel);
+    const QStringList others = untracked ? QStringList{u"--others"_s, u"--exclude-standard"_s} : QStringList();
+    const GitResult result = runGit(path, QStringList{u"ls-files"_s, u"-z"_s, u"--cached"_s} + others, cancel);
+    if (ok) {
+        *ok = result.ok;
+    }
     QStringList files;
     for (qsizetype pos = 0; pos < result.out.size();) {
         const QString name = text(takeField(result.out, pos));

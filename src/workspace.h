@@ -32,6 +32,8 @@
 #include <functional>
 
 class CommentPanel;
+class FilesPanel;
+class QButtonGroup;
 class QLabel;
 class QMenu;
 class PageTab;
@@ -86,8 +88,13 @@ public:
     bool mayClose() override { return mayEnd(); }
     bool mayEnd() override;
     void zoomChanged() override;
-    bool isReviewing() const;
-    void setReviewing(bool on); // The commits and their description, instead of the files
+    enum List {
+        Changes, // The files that are different
+        Files, // All of them, in their folders
+        Review // The commits and their description
+    };
+    void showList(List list); // At the left
+    List list() const { return mList; }
     void showDescription();
     void ask(); // An agent, about what is open
     PageTab *description() const { return mDescription; } // When it is open
@@ -115,6 +122,10 @@ private:
     void selectInTree(Repo *repo, const QString &path, bool scroll);
     void selectCurrent(); // What the viewer shows
     void showContextMenu(const QPoint &pos);
+    void showFileMenu(Repo *repo, const QString &path, const QPoint &pos);
+    void addShowInFiles(QMenu *menu, Repo *repo, const QString &file);
+    void showFolderMenu(Repo *repo, const QString &path, const QPoint &pos);
+    void showRepoMenu(Repo *repo, const QPoint &pos);
     void showListMenu(); // What the list has, and in which order
     void addFolderActions(QMenu *menu, Repo *repo, const QString &path); // To see only the folders that a file is in
     void updateSymbols(); // In the colors of now
@@ -151,7 +162,9 @@ private:
     QTreeView *mTree;
     QPushButton *mView;
     QPushButton *mFollow;
-    QPushButton *mReviewButton;
+    List mList = Changes;
+    QButtonGroup *mLists;
+    FilesPanel *mFiles;
     ReviewPanel *mReview;
     QWidget *mFolders;
     QStackedWidget *mRight; // The viewer or the description

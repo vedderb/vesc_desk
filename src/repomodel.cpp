@@ -32,6 +32,8 @@ namespace {
 
 constexpr qint64 recentMs = 60000; // Files that changed less than this ago are marked
 
+} // namespace
+
 QString statusText(const FileChange &file)
 {
     switch (file.status) {
@@ -46,7 +48,17 @@ QString statusText(const FileChange &file)
     }
 }
 
-} // namespace
+QString aboutRepo(const Repo *repo)
+{
+    QString text = QDir::toNativeSeparators(repo->path()) + u'\n' + repo->place() + u" · "_s + repo->comparedWith();
+    if (!repo->about().isEmpty()) {
+        text += u'\n' + repo->about();
+    }
+    if (!repo->state().error.isEmpty()) {
+        text += u'\n' + repo->state().error;
+    }
+    return text;
+}
 
 QString ageText(qint64 changed)
 {
@@ -338,14 +350,7 @@ QVariant RepoModel::data(const QModelIndex &index, int role) const
             }
             return plainTip(text);
         }
-        QString text = QDir::toNativeSeparators(repo->path()) + u'\n' + repo->place()
-                       + u" · "_s + repo->comparedWith();
-        if (!repo->about().isEmpty()) {
-            text += u'\n' + repo->about();
-        }
-        if (!repo->state().error.isEmpty()) {
-            text += u'\n' + repo->state().error;
-        }
+        QString text = aboutRepo(repo);
         if (index.row() < 9) {
             text += u'\n' + tr("Ctrl+%1 goes here").arg(index.row() + 1);
         }
@@ -386,7 +391,7 @@ void RowPainter::drawRight(const QString &text, const QColor &color, int width)
     painter->setPen(color);
     painter->setFont(font);
     painter->drawText(rect, Qt::AlignRight | Qt::AlignVCenter, text);
-    rect.setRight(rect.right() - std::max(width, metrics.horizontalAdvance(text)));
+    rect.setRight(rect.right() - std::max(width, text.isEmpty() ? 0 : metrics.horizontalAdvance(text) + space));
 }
 
 void RowPainter::drawLeft(const QString &text, const QColor &color, const QFont &with, Qt::TextElideMode mode)
@@ -401,7 +406,7 @@ void RowPainter::drawLeft(const QString &text, const QColor &color, const QFont 
 
 void RowPainter::drawCounts(int added, int removed)
 {
-    const int width = metrics.horizontalAdvance(u"−0000"_s);
+    const int width = metrics.horizontalAdvance(u"−0000 "_s);
     drawRight(removed > 0 ? u"−%1"_s.arg(removed) : QString(), colors().removed, width);
     drawRight(added > 0 ? u"+%1"_s.arg(added) : QString(), colors().added, width);
 }
@@ -443,6 +448,53 @@ void RowPainter::drawFile(const FileChange &file, bool strong, bool dotted, bool
     }
 }
 
+void RowPainter::drawRepo(const Repo *repo)
+{
+    const Colors &c = colors();
+    const RepoState &state = repo->state();
+    if (!state.files.isEmpty()) {
+        int added = 0, removed = 0;
+        for (const FileChange &file : state.files) {
+            added += std::max(file.added, 0);
+            removed += std::max(file.removed, 0);
+        }
+        drawRight(ageText(state.files.first().changed), c.muted, ageWidth());
+        drawCounts(added, removed);
+        rect.setRight(rect.right() - 2 * space);
+        drawRight(QLocale().toString(state.fileCount), c.muted, 0);
+        rect.setRight(rect.right() - 2 * space);
+    }
+    const int chip = metrics.height() * 2 / 3;
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(repo->color());
+    painter->drawRoundedRect(QRectF(rect.left(), rect.center().y() - chip / 2.0 + 0.5, chip, chip), 3, 3);
+    rect.setLeft(rect.left() + chip + 2 * space);
+    drawLeft(repo->name(), state.missing ? c.muted : c.title, bold, Qt::ElideMiddle);
+    rect.setLeft(rect.left() + 2 * space);
+
+    // The branch is what tells worktrees apart, so it is easier to see than the rest
+    const bool failed = !state.error.isEmpty();
+    if (repo->hasState() && !failed && rect.width() > 6 * space) {
+        drawLeft(state.branch, c.info, font, Qt::ElideMiddle);
+        rect.setLeft(rect.left() + 2 * space);
+    }
+    QStringList parts;
+    if (!state.base.isEmpty()) {
+        parts.append(repo->comparedWith());
+    }
+    if (!state.operation.isEmpty()) {
+        parts.append(state.operation);
+    }
+    if (!state.project.isEmpty() && state.project != repo->name()) {
+        parts.append(state.project);
+    }
+    if (rect.width() > 6 * space) {
+        drawLeft(!repo->hasState() ? u"Reading…"_s : failed ? state.error : parts.join(u" · "_s),
+                 failed ? c.removed : c.muted, font, Qt::ElideRight);
+    }
+}
+
 QSize RepoDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
     int height = option.fontMetrics.height();
@@ -476,47 +528,6 @@ void RepoDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         rect.setLeft(rect.left() + row.metrics.height() / 3 + 2 * space);
         row.drawLeft(index.data().toString(), option.state & QStyle::State_MouseOver ? c.title : c.muted, row.font, Qt::ElideRight);
     } else if (repo) {
-        const RepoState &state = repo->state();
-        if (!state.files.isEmpty()) {
-            int added = 0, removed = 0;
-            for (const FileChange &file : state.files) {
-                added += std::max(file.added, 0);
-                removed += std::max(file.removed, 0);
-            }
-            row.drawRight(ageText(state.files.first().changed), c.muted, row.ageWidth());
-            row.drawCounts(added, removed);
-            rect.setRight(rect.right() - 2 * space);
-            row.drawRight(QLocale().toString(state.fileCount), c.muted, 0);
-            rect.setRight(rect.right() - 2 * space);
-        }
-        const int chip = row.metrics.height() * 2 / 3;
-        painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(repo->color());
-        painter->drawRoundedRect(QRectF(rect.left(), rect.center().y() - chip / 2.0 + 0.5, chip, chip), 3, 3);
-        rect.setLeft(rect.left() + chip + 2 * space);
-        row.drawLeft(repo->name(), state.missing ? c.muted : c.title, row.bold, Qt::ElideMiddle);
-        rect.setLeft(rect.left() + 2 * space);
-
-        // The branch is what tells worktrees apart, so it is easier to see than the rest
-        const bool failed = !state.error.isEmpty();
-        if (repo->hasState() && !failed && rect.width() > 6 * space) {
-            row.drawLeft(state.branch, c.info, row.font, Qt::ElideMiddle);
-            rect.setLeft(rect.left() + 2 * space);
-        }
-        QStringList parts;
-        if (!state.base.isEmpty()) {
-            parts.append(repo->comparedWith());
-        }
-        if (!state.operation.isEmpty()) {
-            parts.append(state.operation);
-        }
-        if (!state.project.isEmpty() && state.project != repo->name()) {
-            parts.append(state.project);
-        }
-        if (rect.width() > 6 * space) {
-            row.drawLeft(!repo->hasState() ? u"Reading…"_s : failed ? state.error : parts.join(u" · "_s),
-                     failed ? c.removed : c.muted, row.font, Qt::ElideRight);
-        }
+        row.drawRepo(repo);
     }
 }

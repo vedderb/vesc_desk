@@ -181,6 +181,9 @@ QList<DiffLine> readFile(const QString &path, DiffLine::Kind kind, int maxLines)
     if (info.isSymLink()) {
         return QList<DiffLine>{infoLine(u"Symbolic link"_s)} + linesOf(info.readSymLink().toUtf8(), kind, maxLines, false, 0);
     }
+    if (info.isDir()) { // Such as a submodule
+        return {infoLine(u"This is a folder. When it is a submodule, add it to the tab to see what is in it."_s)};
+    }
     QFile file(path);
     if (!info.isFile() || !file.open(QIODevice::ReadOnly)) {
         return {infoLine(info.exists() ? u"The file can not be read"_s : u"The file does not exist"_s)};

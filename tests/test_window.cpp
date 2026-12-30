@@ -27,6 +27,8 @@
 #include "mainmenu.h"
 #include "diffview.h"
 #include "config.h"
+#include "filespanel.h"
+#include "repomodel.h"
 #include "mainwindow.h"
 #include "placelabel.h"
 #include "temprepo.h"
@@ -551,6 +553,7 @@ private slots:
     // The window with its tabs, also when it is not closed as it should
     void remembers()
     {
+        applyTheme(false); // Or the buttons are larger, and the window has to be too
         TempRepo a(u"first"_s), b(u"second"_s), c(u"third"_s);
         a.write(u"a.txt"_s, "a\n");
         TempHome home;
@@ -825,7 +828,7 @@ private slots:
             repo.write(u"lib/b.txt"_s, "1\n2\nlater\n");
             QTRY_VERIFY(window.viewer()->view()->toPlainText().contains(u"later"_s));
 
-            window.setReviewing(true);
+            window.showList(Workspace::Review);
             const QAbstractItemModel *model = window.findChild<ReviewPanel *>()->findChild<RepoTree *>()->model();
             QTRY_COMPARE(model->rowCount(), 3);
             QCOMPARE(model->index(2, 0).data().toString(), u"Change a"_s);
@@ -1048,7 +1051,7 @@ private slots:
             window.show();
             Repo *one = window.addRepo(repo.path);
             QTRY_VERIFY(one->hasState());
-            window.setReviewing(true);
+            window.showList(Workspace::Review);
             auto *tree = window.findChild<ReviewPanel *>()->findChild<RepoTree *>();
             QVERIFY(tree->isVisible());
             const QAbstractItemModel *model = tree->model();
@@ -1123,11 +1126,11 @@ private slots:
         // After a restart
         Workspace window(settings);
         window.show();
-        QVERIFY(window.isReviewing());
+        QVERIFY(window.list() == Workspace::Review);
         QTRY_VERIFY(window.description() && window.description()->isVisible());
         QCOMPARE(window.description()->path(), file);
         QCOMPARE(window.description()->edit()->text(), u"Makes it faster"_s);
-        window.setReviewing(false);
+        window.showList(Workspace::Changes);
         QVERIFY(window.viewer()->isVisible());
 
         // A click on the repository goes to its changes from a commit, also when it is marked already
@@ -1138,6 +1141,113 @@ private slots:
         QCOMPARE(list->currentIndex(), row);
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(row).center());
         QVERIFY(window.viewer()->current().commit.isEmpty());
+    }
+
+    // All files in their folders, also those that did not change
+    void files()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"src/ui/window.cpp"_s, "int window;\n");
+        repo.write(u"src/ui/Button.cpp"_s, "int button;\n");
+        repo.write(u"src/main.cpp"_s, "int main;\n");
+        repo.write(u"doc/a.md"_s, "# A\n");
+        repo.write(u"README.md"_s, "# Read\n");
+        repo.write(u".gitignore"_s, "build/\n");
+        repo.commit("Start");
+        repo.write(u"build/out.txt"_s, "ignored\n");
+        repo.write(u"src/main.cpp"_s, "int main;\nint more;\n");
+        repo.write(u"src/new.cpp"_s, "int added;\n");
+        const QString settings = home.dir.path() + u"/files.repowatch"_s;
+        const auto treeOf = [](Workspace &window) { return window.findChild<FilesPanel *>()->findChild<RepoTree *>(); };
+        const auto rows = [](RepoTree *tree) { // Those that can be seen
+            QStringList names;
+            for (QModelIndex index = tree->model()->index(0, 0); index.isValid(); index = tree->indexBelow(index)) {
+                names.append(index.data().toString());
+            }
+            return names.join(u' ');
+        };
+        const auto click = [](RepoTree *tree, const QString &name) {
+            const auto found = tree->model()->match(tree->model()->index(0, 0), Qt::DisplayRole, name, 1, Qt::MatchExactly | Qt::MatchRecursive);
+            QVERIFY2(!found.isEmpty(), qPrintable(name));
+            QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(found[0]).center());
+        };
+        {
+            Workspace window(settings);
+            window.resize(900, 600);
+            QAbstractItemModelTester tester(treeOf(window)->model());
+            window.show();
+            Repo *one = window.addRepo(repo.path);
+            QTRY_VERIFY(one->hasState());
+            window.showChanges(one, u"src/main.cpp"_s);
+
+            // It goes to the file that is open
+            window.showList(Workspace::Files);
+            QVERIFY(!window.follow());
+            RepoTree *tree = treeOf(window);
+            QTRY_COMPARE(rows(tree), u"repo doc src ui main.cpp new.cpp .gitignore README.md"_s);
+            QTRY_COMPARE(tree->currentIndex().data().toString(), u"main.cpp"_s);
+            const auto *model = static_cast<const FilesModel *>(tree->model());
+            QCOMPARE(model->node(model->find(one, u"src"_s))->added, 2);
+            QCOMPARE(model->node(model->find(one, u"src/main.cpp"_s))->status, 'M');
+            QCOMPARE(model->node(model->find(one, u"src/new.cpp"_s))->status, '?');
+            QCOMPARE(model->node(model->find(one, u"README.md"_s))->status, 0);
+
+            // A click opens a folder or the whole file
+            click(tree, u"ui"_s);
+            QCOMPARE(rows(tree), u"repo doc src ui Button.cpp window.cpp main.cpp new.cpp .gitignore README.md"_s);
+            click(tree, u"window.cpp"_s);
+            QTRY_COMPARE(shown(window), u"int window;"_s);
+            QVERIFY(window.viewer()->current().wholeFile);
+            QCOMPARE(window.viewer()->keptTabs().size(), 0);
+            window.grab();
+
+            // The changes of the marked file are shown, and a click goes to all of it again
+            click(tree, u"main.cpp"_s);
+            window.viewer()->toggleWholeFile();
+            QVERIFY(!window.viewer()->current().wholeFile);
+            click(tree, u"main.cpp"_s);
+            QVERIFY(window.viewer()->current().wholeFile);
+
+            // Files come and go, and what the user closed stays closed
+            click(tree, u"src"_s);
+            repo.write(u"doc/b/c.md"_s, "# C\n");
+            QTRY_VERIFY(model->find(one, u"doc/b/c.md"_s).isValid());
+            QCOMPARE(rows(tree), u"repo doc src .gitignore README.md"_s);
+            QFile::remove(repo.path + u"/README.md"_s);
+            QTRY_VERIFY(!model->find(one, u"README.md"_s).isValid());
+            QFile::remove(repo.path + u"/doc/b/c.md"_s);
+            QTRY_VERIFY(!model->find(one, u"doc/b"_s).isValid());
+
+            // A file from somewhere else is shown in its folder
+            window.viewer()->open({one, u"src/ui/Button.cpp"_s, true});
+            QCOMPARE(tree->currentIndex().data().toString(), u"Button.cpp"_s);
+            QVERIFY(tree->isExpanded(model->find(one, u"src/ui"_s)));
+
+            // Only one folder
+            window.viewer()->setFolder(one, u"src/ui"_s);
+            QTRY_COMPARE(rows(tree), u"repo src ui Button.cpp window.cpp"_s);
+            window.viewer()->setFolder(one, QString());
+            QTRY_COMPARE(rows(tree), u"repo doc src ui Button.cpp window.cpp main.cpp new.cpp .gitignore"_s);
+            click(tree, u"doc"_s);
+
+            // Another repository, and the first one goes
+            TempRepo other(u"other"_s);
+            other.write(u"b.txt"_s, "b\n");
+            window.addRepo(other.path);
+            QTRY_VERIFY(rows(tree).endsWith(u".gitignore other"_s));
+            window.showList(Workspace::Changes);
+            QVERIFY(!tree->isVisible());
+            QVERIFY(window.findChild<QTreeView *>()->isVisible());
+            window.showList(Workspace::Files);
+            window.saveAll();
+        }
+        // After a restart
+        Workspace window(settings);
+        window.show();
+        QCOMPARE(window.list(), Workspace::Files);
+        QTRY_VERIFY(rows(treeOf(window)).startsWith(u"repo doc a.md src ui Button.cpp window.cpp main.cpp"_s));
+        QTRY_COMPARE(treeOf(window)->currentIndex().data().toString(), u"Button.cpp"_s);
     }
 
     // The sets on the Home tab open with the keyboard too

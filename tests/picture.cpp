@@ -64,6 +64,14 @@ int main(int argc, char *argv[])
     kettle.write(u"src/kettle.h"_s, "class Kettle\n{\n    void setOn(bool on);\n};\n");
     kettle.write(u"src/oldtimer.cpp"_s, QByteArray(24, '\n'));
     kettle.write(u"README.md"_s, "# Kettle\n\nBoils water.\n");
+    kettle.write(u"src/display/display.cpp"_s, "#include \"display.h\"\n#include \"kettle.h\"\n\nDisplay::Display(Kettle *kettle) : mKettle(kettle)\n{\n"
+                 "    connect(kettle, &Kettle::onChanged, this, &Display::update);\n}\n\n// Shows how warm the water is, or nothing when it is off\n"
+                 "void Display::update()\n{\n    if (!mKettle->isOn()) {\n        clear();\n        return;\n    }\n"
+                 "    drawText(QString::number(qRound(mKettle->temperature())) + \" °C\");\n}\n");
+    kettle.write(u"src/display/display.h"_s, "class Display\n{\n};\n");
+    kettle.write(u"src/display/fonts.cpp"_s, "int fonts;\n");
+    kettle.write(u"tools/flash.sh"_s, "make flash\n");
+    kettle.write(u"LICENSE"_s, "GPL\n");
     kettle.commit("First version");
     kettle.git({"worktree", "add", "-q", "-b", "whistle", "../kettle-whistle"});
     const QString tree = QDir::cleanPath(kettle.path + u"/../kettle-whistle"_s);
@@ -111,6 +119,15 @@ int main(int argc, char *argv[])
     QTest::qWait(2500);
     main.grab().save(to + u"window.png"_s);
 
+    // All files
+    window.showList(Workspace::Files);
+    window.viewer()->open({window.model()->repos()[0], u"src/display/display.cpp"_s, true});
+    QTest::qWait(500);
+    main.grab().save(to + u"files.png"_s);
+    window.showList(Workspace::Changes);
+    window.viewer()->goBack();
+    QTest::qWait(300);
+
     // The menus of the list and of what is compared with
     for (QPushButton *button : window.findChildren<QPushButton *>()) {
         const bool isView = button->accessibleName() == u"View"_s;
@@ -156,7 +173,7 @@ int main(int argc, char *argv[])
     }
 
     // The commits of a branch with the description
-    window.setReviewing(true);
+    window.showList(Workspace::Review);
     QTest::qWait(500);
     window.showDescription();
     if (window.description()) {
@@ -166,7 +183,7 @@ int main(int argc, char *argv[])
         QTest::qWait(700);
         main.grab().save(to + u"review.png"_s);
     }
-    window.setReviewing(false);
+    window.showList(Workspace::Changes);
     QTest::qWait(200);
 
     // A terminal in each repository

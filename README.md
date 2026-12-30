@@ -6,6 +6,7 @@ agents work in them.
 ![The changes of two worktrees](doc/window.png)
 
 - **All changes live**, from as many repositories and worktrees as you want, with what changed last first
+- **All other files** too, in their folders, to see a change together with what is around it
 - **One search** for files, lines and commits in all of them
 - **Review** of the commits on a branch, with a page for the text of the pull request
 - **Comments on lines** that are collected and sent to an agent together
@@ -51,17 +52,28 @@ When there is a newer program than the one that runs, a button at the top right 
 
 Ctrl+scroll, Ctrl++ and Ctrl+- make all text larger or smaller, and Ctrl+0 makes it normal again.
 
-### The list
+### Changes
 
-It has the changed files of each repository, with what changed last first. Click a file to see its changes, or a repository to
-see all of them after each other. With **Follow** on, it goes to the file that was just changed, until you select or scroll
-something yourself. **Whole File** shows the file as it is, with marks at what changed.
+The list at the left has the changed files of each repository, with what changed last first. Click a file to see its changes, or
+a repository to see all of them after each other. With **Follow** on, it goes to the file that was just changed, until you
+select or scroll something yourself. **Whole File** shows the file as it is, with marks at what changed.
 
 Files that did not change for a day are put away below a line such as **3 older files**. Click it to see them. The button with the
 sliders has how long that is, the order, and whether files that git does not track are in the list.
 
 Files that you click share one tab. Double-click or Ctrl+K keeps it open. Alt+Left goes back to where you were, also in another
 repository. The row above the text has the folder of the file: click it to open the folder, or right-click it to copy the path.
+
+### Files
+
+**Files** (Ctrl+O) has everything in the repositories in its folders, also what did not change. It goes to the file that is
+open, so it shows what is beside a change, and **Show in Files** in the right-click menu of the other lists does the same. Click
+a folder to open it, or a file to read all of it, with marks at what changed. Folders and files with changes have the number of
+lines beside them.
+
+What git ignores is not there. Submodules are repositories of their own, so add the folder of one to see what is in it.
+
+![All files of a repository](doc/files.png)
 
 ### What it is compared with
 
@@ -77,9 +89,9 @@ different between them. Nothing is checked out for it.
 
 ### Only one folder
 
-When a repository has many projects, click it to see all of its changes and choose the folder with the button **All Folders** above
-them. You can also right-click a file and choose **Only** with one of its folders. The list, the changes and the review then only
-have what is in that folder, and a line above the list says so until you close it.
+When a repository has many projects, click it to see all of its changes and choose the folder with the button **All Folders**
+above them. You can also right-click a file and choose **Only** with one of its folders. The three lists and the changes then
+only have what is in that folder, and a line above the list says so until you close it.
 
 ### Search
 

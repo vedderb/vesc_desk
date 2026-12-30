@@ -609,10 +609,36 @@ private slots:
         listFolders(repo.path, complete);
         listWorktrees(repo.path);
         listBranches(repo.path);
+        listFiles(repo.path);
         listCommits(repo.path, QString(), 10);
         listSubjects(repo.path);
         searchLines(repo.path, parseQuery(u"text"_s), true, {});
         QCOMPARE(snapshot(), before);
+    }
+
+    void allFiles()
+    {
+        TempRepo repo, inside(u"inside"_s);
+        inside.write(u"a.txt"_s, "a\n");
+        inside.commit();
+        repo.write(u"b/å b.txt"_s, "b\n");
+        repo.git({"-c", "protocol.file.allow=always", "submodule", "add", "-q", inside.path.toUtf8(), "lib"});
+        repo.commit();
+        repo.write(u"new.txt"_s, "new\n");
+        bool ok = false;
+        QCOMPARE(listFiles(repo.path, {}, false, &ok), QStringList({u".gitmodules"_s, u"b/å b.txt"_s, u"lib"_s}));
+        QVERIFY(ok);
+        QVERIFY(listFiles(repo.path).contains(u"new.txt"_s));
+        listFiles(repo.path + u"/none"_s, {}, true, &ok);
+        QVERIFY(!ok);
+
+        DiffRequest request;
+        request.path = repo.path;
+        request.file = u"lib"_s;
+        request.wholeFile = true;
+        const Diff diff = readDiff(request);
+        QCOMPARE(diff.lines.size(), 1);
+        QVERIFY(diff.lines[0].text.contains(u"submodule"_s));
     }
 };
 

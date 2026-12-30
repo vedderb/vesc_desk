@@ -144,7 +144,8 @@ struct Commit {
 // change something in it, with only those files.
 QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder = {}, const CancelFlag &cancel = {});
 
-QStringList listFiles(const QString &path, const CancelFlag &cancel = {}); // All of them that git does not ignore
+// All of them that git does not ignore, or only those that it tracks. ok is false when git could not do it.
+QStringList listFiles(const QString &path, const CancelFlag &cancel = {}, bool untracked = true, bool *ok = nullptr);
 
 // All folders that can have files that matter. Not those that git ignores and not other repositories inside this one.
 // complete is false when there are too many.
