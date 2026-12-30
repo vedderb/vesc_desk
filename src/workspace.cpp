@@ -192,6 +192,13 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     leftBar->addSpacing(6);
     leftBar->addWidget(mFollow);
     leftLayout->addLayout(leftBar);
+    mFolders = new QWidget;
+    mFolders->setObjectName(u"onlyFolders"_s);
+    mFolders->setAttribute(Qt::WA_StyledBackground);
+    auto *folders = new QVBoxLayout(mFolders);
+    folders->setContentsMargins(6, 1, 2, 1);
+    folders->setSpacing(0);
+    leftLayout->addWidget(mFolders);
     leftLayout->addWidget(mTree, 3);
     mReview = new ReviewPanel(&mModel);
     mReview->hide();
@@ -246,7 +253,17 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     connect(mViewer, &Viewer::currentChanged, this, &Workspace::saveSoon);
     connect(mViewer, &Viewer::sessionChanged, this, &Workspace::saveSoon);
     connect(mSplitter, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
-    connect(mViewer, &Viewer::compareChanged, this, &Workspace::save);
+    connect(mViewer, &Viewer::compareChanged, this, [this]() {
+        updateFolders();
+        save();
+    });
+    connect(mReview, &ReviewPanel::menuWanted, this, [this](const QString &path, const QPoint &pos) {
+        auto *menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->setToolTipsVisible(true);
+        addFolderActions(menu, mReview->repo(), path);
+        menu->popup(pos);
+    });
     connect(mTree, &QTreeView::pressed, this, [this](const QModelIndex &index) {
         if (mModel.olderCount(index) == 0) {
             userMoved();
@@ -379,6 +396,7 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
         setReviewing(true);
         mDescriptionWanted = mSettings.value("describing"_L1).toBool(); // When the branch is known
     }
+    updateFolders();
     updateAgents();
     // A click on a button does not take the keyboard, or the next space would press it again. The Tab key still goes there.
     for (auto *button : findChildren<QAbstractButton *>()) {
@@ -810,7 +828,7 @@ void Workspace::load()
     for (int i = 0; i < count; i++) {
         mSettings.setArrayIndex(i);
         const Compare compare{mSettings.value("wholeBranch"_L1, true).toBool(), mSettings.value("base"_L1).toString(),
-                              mSettings.value("direct"_L1, false).toBool(), mUntracked};
+                              mSettings.value("direct"_L1, false).toBool(), mUntracked, mSettings.value("folder"_L1).toString()};
         Repo *repo = addRepo(mSettings.value("path"_L1).toString(), compare, mSettings.value("expanded"_L1, true).toBool());
         repo->setColorIndex(mSettings.value("color"_L1, i).toInt());
         mModel.setOlderShown(repo, mSettings.value("olderShown"_L1, false).toBool());
@@ -965,6 +983,7 @@ void Workspace::save()
         mSettings.setValue("wholeBranch"_L1, repo->compare().wholeBranch);
         mSettings.setValue("base"_L1, repo->compare().base);
         mSettings.setValue("direct"_L1, repo->compare().direct);
+        mSettings.setValue("folder"_L1, repo->compare().folder);
         mSettings.setValue("olderShown"_L1, mModel.isOlderShown(mModel.repos()[i]));
         mSettings.setValue("expanded"_L1, mTree->isExpanded(mModel.index(i, 0)));
         mSettings.setValue("color"_L1, repo->colorIndex());
@@ -1011,6 +1030,7 @@ void Workspace::colorsChanged()
     mTerminals->colorsChanged();
 #endif
     mView->setIcon(symbolIcon(u"sliders"_s));
+    updateFolders();
     if (mDescription) {
         mDescription->colorsChanged();
     }
@@ -1266,6 +1286,7 @@ void Workspace::removeRepo(Repo *repo)
         hideDescription();
     }
     mReview->updateRepos();
+    updateFolders();
     selectCurrent();
     delete repo;
     emit titleChanged();
@@ -1420,6 +1441,73 @@ void Workspace::setUntracked(bool untracked)
     save();
 }
 
+void Workspace::addFolderActions(QMenu *menu, Repo *repo, const QString &path)
+{
+    const QString &now = repo->compare().folder;
+    for (QString folder = path.section(u'/', 0, -2); !folder.isEmpty(); folder = folder.section(u'/', 0, -2)) {
+        if (folder != now) {
+            QAction *only = menu->addAction(tr("Only %1").arg(QString(folder).replace(u'&', "&&"_L1)), this,
+                                            [this, folder, guarded = QPointer<Repo>(repo)]() {
+                if (guarded) {
+                    mViewer->setFolder(guarded, folder);
+                }
+            });
+            only->setToolTip(tr("The list, all changes and the review only have what is in this folder"));
+        }
+    }
+    if (path.isEmpty()) {
+        mViewer->addFolders(menu, repo);
+    } else if (!now.isEmpty()) {
+        menu->addAction(tr("The Whole Repository"), this, [this, guarded = QPointer<Repo>(repo)]() {
+            if (guarded) {
+                mViewer->setFolder(guarded, QString());
+            }
+        });
+    }
+}
+
+void Workspace::updateFolders()
+{
+    while (QLayoutItem *item = mFolders->layout()->takeAt(0)) {
+        item->widget()->hide();
+        item->widget()->deleteLater(); // It can be the one that was clicked
+        delete item;
+    }
+    for (Repo *repo : mModel.repos()) {
+        const QString folder = repo->compare().folder;
+        if (folder.isEmpty()) {
+            continue;
+        }
+        auto *row = new QWidget;
+        auto *layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(6);
+        auto *color = new QLabel;
+        color->setPixmap(colorIcon(repo->color()).pixmap(10, 10));
+        auto *text = new QLabel(tr("%1: only %2").arg(repo->name(), folder));
+        text->setTextFormat(Qt::PlainText);
+        text->setToolTip(tr("The list, all changes and the review only have what is in\n%1")
+                         .arg(QDir::toNativeSeparators(repo->path() + u'/' + folder)));
+        text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        auto *all = new QToolButton;
+        all->setIcon(symbolIcon(u"close"_s));
+        all->setAutoRaise(true);
+        all->setFocusPolicy(Qt::TabFocus);
+        all->setToolTip(tr("Show the whole repository again"));
+        all->setAccessibleName(tr("The Whole Repository"));
+        connect(all, &QToolButton::clicked, this, [this, guarded = QPointer<Repo>(repo)]() {
+            if (guarded) {
+                mViewer->setFolder(guarded, QString());
+            }
+        });
+        layout->addWidget(color);
+        layout->addWidget(text, 1);
+        layout->addWidget(all);
+        mFolders->layout()->addWidget(row);
+    }
+    mFolders->setVisible(mFolders->layout()->count() > 0);
+}
+
 void Workspace::addAges(QMenu *menu)
 {
     addMenuTitle(menu, tr("Put Away as Older"), tr("Files that did not change for this long are below a line that you can open"));
@@ -1464,6 +1552,7 @@ void Workspace::showContextMenu(const QPoint &pos)
     }
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setToolTipsVisible(true);
     if (mModel.olderCount(index) > 0) {
         addAges(menu);
     } else if (const FileChange *file = mModel.file(index)) {
@@ -1480,6 +1569,8 @@ void Workspace::showContextMenu(const QPoint &pos)
         menu->addAction(tr("Copy Path"), this, [path]() {
             QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path));
         });
+        menu->addSeparator();
+        addFolderActions(menu, repo, file->path);
     } else {
         const int row = index.row();
         QPointer<Repo> guarded(repo);
@@ -1497,6 +1588,7 @@ void Workspace::showContextMenu(const QPoint &pos)
             QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path));
         });
         menu->addAction(tr("Add Other Worktrees…"), this, [this, path = repo->path()]() { addFolders({path}); });
+        addFolderActions(menu, repo, QString());
         menu->addSeparator();
         QAction *up = menu->addAction(tr("Move Up"), this, [this, row]() { mModel.moveRepo(row, row - 1); save(); });
         QAction *down = menu->addAction(tr("Move Down"), this, [this, row]() { mModel.moveRepo(row, row + 1); save(); });

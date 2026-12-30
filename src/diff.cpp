@@ -245,11 +245,15 @@ Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
                        u"--end-of-options"_s, request.commit, u"--"_s};
     if (!request.file.isEmpty()) {
         args.append(request.file);
+    } else if (!request.folder.isEmpty()) {
+        args.append(request.folder);
     }
     const GitResult result = runGit(request.path, args, cancel, maxBytes);
     const qsizetype end = result.out.indexOf('\0');
     if (!result.ok || end < 0) {
-        diff.error = result.ok ? u"%1 is not a commit, or does not change this file"_s.arg(request.commit) : result.error;
+        diff.error = !result.ok ? result.error : request.file.isEmpty() && !request.folder.isEmpty()
+                     ? u"%1 changes nothing in %2"_s.arg(request.commit, request.folder)
+                     : u"%1 is not a commit, or does not change this file"_s.arg(request.commit);
         return diff;
     }
     const auto head = result.out.left(end).trimmed().split('\n');

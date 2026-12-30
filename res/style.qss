@@ -100,7 +100,7 @@ QSplitter::handle:hover { background: @accent; }
 #modes QToolButton:hover { background: @raised; }
 #page QToolButton:checked { background: @accentDim; color: @accentText; }
 #modes QToolButton:checked { background: @accentDim; color: @accentText; border-color: @accent; }
-#asked, #newer { background: @accentDim; }
+#asked, #newer, #onlyFolders { background: @accentDim; }
 #placesTitle { background: @noteLine; color: #19181c; font-weight: 500; padding: 2px 8px; }
 #commentsTitle { background: @card; color: @title; font-weight: 500; padding: 2px 8px; }
 #commentBox { background: @raised; border: 1px solid @accent; border-radius: 8px; }

@@ -96,6 +96,12 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
     layout->addLayout(bar);
     layout->addWidget(mTree, 1);
 
+    mTree->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mTree, &QTreeView::customContextMenuRequested, this, [this](const QPoint &pos) {
+        if (mRepo) {
+            emit menuWanted(mTree->indexAt(pos).data(FileRole).toString(), mTree->viewport()->mapToGlobal(pos));
+        }
+    });
     connect(mRepos, &QComboBox::activated, this, [this](int index) {
         setRepo(mModel->repos().value(index));
         emit opened({mRepo});
@@ -172,8 +178,8 @@ void ReviewPanel::read()
     }
     mReading = true;
     const QString since = mRepo->state().base.isEmpty() ? QString() : mRepo->state().against;
-    mPool.start([this, repo = mRepo, path = mRepo->path(), since]() {
-        const QList<Commit> commits = listCommits(path, since, since.isEmpty() ? mostLatest : mostCommits);
+    mPool.start([this, repo = mRepo, path = mRepo->path(), folder = mRepo->compare().folder, since]() {
+        const QList<Commit> commits = listCommits(path, since, since.isEmpty() ? mostLatest : mostCommits, folder);
         QMetaObject::invokeMethod(this, [this, repo, commits]() {
             mReading = false;
             if (repo && repo == mRepo) {
@@ -293,6 +299,9 @@ QString ReviewPanel::about() const
     QString text = u"  It is the description of the pull request for the branch %1 in %2"_s.arg(state.branch, mRepo->path());
     if (!state.base.isEmpty()) {
         text += u", which goes to %1.\n  Its commits: %2log %3..HEAD\n  All that it changes: %2diff %3 HEAD"_s.arg(state.base, git, state.against.left(12));
+    }
+    if (const QString &folder = mRepo->compare().folder; !folder.isEmpty()) {
+        text += u"\n  The user only looks at the folder %1 of it now"_s.arg(folder);
     }
     return text + u'\n';
 }

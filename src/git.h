@@ -61,6 +61,7 @@ struct Compare {
     QString base = {}; // Branch, tag or commit. Empty when it is found automatically.
     bool direct = false; // With the base as it is now, and not with where this branch left it
     bool untracked = true; // Also the files that git does not track
+    QString folder = {}; // Only what is in it, relative to the repository. Empty for everything.
 
     bool operator==(const Compare &) const = default;
 };
@@ -76,6 +77,7 @@ struct RepoState {
     QString against; // The commit that the files are compared with
     QList<FileChange> files; // What changed last is first
     int fileCount = 0; // Can be more than there are in files
+    QList<FileChange> others; // Those outside of the folder that was asked for, which are in none of the above
 
     static constexpr int maxFiles = 2000;
 };
@@ -133,8 +135,9 @@ struct Commit {
 
     bool operator==(const Commit &) const = default;
 };
-// Those since another commit, or just the latest ones without it. The newest is first.
-QList<Commit> listCommits(const QString &path, const QString &since, int most);
+// Those since another commit, or just the latest ones without it. The newest is first. With a folder only those that
+// change something in it, with only those files.
+QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder = {});
 
 QStringList listFiles(const QString &path); // All of them that git does not ignore
 

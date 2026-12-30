@@ -110,6 +110,8 @@ private:
     void selectCurrent(); // What the viewer shows
     void showContextMenu(const QPoint &pos);
     void showListMenu(); // What the list has, and in which order
+    void addFolderActions(QMenu *menu, Repo *repo, const QString &path); // To see only the folders that a file is in
+    void updateFolders(); // The rows that say which repositories only show one
     void addAges(QMenu *menu); // After which files are older ones
     void setOrder(const ListOrder &order);
     void setUntracked(bool untracked);
@@ -146,6 +148,7 @@ private:
     QCheckBox *mFollow;
     QPushButton *mReviewButton;
     ReviewPanel *mReview;
+    QWidget *mFolders;
     QStackedWidget *mRight; // The viewer or the description
     PageTab *mDescription = nullptr;
     bool mDescriptionWanted = false; // As soon as the branch is known

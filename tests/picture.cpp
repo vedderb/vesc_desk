@@ -119,6 +119,20 @@ int main(int argc, char *argv[])
         }
     }
 
+    // Only one folder, with the menu for it
+    {
+        QMenu menu;
+        window.viewer()->addFolders(&menu, window.model()->repos()[0]);
+        menu.findChild<QMenu *>(u"folders"_s)->grab().save(to + u"menu-folders.png"_s);
+        window.viewer()->setFolder(window.model()->repos()[0], u"src"_s);
+        window.showChanges(window.model()->repos()[0], QString());
+        QTest::qWait(500);
+        main.grab().save(to + u"folder.png"_s);
+        window.viewer()->setFolder(window.model()->repos()[0], QString());
+        window.viewer()->goBack();
+        QTest::qWait(500);
+    }
+
     // The menu of the window, drawn where it is
     if (QToolButton *button = main.findChild<QToolButton *>(u"menu"_s)) {
         button->click();

@@ -201,7 +201,7 @@ SearchDialog::SearchDialog(const QList<Repo *> &repos, const Repo *current, cons
         mCurrentRepo = repo == current ? int(mRepos.size()) : mCurrentRepo;
         mRepos.append(repo);
         Source source;
-        for (const FileChange &file : repo->state().files) {
+        for (const FileChange &file : repo->state().files + repo->state().others) {
             source.changed.insert(file.path, file.changed);
             source.files.append(file.path);
         }

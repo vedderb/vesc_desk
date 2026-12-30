@@ -302,7 +302,8 @@ void StateReader::countLines(const QString &path, FileChange &file)
 
 bool StateReader::read(const QString &path, const Compare &compare, RepoState &state, const CancelFlag &cancel)
 {
-    const QString settings = u"%1\n%2%3%4\n%5"_s.arg(path).arg(compare.wholeBranch).arg(compare.direct).arg(compare.untracked).arg(compare.base);
+    const QString settings = (QStringList{path, QString::number(compare.wholeBranch), QString::number(compare.direct),
+                                            QString::number(compare.untracked), compare.base, compare.folder}).join(u'\n');
     if (settings != mSettings) {
         *this = StateReader();
         mSettings = settings;
@@ -452,9 +453,19 @@ bool StateReader::read(const QString &path, const Compare &compare, RepoState &s
     std::sort(state.files.begin(), state.files.end(), [](const FileChange &a, const FileChange &b) {
         return a.changed != b.changed ? a.changed > b.changed : a.path < b.path;
     });
+    if (!compare.folder.isEmpty()) {
+        const QString start = compare.folder + u'/';
+        const auto outside = std::stable_partition(state.files.begin(), state.files.end(), [&](const FileChange &file) {
+            return file.path.startsWith(start) || file.oldPath.startsWith(start) || file.path == compare.folder; // Or a submodule
+        });
+        state.others = QList<FileChange>(outside, state.files.end());
+        state.files.erase(outside, state.files.end());
+    }
     state.fileCount = int(state.files.size());
-    if (state.files.size() > RepoState::maxFiles) {
-        state.files.resize(RepoState::maxFiles);
+    for (QList<FileChange> *list : {&state.files, &state.others}) {
+        if (list->size() > RepoState::maxFiles) {
+            list->resize(RepoState::maxFiles);
+        }
     }
 
     QSet<QString> counted;
@@ -519,12 +530,13 @@ QList<Branch> listBranches(const QString &path)
     return branches;
 }
 
-QList<Commit> listCommits(const QString &path, const QString &since, int most)
+QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder)
 {
     const QByteArray start("\x01");
-    const GitResult result = runGit(path, {u"log"_s, u"-n%1"_s.arg(most), u"--raw"_s, u"--numstat"_s, u"-z"_s, u"-M"_s, u"--no-ext-diff"_s,
+    const GitResult result = runGit(path, QStringList{u"log"_s, u"-n%1"_s.arg(most), u"--raw"_s, u"--numstat"_s, u"-z"_s, u"-M"_s, u"--no-ext-diff"_s,
                                            u"--no-textconv"_s, u"--diff-merges=first-parent"_s, u"--format=format:%x01%h%x00%an%x00%ct%x00%B%x00"_s,
-                                           since.isEmpty() ? u"HEAD"_s : since + u"..HEAD"_s, u"--"_s});
+                                           since.isEmpty() ? u"HEAD"_s : since + u"..HEAD"_s, u"--"_s}
+                                    + (folder.isEmpty() ? QStringList() : QStringList{folder}));
     QList<Commit> commits;
     QHash<QString, FileChange> files;
     auto finish = [&]() {

@@ -49,6 +49,7 @@ struct DiffRequest {
     QList<FileChange> files;
     bool withHeaders = false; // A line with the name before each file. The files are then in the order of their names.
 
+    QString folder = {}; // Only what is in it, for a commit
     QString file = {}; // Only this one, needed for the next two
     bool wholeFile = false; // The file as it is and not its changes
     QString commit = {}; // The changes or the file in this commit, and not those that are there now

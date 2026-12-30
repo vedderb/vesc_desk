@@ -516,7 +516,8 @@ void Viewer::updateHeader()
     const QString commit = live ? QString() : tr("commit %1").arg(location.commit.left(12));
     const QString place = repo->place(!live); // The button has the branch
     const bool hasFile = !location.path.isEmpty();
-    mPlace->setPlace({repo->color(), repo->name(), hasFile ? location.path : live ? tr("All changes") : commit, repo->path(),
+    const QString &folder = repo->compare().folder;
+    mPlace->setPlace({repo->color(), repo->name(), hasFile ? location.path : (live ? tr("All changes") : commit) + (folder.isEmpty() ? QString() : tr(" in %1").arg(folder)), repo->path(),
                       (live || !hasFile ? QString() : commit + u" · "_s)
                       + (place.startsWith(repo->name() + u" · "_s) ? place.mid(repo->name().size() + 3) : place == repo->name() ? QString() : place),
                       repo->path() + (hasFile ? u'/' + location.path : QString())});
@@ -683,6 +684,8 @@ void Viewer::repoUpdated(Repo *repo)
                 || mShownFile != (file ? *file : FileChange())) {
             startDiff();
         }
+    } else if (location.path.isEmpty() && repo->compare().folder != mShownFolder) {
+        startDiff();
     }
 }
 
@@ -723,6 +726,7 @@ void Viewer::startDiff()
     DiffRequest request;
     request.path = location.repo->path();
     request.against = location.repo->state().against;
+    request.folder = location.repo->compare().folder;
     request.file = location.path;
     request.wholeFile = location.wholeFile;
     request.commit = location.commit;
@@ -740,6 +744,7 @@ void Viewer::startDiff()
         }
     }
     mShownAgainst = request.against;
+    mShownFolder = request.folder;
 
     mRunning = true;
     mAgain = false;
@@ -770,7 +775,7 @@ void Viewer::diffDone(int target, const Diff &diff)
         if (diff.lines.isEmpty()) {
             const QString error = location.repo->state().error;
             mView->clearDiff(!diff.error.isEmpty() ? diff.error : !error.isEmpty() ? error
-                             : location.path.isEmpty() ? tr("No changes")
+                             : location.path.isEmpty() ? (mShownFolder.isEmpty() ? tr("No changes") : tr("No changes in %1").arg(mShownFolder))
                                                        : tr("No changes. Whole File shows what is in it."));
         } else if (mScrollToFile.startsWith("line "_L1)) {
             const int number = mScrollToFile.mid(5).toInt();
@@ -812,6 +817,55 @@ void Viewer::showBases()
             }
         }, Qt::QueuedConnection);
     });
+}
+
+void Viewer::setFolder(Repo *repo, const QString &folder)
+{
+    Compare compare = repo->compare();
+    compare.folder = folder;
+    repo->setCompare(compare);
+    ActionLog::add(u"folder"_s, {{u"repository"_s, repo->path()}, {u"folder"_s, folder}});
+    updateHeader();
+    emit compareChanged();
+}
+
+void Viewer::addFolders(QMenu *menu, Repo *repo)
+{
+    constexpr int maxFolders = 30;
+    const QString &now = repo->compare().folder;
+    QStringList folders; // At the top of the repository, with what changed last first
+    QHash<QString, int> counts;
+    QList<FileChange> files = repo->state().files + repo->state().others;
+    std::stable_sort(files.begin(), files.end(), [](const FileChange &a, const FileChange &b) { return a.changed > b.changed; });
+    for (const FileChange &file : std::as_const(files)) {
+        const QString folder = file.path.section(u'/', 0, 0);
+        if (folder != file.path && counts[folder]++ == 0 && folders.size() < maxFolders) {
+            folders.append(folder);
+        }
+    }
+    if (!now.isEmpty() && !folders.contains(now)) {
+        folders.prepend(now);
+    }
+
+    QMenu *inside = menu->addMenu(tr("Only One Folder"));
+    inside->setObjectName(u"folders"_s);
+    inside->setEnabled(!folders.isEmpty());
+    inside->menuAction()->setToolTip(tr("The list, all changes and the review only have what is in it.\n"
+                                        "For a folder further down, right-click a file that is in it."));
+    auto *choices = new QActionGroup(inside);
+    auto add = [&](const QString &text, const QString &folder) {
+        connect(addMenuChoice(choices, text, folder == now), &QAction::triggered, this, [this, folder, guarded = QPointer<Repo>(repo)]() {
+            if (guarded) {
+                setFolder(guarded, folder);
+            }
+        });
+    };
+    add(tr("The Whole Repository"), QString());
+    for (const QString &folder : std::as_const(folders)) {
+        const int count = counts.value(folder);
+        add(QString(folder).replace(u'&', "&&"_L1) + (count > 0 ? u'\t' + QString::number(count) : QString()), folder);
+    }
+    inside->addActions(choices->actions());
 }
 
 void Viewer::showBaseMenu(Repo *shown, const QList<Branch> &branches)
@@ -863,6 +917,7 @@ void Viewer::showBaseMenu(Repo *shown, const QList<Branch> &branches)
         }
     });
     menu->addSeparator();
+    addFolders(menu, repo);
     QAction *direct = menu->addAction(tr("Also What Is New in the Other One"), this, [now, choose](bool on) {
         Compare compare = now;
         compare.direct = on;

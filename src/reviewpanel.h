@@ -52,6 +52,7 @@ public:
     QString about() const; // The branch and its commits, for an agent
 
 signals:
+    void menuWanted(const QString &path, const QPoint &pos); // For a file, or the repository without one
     void opened(const Location &location);
     void descriptionWanted();
     void repoChanged();

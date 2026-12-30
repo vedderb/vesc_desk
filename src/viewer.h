@@ -30,6 +30,7 @@
 
 class CommentBox;
 class DiffView;
+class QMenu;
 class QCheckBox;
 class QLineEdit;
 class QPushButton;
@@ -91,6 +92,8 @@ public:
     void colorsChanged();
     void repoUpdated(Repo *repo);
     void repoRemoved(Repo *repo); // Before it is gone
+    void setFolder(Repo *repo, const QString &folder); // Shows only what is in it, or everything when it is empty
+    void addFolders(QMenu *menu, Repo *repo); // A menu in it to choose one
     void scrollToChange(const QString &path); // For following: to what changes with the next update
 
 signals:
@@ -142,6 +145,7 @@ private:
     QThreadPool mPool;
     FileChange mShownFile; // As it was when it was read
     QString mShownAgainst;
+    QString mShownFolder;
     int mTarget = 0; // Counts up each time something else is shown
     int mTargetInView = -1; // The one that the text in the view belongs to
     int mRunningTarget = -1; // The one that is being read

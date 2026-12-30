@@ -206,6 +206,69 @@ private slots:
         QCOMPARE(file(state, u"new.txt"_s).status, '-');
     }
 
+    // Only what is in one folder. The rest is known, as it can be open.
+    void oneFolder()
+    {
+        TempRepo repo;
+        repo.write(u"app/a.txt"_s, "a\n");
+        repo.write(u"app two/b.txt"_s, "b\n");
+        repo.write(u"moved.txt"_s, "1\n2\n3\n4\n5\n");
+        repo.commit();
+        repo.git({"checkout", "-q", "-b", "work"});
+        repo.write(u"app/a.txt"_s, "a\na\n");
+        repo.write(u"app two/b.txt"_s, "b\nb\n");
+        repo.commit("Both");
+        repo.write(u"app two/b.txt"_s, "b\nb\nb\n");
+        repo.commit("Only two");
+        repo.git({"mv", "moved.txt", "app/moved.txt"});
+        repo.write(u"app/new.txt"_s, "1\n");
+        repo.write(u"new.txt"_s, "1\n");
+        Compare compare;
+        compare.folder = u"app"_s;
+        StateReader reader;
+        RepoState state;
+        QVERIFY(reader.read(repo.path, compare, state));
+        QStringList names;
+        for (const FileChange &one : std::as_const(state.files)) {
+            names.append(one.path);
+        }
+        names.sort();
+        QCOMPARE(names, QStringList({u"app/a.txt"_s, u"app/moved.txt"_s, u"app/new.txt"_s}));
+        QCOMPARE(state.fileCount, 3);
+        QCOMPARE(state.others.size(), 2);
+
+        // A change outside of it is still noticed
+        repo.write(u"new.txt"_s, "1\n2\n");
+        QVERIFY(reader.read(repo.path, compare, state));
+
+        QList<Commit> commits = listCommits(repo.path, state.against, 10, u"app"_s);
+        QCOMPARE(commits.size(), 1);
+        QCOMPARE(commits[0].subject, u"Both"_s);
+        QCOMPARE(commits[0].files.size(), 1);
+        QCOMPARE(commits[0].files[0].path, u"app/a.txt"_s);
+        commits = listCommits(repo.path, state.against, 10);
+        QCOMPARE(commits.size(), 2);
+
+        DiffRequest request;
+        request.path = repo.path;
+        request.commit = commits[1].hash;
+        request.folder = u"app"_s;
+        QString text;
+        Diff diff = readDiff(request);
+        for (const DiffLine &line : std::as_const(diff.lines)) {
+            text += line.text + u'\n';
+        }
+        QVERIFY(text.contains(u"Both"_s) && text.contains(u"app/a.txt"_s));
+        QVERIFY(!text.contains(u"b.txt"_s));
+        request.commit = commits[0].hash;
+        QVERIFY(readDiff(request).error.contains(u"changes nothing in app"_s));
+
+        compare.folder.clear();
+        QVERIFY(reader.read(repo.path, compare, state));
+        QCOMPARE(state.fileCount, 5);
+        QVERIFY(state.others.isEmpty());
+    }
+
     // The local main can be older than the one on the remote that the branch was made from
     void closestBase()
     {

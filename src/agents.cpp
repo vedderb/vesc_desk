@@ -350,17 +350,20 @@ QString Agents::describe(const Location &location)
     const Repo *repo = location.repo;
     const RepoState &state = repo->state();
     const QString git = u"git -C %1 "_s.arg(shellQuoted(repo->path()));
-    const QString file = location.path.isEmpty() ? QString() : u" -- "_s + shellQuoted(location.path);
+    const QString folder = location.path.isEmpty() ? repo->compare().folder : QString();
+    const QString inFolder = folder.isEmpty() ? QString() : u" in the folder %1"_s.arg(folder);
+    const QString file = location.path.isEmpty() && folder.isEmpty() ? QString()
+                         : u" -- "_s + shellQuoted(folder.isEmpty() ? location.path : folder);
     QString text = u"- "_s + repo->path() + (location.path.isEmpty() ? QString() : u'/' + location.path)
                    + lineRange(location.firstLine, location.lastLine) + u"\n  "_s;
     QString command;
     if (!location.commit.isEmpty()) {
-        text += (location.wholeFile ? u"as it was in commit %1"_s : u"the changes in commit %1"_s).arg(location.commit);
+        text += (location.wholeFile ? u"as it was in commit %1"_s : u"the changes in commit %1"_s).arg(location.commit) + inFolder;
         command = location.wholeFile ? QString() : u"show "_s + location.commit + file;
     } else if (location.wholeFile) {
         text += u"the whole file as it is now"_s;
     } else {
-        text += location.path.isEmpty() ? u"all changes"_s : u"its changes"_s;
+        text += location.path.isEmpty() ? u"all changes"_s + inFolder : u"its changes"_s;
         if (state.base.isEmpty()) {
             text += u" compared with the last commit"_s;
         } else if (repo->compare().direct) {
@@ -409,7 +412,7 @@ QString Agents::status() const
     for (const Repo *repo : mWorkspace->model()->repos()) {
         const RepoState &state = repo->state();
         text += u"- %1, branch %2, %3 changed files%4\n"_s.arg(repo->path(), state.branch).arg(state.fileCount)
-                .arg(u' ' + repo->comparedWith());
+                .arg(u' ' + repo->comparedWith() + (repo->compare().folder.isEmpty() ? QString() : u", only in the folder "_s + repo->compare().folder));
         text += repo->about().isEmpty() ? QString() : u"  what it is: %1\n"_s.arg(repo->about());
     }
     return text;

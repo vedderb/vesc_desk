@@ -388,7 +388,7 @@ private slots:
                 action->trigger();
             }
         }
-        QCOMPARE(names.filter(QRegularExpression(u"."_s)).size(), 6); // The last commit, automatically, main, other, Other… and both ways
+        QCOMPARE(names.filter(QRegularExpression(u"."_s)).size(), 7); // The last commit, automatically, main, other, Other…, folders and both ways
         QTRY_COMPARE(tree->state().base, u"other"_s);
         QCOMPARE(tree->comparedWith(), u"since other"_s);
     }
@@ -719,6 +719,81 @@ private slots:
     }
 
     // The commits of a branch, and the description of its pull request
+    void oneFolder()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"app/ui/a.txt"_s, "1\n");
+        repo.write(u"lib/b.txt"_s, "1\n");
+        repo.commit("Start");
+        repo.git({"checkout", "-q", "-b", "work"});
+        repo.write(u"app/ui/a.txt"_s, "1\n2\n");
+        repo.commit("Change a");
+        repo.write(u"lib/b.txt"_s, "1\n2\n");
+        repo.commit("Change b");
+        const QString settings = home.dir.path() + u"/folder.repowatch"_s;
+        auto close = [](Workspace &window) {
+            const auto buttons = window.findChildren<QToolButton *>();
+            for (QToolButton *button : buttons) {
+                if (button->accessibleName() == "The Whole Repository"_L1 && button->isVisible()) {
+                    return button;
+                }
+            }
+            return static_cast<QToolButton *>(nullptr);
+        };
+        {
+            Workspace window(settings);
+            window.show();
+            Repo *one = window.addRepo(repo.path);
+            QTRY_COMPARE(one->state().fileCount, 2);
+            QVERIFY(!close(window));
+            window.showChanges(one, QString());
+            QTRY_VERIFY(window.viewer()->view()->toPlainText().contains(u"lib/b.txt"_s));
+
+            // The menu has the folders with changes
+            QMenu menu;
+            window.viewer()->addFolders(&menu, one);
+            QMenu *folders = menu.findChild<QMenu *>(u"folders"_s);
+            QCOMPARE(folders->actions().size(), 3);
+            for (QAction *action : folders->actions()) {
+                if (action->text().startsWith(u"app"_s)) {
+                    action->trigger();
+                }
+            }
+            QCOMPARE(one->compare().folder, u"app"_s);
+            QVERIFY(close(window));
+            QTRY_COMPARE(one->state().fileCount, 1);
+            QTRY_VERIFY(!window.viewer()->view()->toPlainText().contains(u"lib/b.txt"_s));
+            QVERIFY(window.viewer()->view()->toPlainText().contains(u"app/ui/a.txt"_s));
+            const QString text = Agents::describe(window.viewer()->current());
+            QVERIFY(text.contains(u"all changes in the folder app since"_s));
+            QVERIFY(text.contains(u" -- app\n"_s));
+
+            // A file outside of it can be open and is still up to date
+            window.showChanges(one, u"lib/b.txt"_s);
+            QTRY_VERIFY(window.viewer()->view()->toPlainText().contains(u"2"_s));
+            repo.write(u"lib/b.txt"_s, "1\n2\nlater\n");
+            QTRY_VERIFY(window.viewer()->view()->toPlainText().contains(u"later"_s));
+
+            window.setReviewing(true);
+            const QAbstractItemModel *model = window.findChild<ReviewPanel *>()->findChild<RepoTree *>()->model();
+            QTRY_COMPARE(model->rowCount(), 3);
+            QCOMPARE(model->index(2, 0).data().toString(), u"Change a"_s);
+            QVERIFY(close(window));
+            window.saveAll();
+        }
+        Workspace again(settings);
+        again.show();
+        Repo *one = again.model()->repos()[0];
+        QCOMPARE(one->compare().folder, u"app"_s);
+        QTRY_COMPARE(one->state().fileCount, 1);
+        close(again)->click();
+        QVERIFY(one->compare().folder.isEmpty());
+        QVERIFY(!close(again));
+        const QAbstractItemModel *model = again.findChild<ReviewPanel *>()->findChild<RepoTree *>()->model();
+        QTRY_COMPARE(model->rowCount(), 4);
+    }
+
     void review()
     {
         TempHome home;

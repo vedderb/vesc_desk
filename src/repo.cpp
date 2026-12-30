@@ -50,9 +50,11 @@ Repo::~Repo()
 
 const FileChange *Repo::file(const QString &path) const
 {
-    for (const FileChange &file : mState.files) {
-        if (file.path == path) {
-            return &file;
+    for (const QList<FileChange> *list : {&mState.files, &mState.others}) {
+        for (const FileChange &file : *list) {
+            if (file.path == path) {
+                return &file;
+            }
         }
     }
     return nullptr;
