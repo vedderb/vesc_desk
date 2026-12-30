@@ -39,6 +39,7 @@ public:
     ~Shell() override;
 
     bool start(const QString &folder, QSize cells, const QStringList &command = {}); // Without a command the shell of the user
+    void setTab(const QString &id) { mTab = id; } // For agents that are started in it
     bool isStarted() const { return mTerminal >= 0; }
     QString error() const { return mProcess ? mProcess->errorString() : QString(); }
 
@@ -67,6 +68,7 @@ private:
     qint64 mShell = 0; // Its process, 0 when it is not running
     QTimer mEndTimer;
     int mTerminal = -1; // Our end of it
+    QString mTab;
     QString mFolder; // Where it was started
     QByteArray mToWrite; // When the program does not read
     QSocketNotifier *mReadable = nullptr;

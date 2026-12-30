@@ -18,6 +18,7 @@
     */
 
 #include "codingagents.h"
+#include "agentclient.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -91,6 +92,14 @@ AgentSession findAgent(qint64 process)
         processes += QString::fromLatin1(readFile(folder + u"/task/"_s + processes[i] + u"/children"_s)).split(u' ', Qt::SkipEmptyParts);
     }
     return AgentSession();
+}
+
+QString startCommand(const QString &agent)
+{
+    const QString guide = u"$(%1 guide)"_s.arg(shellQuoted(programPath()));
+    // Codex has nothing documented that only adds to its instructions, so it is the first message
+    return agent == "claude"_L1 ? u"claude --append-system-prompt \"%1\""_s.arg(guide)
+                                : u"codex \"%1 Only say that you are ready.\""_s.arg(guide);
 }
 
 QString resumeCommand(const AgentSession &session)

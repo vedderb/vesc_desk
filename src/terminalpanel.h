@@ -62,6 +62,8 @@ public:
     void setOpen(bool open, bool takeFocus = true);
     void toggle(); // With the keyboard: also goes to the terminal when it is open already
     void openAt(const Repo *repo);
+    void startAgent(const QString &agent, const QString &repo, const QString &folder); // claude or codex, in a terminal that is not used
+    void setTab(const QString &id) { mTab = id; } // Before load
     void colorsChanged();
 
     struct Program {
@@ -80,6 +82,7 @@ public:
 signals:
     void changed(); // What is saved
     void programsChanged();
+    void agentStarted(); // By the user, who wants it to use this window
     void fileWanted(const QString &path, int line); // 0 for no line
     void closed(); // The focus has to go somewhere else
 
@@ -92,6 +95,7 @@ private:
         QString program;
         AgentSession session = {}; // Of the agent that runs in it, or that goes on when it is started
         QDeadlineTimer resuming = QDeadlineTimer(0); // Until then the session stays, also when no agent is seen
+        QString toRun = {}; // When the shell is there
         bool isUsed = false; // Something was typed in it, so it is not known what is at the prompt
         QString writtenBy = {}; // The agent that wrote what is at the prompt, until the user does something with it
     };
@@ -105,7 +109,8 @@ private:
     QString updateSession(Page &page); // The agent that runs in it now
     void openLink(const Terminal *terminal, const QString &link);
     int find(const Terminal *terminal) const;
-    bool isUntouched(const Page &page) const; // The user did not type in it and can not be about to
+    void showAgents();
+    bool isUntouched(const Page &page) const; // The user did not type in it and nothing runs in it
     int barHeight() const;
 
     const RepoModel *mModel;
@@ -114,7 +119,9 @@ private:
     QLabel *mSummary; // What runs while they can not be seen
     TabBar *mTabs;
     QToolButton *mAdd;
+    QToolButton *mAgent;
     QToolButton *mReset;
+    QString mTab;
     QStackedWidget *mStack;
     QList<Page> mPages; // As the tabs
     QVariantAnimation mSlide;

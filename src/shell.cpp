@@ -188,7 +188,9 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
     });
     mProcess->setProcessChannelMode(QProcess::ForwardedChannels);
     mProcess->setInputChannelMode(QProcess::ForwardedInputChannel);
-    mProcess->setProcessEnvironment(environment());
+    QProcessEnvironment env = environment();
+    env.insert(u"REPOWATCH_TAB"_s, mTab); // See runAgentCommand()
+    mProcess->setProcessEnvironment(env);
     mFolder = QFileInfo(folder).isDir() ? folder : QDir::homePath();
     mProcess->setWorkingDirectory(mFolder);
     connect(mProcess, &QProcess::finished, this, [this]() {

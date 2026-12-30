@@ -123,6 +123,10 @@ they wrote. When you close the tab or RepoWatch the programs end too, after a qu
 each in its own terminal. They start when you see that terminal, so that many of them do not take memory at once. When it is not known which
 session it was, the latest one of the folder is used.
 
+**To start Claude Code or Codex** in one, click the star beside **+**, or right-click a repository and choose **Start Claude** or
+**Start Codex**. It is told how to show you things in this window, and **Agents** is turned on for it, so you can ask it to show you
+the changes in a folder or where something is. They have to be installed.
+
 They run what other Linux terminals do, also Claude Code, Codex and editors such as vim. **Ask** can send to an agent that runs in
 one: the text is written there, and you press Enter. Agents can write a command in a terminal too when **Agents** is on. It says who
 wrote it, and it only runs when you press Enter, so read it first.

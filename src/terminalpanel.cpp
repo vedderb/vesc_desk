@@ -23,6 +23,7 @@
 #include "repo.h"
 #include "repomodel.h"
 #include "shell.h"
+#include "symbols.h"
 #include "tabbar.h"
 #include "terminal.h"
 #include "theme.h"
@@ -31,6 +32,7 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QSettings>
@@ -107,6 +109,10 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
     mAdd = new QToolButton;
     mAdd->setText(u"+"_s);
     mAdd->setToolTip(tr("Another terminal in the folder of this one (Ctrl+Shift+T)"));
+    mAgent = new QToolButton;
+    mAgent->setIcon(symbolIcon(u"agent"_s));
+    mAgent->setAccessibleName(tr("Start an Agent"));
+    mAgent->setToolTip(tr("Start Claude or Codex in the folder of this terminal. It knows how to show you things in this window,\nand Agents is turned on for it."));
     mReset = new QToolButton;
     mReset->setText(tr("One per Repository"));
     mReset->setToolTip(tr("Close the others, so that each repository has one terminal"));
@@ -117,6 +123,7 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
     bar->addWidget(mButton);
     bar->addWidget(mTabs);
     bar->addWidget(mAdd);
+    bar->addWidget(mAgent);
     bar->addWidget(mSummary, 1);
     bar->addStretch();
     bar->addWidget(mReset);
@@ -132,6 +139,7 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : QWidget(
 
     connect(mButton, &QToolButton::clicked, this, [this]() { setOpen(!mOpen); });
     connect(mAdd, &QToolButton::clicked, this, &TerminalPanel::addBeside);
+    connect(mAgent, &QToolButton::clicked, this, &TerminalPanel::showAgents);
     connect(mReset, &QToolButton::clicked, this, &TerminalPanel::reset);
     connect(mTabs, &QTabBar::currentChanged, this, &TerminalPanel::currentChanged);
     connect(mTabs, &QTabBar::tabBarClicked, this, [this]() {
@@ -205,6 +213,7 @@ void TerminalPanel::add(const QString &repo, const QString &folder, int at)
     const int index = at < 0 ? int(mPages.size()) : at;
     auto *terminal = new Terminal;
     auto *shell = new Shell(this);
+    shell->setTab(mTab);
     terminal->setIsInShell([shell]() { return shell->isInFront(); });
     connect(shell, &Shell::received, terminal, &Terminal::receive);
     connect(terminal, &Terminal::typed, shell, &Shell::write);
@@ -337,11 +346,12 @@ void TerminalPanel::start(int index)
     const bool isNew = !page.shell->isStarted();
     if (isNew && !page.shell->start(page.folder, page.terminal->cells())) {
         page.terminal->receive(tr("The shell does not start: %1").arg(page.shell->error()).toUtf8());
-    } else if (isNew && !resumeCommand(page.session).isEmpty()) {
+    } else if (const QString command = page.toRun.isEmpty() ? resumeCommand(page.session) : page.toRun; isNew && !command.isEmpty()) {
+        page.toRun.clear();
         // As if the user wrote it, when the shell is there
         page.resuming.setRemainingTime(agentStartMs);
         page.isUsed = true;
-        connect(page.shell, &Shell::received, page.shell, [shell = page.shell, command = resumeCommand(page.session)]() {
+        connect(page.shell, &Shell::received, page.shell, [shell = page.shell, command]() {
             QTimer::singleShot(50, shell, [shell, command]() { shell->write(command.toUtf8() + '\r'); });
         }, Qt::SingleShotConnection);
     }
@@ -426,6 +436,7 @@ void TerminalPanel::updatePages()
     mSummary->setVisible(!mSummary->text().isEmpty());
     mTabs->setVisible(mOpen);
     mAdd->setVisible(mOpen);
+    mAgent->setVisible(mOpen);
     mReset->setVisible(mOpen);
     if (isDifferent) {
         emit programsChanged();
@@ -487,6 +498,41 @@ void TerminalPanel::toggle()
     }
 }
 
+void TerminalPanel::showAgents()
+{
+    const Page page = mPages.value(mTabs->currentIndex());
+    const QString folder = !page.shell ? QDir::homePath() : page.shell->isStarted() ? page.shell->folder() : page.folder;
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    addMenuTitle(menu, tr("Start in %1").arg(QFileInfo(folder).fileName()));
+    menu->addAction(tr("Claude"), this, [this, page, folder]() { startAgent(u"claude"_s, page.repo, folder); });
+    menu->addAction(tr("Codex"), this, [this, page, folder]() { startAgent(u"codex"_s, page.repo, folder); });
+    menu->popup(mAgent->mapToGlobal(QPoint(0, mAgent->height())));
+}
+
+void TerminalPanel::startAgent(const QString &agent, const QString &repo, const QString &folder)
+{
+    emit agentStarted();
+    int index = 0;
+    while (index < mPages.size() && (mPages[index].folder != folder || !isUntouched(mPages[index]))) {
+        index++;
+    }
+    if (index == mPages.size()) {
+        add(repo, folder);
+    }
+    Page &page = mPages[index];
+    if (page.shell->isStarted()) {
+        page.isUsed = true;
+        page.shell->write(startCommand(agent).toUtf8() + '\r');
+    } else {
+        page.toRun = startCommand(agent);
+    }
+    mTabs->setCurrentIndex(index);
+    setOpen(true);
+    currentChanged();
+    mStack->currentWidget()->setFocus();
+}
+
 void TerminalPanel::openAt(const Repo *repo)
 {
     int index = 0;
@@ -503,6 +549,7 @@ void TerminalPanel::openAt(const Repo *repo)
 
 void TerminalPanel::colorsChanged()
 {
+    mAgent->setIcon(symbolIcon(u"agent"_s));
     for (const Page &page : std::as_const(mPages)) {
         page.terminal->colorsChanged();
     }
@@ -607,8 +654,7 @@ bool TerminalPanel::paste(Terminal *terminal, const QString &text)
 
 bool TerminalPanel::isUntouched(const Page &page) const
 {
-    return !page.isUsed && page.session.agent.isEmpty() && window()->focusWidget() != page.terminal
-           && (!page.shell->isStarted() || page.shell->isInFront());
+    return !page.isUsed && page.session.agent.isEmpty() && (!page.shell->isStarted() || page.shell->isInFront());
 }
 
 void TerminalPanel::writeCommand(const QString &command, const QString &folder, const QString &from,
@@ -625,8 +671,9 @@ void TerminalPanel::writeCommand(const QString &command, const QString &folder, 
         return;
     }
 
+    const auto isAt = [this](const Page &page) { return window()->focusWidget() == page.terminal; }; // The user can be about to type
     int index = 0;
-    while (index < mPages.size() && (mPages[index].folder != folder || !isUntouched(mPages[index]))) {
+    while (index < mPages.size() && (mPages[index].folder != folder || !isUntouched(mPages[index]) || isAt(mPages[index]))) {
         index++;
     }
     if (index == mPages.size()) {
@@ -652,7 +699,7 @@ void TerminalPanel::writeCommand(const QString &command, const QString &folder, 
     mWriting = new QTimer(terminal);
     mWriting->setSingleShot(true);
     connect(mPages[index].shell, &Shell::received, mWriting, [timer = mWriting.data()]() { timer->start(quietMs); });
-    connect(mWriting, &QTimer::timeout, this, [this, terminal, command, from, done, timer = mWriting.data()]() {
+    connect(mWriting, &QTimer::timeout, this, [this, isAt, terminal, command, from, done, timer = mWriting.data()]() {
         timer->deleteLater();
         mWriting = nullptr;
         const int now = find(terminal);
@@ -661,7 +708,7 @@ void TerminalPanel::writeCommand(const QString &command, const QString &folder, 
             return;
         }
         Page &page = mPages[now];
-        if (!isUntouched(page) || !page.shell->isStarted()) {
+        if (!isUntouched(page) || isAt(page) || !page.shell->isStarted()) {
             done(u"The user or a program uses the terminal now, so nothing was written. Try again."_s);
             return;
         }

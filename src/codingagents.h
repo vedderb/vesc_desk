@@ -31,6 +31,8 @@ struct AgentSession {
 };
 
 bool isCodingAgent(const QString &program);
+// To start claude or codex in a shell, with what it has to know about the window that it runs in. See guideText().
+QString startCommand(const QString &agent);
 // The agent that runs as this process or was started by it, such as by node. Empty when there is none.
 AgentSession findAgent(qint64 process);
 // To go on with it in a shell in the same folder. Empty when that is not possible. The session can be from a file that anybody

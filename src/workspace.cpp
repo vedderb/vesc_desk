@@ -270,6 +270,8 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
 #ifdef HAS_TERMINAL
     auto *upper = new QSplitter(Qt::Vertical);
     mTerminals = new TerminalPanel(&mModel);
+    mTerminals->setTab(tabIdFor(stateFile));
+    connect(mTerminals, &TerminalPanel::agentStarted, this, [this]() { mAllowAgents->setChecked(true); });
     mTerminals->setSplitter(upper);
     upper->addWidget(mSplitter);
     upper->addWidget(mTerminals);
@@ -1700,6 +1702,14 @@ void Workspace::showContextMenu(const QPoint &pos)
                 mTerminals->openAt(guarded);
             }
         });
+        for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
+            QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
+                if (guarded) {
+                    mTerminals->startAgent(agent, guarded->path(), guarded->path());
+                }
+            });
+            start->setToolTip(tr("In a terminal, where it knows how to show you things in this window. Agents is turned on for it."));
+        }
 #endif
         menu->addAction(tr("Open Folder"), this, [path = repo->path()]() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(path));

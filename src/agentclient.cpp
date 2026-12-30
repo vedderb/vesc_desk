@@ -126,7 +126,7 @@ QString socketPath()
 
 bool isAgentCommand(const QString &name)
 {
-    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"screenshot"_s, u"type"_s, u"check"_s, u"log"_s}.contains(name);
+    return QStringList{u"show"_s, u"status"_s, u"add"_s, u"clear"_s, u"wait"_s, u"attach"_s, u"screenshot"_s, u"type"_s, u"check"_s, u"log"_s, u"guide"_s}.contains(name);
 }
 
 QString helpText(const QString &program)
@@ -171,12 +171,26 @@ repository that you are in, and the user has to allow them there with Agents.
   %1 clear              Remove the places that were shown
   %1 wait               Wait until the user sends something from the window, print it and end. Run it in the
                                background, and again after each request.
+  %1 guide              The short version of this, for an agent that is started in a terminal of the window
   %1 attach <id>        Check the connection to the tab with this ID, and say what can be done with it
 
   --name <name>                Who you are, for the user to see, e.g. "Claude"
   --tab <id>                   Another tab. The user can copy the ID with Ask, Copy for an Agent.
   --version
 )"_s.arg(program);
+}
+
+// For an agent that is started in a terminal of the window
+static QString guideText()
+{
+    return uR"(You run in a terminal of RepoWatch, a window where the user sees the changes in git repositories while they are made. When they ask to see something, such as a file, the changes in a folder or where something is, show it in that window, and tell them in the terminal what it is. These commands only change what the window shows:
+  %1 status    What the user sees and has selected now, for when they say this or here
+  %1 show src/net.cpp:120-134 --note "The retry is here"    A place. Several can come after each other.
+  %1 show src/net.cpp --changes    The changes of a file
+  %1 show src    All changes in a folder, and with . those of the repository
+  %1 --help    Everything else
+What the user sends with Ask in the window comes to you as a message, so you do not need the command wait. When a command says that agents are not allowed, go on without the window.)"_s
+        .arg(shellQuoted(programPath()));
 }
 
 // For who writes the file by hand
@@ -228,11 +242,14 @@ int runAgentCommand(const QStringList &arguments)
     if (command == "log"_L1) {
         print(stdout, ActionLog::searchReport());
         return 0;
+    } else if (command == "guide"_L1) {
+        print(stdout, guideText());
+        return 0;
     } else if (command == "check"_L1) {
         return arguments.size() == 2 ? checkSet(arguments[1]) : fail(u"check needs a .md file. See --help."_s);
     }
     const QString folder = QDir::currentPath();
-    QString tab;
+    QString tab = qEnvironmentVariable("REPOWATCH_TAB"); // In a terminal of the window
     QString name = qEnvironmentVariableIsSet("CLAUDECODE") ? u"Claude"_s : u"An agent"_s;
     QJsonArray places;
     QString toType;

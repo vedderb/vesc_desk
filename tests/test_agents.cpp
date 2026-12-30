@@ -193,6 +193,20 @@ private slots:
         QTRY_VERIFY(!repo->file(u"doc/a/new.txt"_s));
     }
 
+    // An agent in a terminal of the window needs no ID
+    void guide()
+    {
+        const QString run = QStringLiteral(PROGRAM);
+        const Output output = shell(run + u" guide"_s);
+        QCOMPARE(output.code, 0);
+        QVERIFY(output.out.contains(run + u" show src/net.cpp"_s));
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"REPOWATCH_TAB"_s, tabIdFor(mSettings));
+        QCOMPARE(shell(run + u" status"_s, env).code, 0);
+        env.insert(u"REPOWATCH_TAB"_s, u"nothere"_s);
+        QCOMPARE(shell(run + u" status"_s, env).code, 1);
+    }
+
     void typeCommand()
     {
         QVERIFY(shell(program(u"type"_s)).err.contains(u"needs a command"_s));

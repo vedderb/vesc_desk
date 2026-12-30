@@ -458,6 +458,52 @@ private slots:
         QCOMPARE(resumeCommand({u"ls"_s, id}), QString());
     }
 
+    // Started by the user, it knows how to use the window that it is in
+    void startAgent()
+    {
+        QTemporaryDir dir;
+        QFile script(dir.filePath(u"claude"_s));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\nprintf '%s|' \"$REPOWATCH_TAB\" \"$PWD\" \"$@\" > \"$(dirname \"$0\")/started\"\nread line\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("SHELL", "/bin/sh");
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", dir.path().toUtf8() + ':' + path);
+        TempRepo one;
+        QThreadPool pool;
+        Repo repo(one.path, {}, &pool);
+        RepoModel model;
+        model.addRepo(&repo);
+        {
+            QSplitter splitter(Qt::Vertical);
+            splitter.addWidget(new QWidget);
+            auto *panel = new TerminalPanel(&model);
+            panel->setTab(u"abc123"_s);
+            panel->setSplitter(&splitter);
+            splitter.addWidget(panel);
+            splitter.resize(800, 600);
+            splitter.show();
+            QSettings settings(dir.filePath(u"state"_s), QSettings::IniFormat);
+            panel->load(settings);
+            const QSignalSpy started(panel, &TerminalPanel::agentStarted);
+            panel->startAgent(u"claude"_s, one.path, one.path);
+            QCOMPARE(started.count(), 1);
+            QVERIFY(panel->isOpen());
+            const QString file = dir.filePath(u"started"_s);
+            QTRY_VERIFY(QFileInfo(file).size() > 0);
+            QFile result(file);
+            QVERIFY(result.open(QIODevice::ReadOnly));
+            QVERIFY(result.readAll().startsWith("abc123|" + QFileInfo(one.path).canonicalFilePath().toUtf8() + "|--append-system-prompt|"));
+            QTRY_COMPARE(panel->programs().size(), 1);
+            QCOMPARE(panel->findChild<TabBar *>()->count(), 1);
+            panel->startAgent(u"claude"_s, one.path, one.path); // Another one beside it
+            QCOMPARE(panel->findChild<TabBar *>()->count(), 2);
+        }
+        qputenv("PATH", path);
+        model.removeRepo(&repo);
+    }
+
     // Agents write commands, and only the user runs them
     void writeCommand()
     {
