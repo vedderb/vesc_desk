@@ -24,6 +24,7 @@
 #include "dialogs.h"
 #include "diffpanes.h"
 #include "menus.h"
+#include "pageview.h"
 #include "symbols.h"
 #include "tabbar.h"
 #include "repomodel.h"
@@ -32,6 +33,8 @@
 #include "reposet.h"
 #include <QActionGroup>
 #include <QCheckBox>
+#include <QDesktopServices>
+#include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -107,6 +110,7 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mSidesButton->setFocusPolicy(Qt::NoFocus);
     mPanes = new DiffPanes;
     mView = mPanes->now();
+    connect(mPanes, &DiffPanes::linkClicked, this, &Viewer::openLink);
 
     mCommentBox = new CommentBox(this);
 
@@ -563,32 +567,41 @@ DiffView *Viewer::selectedView() const
     return mPanes->active();
 }
 
-void Viewer::setSides(Sides sides)
+bool Viewer::isMarkdownShown() const
 {
-    if (sides != mSides) {
-        mSides = sides;
-        updateSymbols();
-        reloadHere();
+    return isMarkdown(current().path);
+}
+
+void Viewer::setSides(Sides sides, bool markdown)
+{
+    Sides &now = markdown ? mMarkdownSides : mSides;
+    if (sides != now) {
+        now = sides;
+        if (markdown == isMarkdownShown()) {
+            updateSymbols();
+            reloadHere();
+        }
         emit sidesChanged();
     }
 }
 
 void Viewer::chooseSides(Sides sides)
 {
+    const bool markdown = isMarkdownShown();
     ActionLog::add(u"sides"_s, {{u"sides"_s, int(sides)}});
-    settings().setValue("sides"_L1, int(sides)); // For new tabs
+    settings().setValue(markdown ? "markdownSides"_L1 : "sides"_L1, int(sides)); // For new tabs
     if (sides != Sides::One) {
-        settings().setValue("sidesBefore"_L1, int(sides));
+        settings().setValue(markdown ? "markdownSidesBefore"_L1 : "sidesBefore"_L1, int(sides));
     }
     emit userMoved();
-    setSides(sides);
+    setSides(sides, markdown);
     emit sessionChanged();
 }
 
 void Viewer::toggleSides()
 {
-    const bool isAligned = settings().value("sidesBefore"_L1).toInt() == int(Sides::Aligned);
-    chooseSides(mSides != Sides::One ? Sides::One : isAligned ? Sides::Aligned : Sides::Joined);
+    const int before = settings().value(isMarkdownShown() ? "markdownSidesBefore"_L1 : "sidesBefore"_L1).toInt();
+    chooseSides(sides() != Sides::One ? Sides::One : Sides(qBound(int(Sides::Joined), before, int(isMarkdownShown() ? Sides::Page : Sides::Aligned))));
 }
 
 void Viewer::showSides()
@@ -597,7 +610,7 @@ void Viewer::showSides()
     auto *menu = makeMenu(this, u"sidesMenu"_s);
     auto *choices = new QActionGroup(menu);
     const auto add = [&](Sides sides, const QString &text, const QString &tip) {
-        QAction *action = addMenuChoice(choices, text, sides == mSides);
+        QAction *action = addMenuChoice(choices, text, sides == this->sides());
         action->setToolTip(tip);
         connect(action, &QAction::triggered, this, [this, sides]() { chooseSides(sides); });
         menu->addAction(action);
@@ -606,6 +619,10 @@ void Viewer::showSides()
     addMenuTitle(menu, tr("Side by Side"));
     add(Sides::Joined, tr("Joined with Bands"), tr("Each side is as it is, and bands show what became what. More fits on the screen"));
     add(Sides::Aligned, tr("Lines Beside Each Other"), tr("There are empty lines where only the other side has something"));
+    if (isMarkdownShown()) {
+        addMenuTitle(menu, tr("Markdown"));
+        add(Sides::Page, tr("Beside Its Page"), tr("The text at the left and the page that it makes at the right. Bands show where the changes are in it"));
+    }
     popupBelow(menu, mSidesButton);
 }
 
@@ -625,8 +642,9 @@ void Viewer::reloadHere()
 
 void Viewer::updateSymbols()
 {
-    mSidesButton->setChecked(mSides != Sides::One);
-    mSidesButton->setIcon(symbolIcon(mSides == Sides::One ? u"sides-one"_s : mSides == Sides::Joined ? u"sides-joined"_s : u"sides-aligned"_s));
+    static const QString symbols[]{u"sides-one"_s, u"sides-joined"_s, u"sides-aligned"_s, u"sides-page"_s};
+    mSidesButton->setChecked(sides() != Sides::One);
+    mSidesButton->setIcon(symbolIcon(symbols[int(sides())]));
 }
 
 void Viewer::startFind()
@@ -737,6 +755,30 @@ void Viewer::placeComments()
     }
 }
 
+void Viewer::zoomChanged()
+{
+    mPanes->zoomChanged();
+}
+
+// The page can be from anybody, so other files are only shown here, and programs are never started
+void Viewer::openLink(const QUrl &url)
+{
+    const Location location = current();
+    const QString scheme = url.scheme().toLower();
+    if (scheme == "http"_L1 || scheme == "https"_L1 || scheme == "mailto"_L1) {
+        QDesktopServices::openUrl(url);
+    } else if (scheme.isEmpty() && url.path().isEmpty()) {
+        mPanes->page()->showAnchor(url.fragment(QUrl::FullyDecoded));
+    } else if (location.repo && (scheme.isEmpty() || url.isLocalFile())) {
+        const QString path = url.isLocalFile() ? url.toLocalFile() : url.path(QUrl::FullyDecoded);
+        const QString file = QDir::cleanPath(QFileInfo(location.repo->path() + u'/' + location.path).dir().absoluteFilePath(path));
+        if (location.repo->contains(file) && QFileInfo(file).isFile()) {
+            emit userMoved();
+            open({location.repo, file.sliced(location.repo->path().size() + 1), true});
+        }
+    }
+}
+
 void Viewer::colorsChanged()
 {
     updateTabs();
@@ -780,6 +822,8 @@ void Viewer::load()
         mPanes->clearDiff(QString());
         mTargetInView = -1;
     }
+    updateSymbols();
+    emit sidesChanged();
     emit currentChanged();
 }
 
@@ -806,7 +850,9 @@ void Viewer::startDiff()
     request.folder = location.repo->compare().folder;
     request.file = location.path;
     request.wholeFile = location.wholeFile;
-    request.sides = mSides;
+    request.withPage = sides() == Sides::Page && !location.path.isEmpty();
+    request.sides = request.withPage ? Sides::One : sides();
+    mPanes->setPageFolder(QFileInfo(request.path + u'/' + request.file).path());
     request.commit = location.commit;
     request.firstLine = location.firstLine;
     request.lastLine = location.lastLine;

@@ -31,6 +31,7 @@
 #include "filespanel.h"
 #include "repomodel.h"
 #include "mainwindow.h"
+#include "pageview.h"
 #include "placelabel.h"
 #include "temprepo.h"
 #include "theme.h"
@@ -1255,6 +1256,86 @@ private slots:
         QCOMPARE(list->currentIndex(), row);
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(row).center());
         QVERIFY(window.viewer()->current().commit.isEmpty());
+    }
+
+    // A Markdown file beside the page that it makes
+    void besidePage()
+    {
+        TempHome home;
+        TempRepo repo;
+        QByteArray before = "# Kettle\n\n";
+        for (int i = 1; i <= 60; i++) {
+            before += "Paragraph " + QByteArray::number(i) + " of it.\n\n";
+        }
+        repo.write(u"doc.md"_s, before);
+        repo.write(u"other.md"_s, "# Other\n");
+        repo.write(u"a.txt"_s, "a\n");
+        repo.commit();
+        repo.write(u"doc.md"_s, QByteArray(before).replace("Paragraph 30 of it.\n", "Paragraph 30 is new, see [other](other.md).\n")
+                   .replace("Paragraph 40 of it.\n\n", ""));
+        repo.write(u"a.txt"_s, "b\n");
+        Workspace window(home.dir.path() + u"/page.repowatch"_s);
+        window.resize(1200, 600);
+        window.show();
+        Repo *one = window.addRepo(repo.path);
+        Viewer *viewer = window.viewer();
+        viewer->open({one, u"doc.md"_s, true});
+        auto *panes = window.findChild<DiffPanes *>();
+        QTRY_VERIFY(panes->now()->blockCount() > 100);
+        QVERIFY(!panes->page());
+        viewer->chooseSides(Sides::Page);
+        QTRY_VERIFY(panes->page() && panes->page()->isVisible());
+        const PageView *page = panes->page();
+        QVERIFY(page->toPlainText().contains(u"Paragraph 30 is new, see other."_s));
+        QCOMPARE(page->extraSelections().size(), 1); // What is new
+        QVERIFY(page->extraSelections()[0].cursor.selectedText().startsWith(u"Paragraph 30"_s));
+
+        // They show the same, whichever is scrolled, and both get to the ends
+        QScrollBar *text = panes->now()->verticalScrollBar(), *bar = page->verticalScrollBar();
+        QVERIFY(text->maximum() > 0 && bar->maximum() > 0);
+        const auto inMiddle = [&]() {
+            const double line = panes->now()->lineAt(text->value() + text->pageStep() / 2.0) + 1;
+            return qAbs(line - page->lineAt(bar->value() + bar->pageStep() / 2.0));
+        };
+        text->setValue(text->maximum() / 2);
+        QVERIFY2(inMiddle() < 1.5, qPrintable(QString::number(inMiddle())));
+        bar->setValue(bar->maximum() / 3);
+        QVERIFY2(inMiddle() < 1.5, qPrintable(QString::number(inMiddle())));
+        text->setValue(text->maximum());
+        QCOMPARE(bar->value(), bar->maximum());
+        bar->setValue(0);
+        QCOMPARE(text->value(), 0);
+        window.grab();
+
+        // It changes with the file, and stays where it is
+        bar->setValue(bar->maximum() / 2);
+        const int value = bar->value();
+        repo.write(u"doc.md"_s, before + "The end\n");
+        QTRY_VERIFY(page->toPlainText().contains(u"The end"_s));
+        QVERIFY(qAbs(bar->value() - value) < 60);
+
+        // Other files have a choice of their own. A link goes to the file in this window.
+        viewer->open({one, u"a.txt"_s});
+        QTRY_VERIFY(!page->isVisible());
+        QCOMPARE(viewer->sides(), Sides::One);
+        viewer->goBack();
+        QTRY_VERIFY(page->isVisible());
+        emit panes->linkClicked(QUrl(u"other.md"_s));
+        QCOMPARE(viewer->current().path, u"other.md"_s);
+        emit panes->linkClicked(QUrl(u"../../../../etc/passwd"_s));
+        QCOMPARE(viewer->current().path, u"other.md"_s);
+        QTRY_COMPARE(page->toPlainText(), u"Other"_s);
+        viewer->toggleSides();
+        QTRY_VERIFY(!page->isVisible());
+        viewer->toggleSides();
+        QTRY_VERIFY(page->isVisible());
+
+        // What was removed has only its place
+        viewer->open({one, u"doc.md"_s, false});
+        repo.write(u"doc.md"_s, QByteArray(before).replace("Paragraph 20 of it.\n\n", ""));
+        QTRY_VERIFY(!page->toPlainText().contains(u"Paragraph 20"_s) && page->toPlainText().contains(u"Paragraph 21"_s));
+        QCOMPARE(page->extraSelections().size(), 0);
+        window.grab();
     }
 
     void sideBySide()

@@ -45,7 +45,8 @@ struct DiffLine {
 enum class Sides {
     One, // In the same text
     Joined, // Side by side, each side as it is. What belongs together is not always at the same height.
-    Aligned // Side by side, with blank lines where only the other side has something
+    Aligned, // Side by side, with blank lines where only the other side has something
+    Page // Beside the page that a Markdown file makes. The text itself is then as in One, see DiffRequest::withPage.
 };
 
 // Lines before a change and those that they became. One of the counts can be 0.
@@ -59,6 +60,7 @@ struct Diff {
     QList<DiffLine> lines;
     QList<DiffLine> before; // Side by side these are the lines before the change. Empty when there is only one side.
     QList<DiffBlock> blocks; // Only when they are joined
+    QString page; // The whole Markdown text as it is now, to show it as a page
     bool wrap = false; // Long lines go on below, as in Markdown a paragraph is often one line
     QString error;
 };
@@ -73,6 +75,7 @@ struct DiffRequest {
     QString file = {}; // Only this one, needed for the next two
     bool wholeFile = false; // The file as it is and not its changes
     Sides sides = Sides::One; // The others only when there is something on both sides
+    bool withPage = false; // Also the text for the page
     QString commit = {}; // The changes or the file in this commit, and not those that are there now
 
     int firstLine = 0; // The range to point out, with the numbers of the new file

@@ -106,6 +106,7 @@ PageView::PageView(QWidget *parent) : QTextBrowser(parent)
 void PageView::setPage(const QString &text, const QString &folder)
 {
     mFolder = folder;
+    mLineCount = int(text.count(u'\n')) + 1;
     mPage = renderMarkdown(text, pageLook());
     placeText();
 
@@ -167,36 +168,52 @@ double PageView::yOf(int position) const
     return document()->documentLayout()->blockBoundingRect(document()->findBlock(position)).top();
 }
 
-double PageView::topLine() const
+int PageView::placeOf(double line) const
 {
-    // The last block that starts above the top, and how far it is from there to the next one
-    const double top = verticalScrollBar()->value() + margin;
-    const auto next = std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return yOf(place.position) <= top; });
+    return int(std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return place.line <= line; }) - mPlaces.cbegin()) - 1;
+}
+
+// Between the starts of two paragraphs, a part of the lines is the same part of the height
+double PageView::yAt(double line) const
+{
+    const int index = placeOf(line);
+    if (index < 0) {
+        return margin;
+    }
+    const bool isLast = index + 1 == mPlaces.size();
+    const int start = mPlaces[index].line, end = isLast ? mLineCount + 1 : mPlaces[index + 1].line;
+    const double top = yOf(mPlaces[index].position), bottom = isLast ? document()->size().height() : yOf(mPlaces[index + 1].position);
+    return top + (bottom - top) * std::min(1.0, (line - start) / std::max(1, end - start));
+}
+
+double PageView::lineAt(double y) const
+{
+    const auto next = std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return yOf(place.position) <= y; });
     if (next == mPlaces.cbegin()) {
         return 1;
     }
-    const auto last = next - 1;
-    if (next == mPlaces.cend()) {
-        return last->line;
-    }
-    const double start = yOf(last->position);
-    return last->line + (next->line - last->line) * (top - start) / qMax(1.0, yOf(next->position) - start);
+    const Place &place = *(next - 1);
+    const bool isLast = next == mPlaces.cend();
+    const double top = yOf(place.position), bottom = isLast ? document()->size().height() : yOf(next->position);
+    return place.line + ((isLast ? mLineCount + 1 : next->line) - place.line) * std::min(1.0, (y - top) / std::max(1.0, bottom - top));
+}
+
+std::pair<double, double> PageView::rangeOf(int first, int last) const
+{
+    const int from = std::max(0, placeOf(first)), next = placeOf(last) + 1;
+    return {mPlaces.isEmpty() ? margin : yOf(mPlaces[from].position),
+            next < mPlaces.size() ? yOf(mPlaces[next].position) : document()->size().height() - margin};
+}
+
+double PageView::topLine() const
+{
+    return lineAt(verticalScrollBar()->value() + margin);
 }
 
 void PageView::showLine(double line)
 {
     document()->size(); // All of it has its place then, and the scroll bar its range
-    const auto next = std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return place.line <= line; });
-    if (next == mPlaces.cbegin()) {
-        verticalScrollBar()->setValue(0);
-        return;
-    }
-    const auto last = next - 1;
-    double y = yOf(last->position);
-    if (next != mPlaces.cend()) {
-        y += (yOf(next->position) - y) * (line - last->line) / (next->line - last->line);
-    }
-    verticalScrollBar()->setValue(qRound(y) - margin);
+    verticalScrollBar()->setValue(qRound(yAt(line)) - margin);
 }
 
 bool PageView::showAnchor(const QString &name)
@@ -213,10 +230,9 @@ bool PageView::showAnchor(const QString &name)
 void PageView::setChanges(const QList<int> &lines)
 {
     QList<QTextEdit::ExtraSelection> marks;
-    qsizetype last = -1;
+    int last = -1;
     for (const int line : lines) {
-        const auto next = std::partition_point(mPlaces.cbegin(), mPlaces.cend(), [&](const Place &place) { return place.line <= line; });
-        const qsizetype index = next - mPlaces.cbegin() - 1;
+        const int index = placeOf(line);
         if (index < 0 || index == last) {
             continue;
         }
@@ -224,7 +240,7 @@ void PageView::setChanges(const QList<int> &lines)
         QTextEdit::ExtraSelection mark;
         mark.cursor = QTextCursor(document());
         mark.cursor.setPosition(mPlaces[index].position);
-        mark.cursor.setPosition(next == mPlaces.cend() ? document()->characterCount() - 1 : next->position - 1, QTextCursor::KeepAnchor);
+        mark.cursor.setPosition(index + 1 == mPlaces.size() ? document()->characterCount() - 1 : mPlaces[index + 1].position - 1, QTextCursor::KeepAnchor);
         mark.format.setBackground(colors().addedLine);
         marks.append(mark);
     }

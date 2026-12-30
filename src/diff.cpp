@@ -34,6 +34,7 @@ constexpr int maxLinesFileInAll = 2000; // For each file when all of them are sh
 constexpr int maxLinesAll = 30000;
 constexpr int maxLinesWholeFile = 200000;
 constexpr qint64 maxBytes = 32 << 20;
+constexpr qint64 maxPageBytes = 2 << 20; // Making a page takes longer than showing its text
 constexpr qsizetype longestCommand = 20000; // Of the names in one, in characters
 
 DiffLine infoLine(const QString &text)
@@ -462,6 +463,20 @@ Diff readWholeFile(const DiffRequest &request, const CancelFlag &cancel)
     return diff;
 }
 
+// Empty when the file is gone or can not be read. The lines beside it say why.
+QString readPage(const DiffRequest &request, const CancelFlag &cancel)
+{
+    if (!request.commit.isEmpty()) {
+        const GitResult result = runGit(request.path, {u"show"_s, u"--no-textconv"_s, u"--end-of-options"_s, request.commit + u':' + request.file},
+                                        cancel, maxPageBytes);
+        return result.ok && !result.truncated ? QString::fromUtf8(result.out) : QString();
+    }
+    QFile file(request.path + u'/' + request.file);
+    const QFileInfo info(file);
+    const bool isPage = info.isFile() && !info.isSymLink() && info.size() <= maxPageBytes && file.open(QIODevice::ReadOnly);
+    return isPage ? QString::fromUtf8(file.readAll()) : QString();
+}
+
 Diff readChanges(const DiffRequest &request, const CancelFlag &cancel);
 
 // Puts what was there before in a text of its own
@@ -701,6 +716,9 @@ Diff readDiff(const DiffRequest &request, const CancelFlag &cancel)
     if (diff.error.isEmpty()) {
         if (request.sides != Sides::One) {
             splitSides(diff);
+        }
+        if (request.withPage && !diff.lines.isEmpty()) {
+            diff.page = readPage(request, cancel);
         }
         addNote(diff, request);
         if (request.sides == Sides::Aligned && !diff.before.isEmpty()) {

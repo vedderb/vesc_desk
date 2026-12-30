@@ -36,14 +36,18 @@ public:
     explicit PageView(QWidget *parent = nullptr);
 
     void setPage(const QString &text, const QString &folder); // Links and pictures are relative to the folder
+    const QString &folder() const { return mFolder; }
     const QList<MarkdownPage::Heading> &headings() const { return mPage.headings; }
 
     double topLine() const;
     void showLine(double line);
+    // The place of a line in the page, from its top, also for a part of a line. The scroll bar has the same pixels.
+    double yAt(double line) const;
+    double lineAt(double y) const;
+    std::pair<double, double> rangeOf(int first, int last) const; // Of the paragraphs that have these lines
     bool showAnchor(const QString &name);
     void setChanges(const QList<int> &lines); // Points out the paragraphs that have them
     std::pair<int, int> selectedLines() const; // Those that the paragraphs begin with, and 0 without a selection
-
 
 signals:
     void linkClicked(const QUrl &url, bool newTab);
@@ -76,10 +80,12 @@ private:
     void placeText(); // In the middle when there is a lot of room
     void placePictures();
     double yOf(int position) const;
+    int placeOf(double line) const; // The last one that starts there or before, or -1
 
     MarkdownPage mPage;
     QString mFolder;
     QList<Place> mPlaces;
+    int mLineCount = 0;
     QHash<QString, int> mAnchors;
     QList<int> mPicturePositions;
     QHash<QString, Picture> mPictures;

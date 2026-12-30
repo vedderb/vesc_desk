@@ -18,6 +18,7 @@
     */
 
 #include "diffpanes.h"
+#include "pageview.h"
 #include "theme.h"
 #include <QCoreApplication>
 #include <QHBoxLayout>
@@ -30,14 +31,27 @@
 
 using namespace Qt::StringLiterals;
 
+// The place in one view that the other one has at the same height, from 0 at the top to 1 at the bottom. It is in the middle, and
+// towards the ends at the top or at the bottom, so that both get there.
+static double placeToFollow(const QScrollBar *bar)
+{
+    const double top = bar->value(), left = bar->maximum() - top, half = bar->pageStep() / 2.0;
+    if (bar->maximum() < bar->pageStep()) {
+        return bar->maximum() > 0 ? top / bar->maximum() : 0;
+    }
+    return top < half ? top / half / 2 : left < half ? 1 - left / half / 2 : 0.5;
+}
+
 DiffPanes::DiffPanes(QWidget *parent) : QWidget(parent)
 {
     mNow = new DiffView;
     mBefore = new DiffView;
     mBefore->setSide(DiffView::Before);
     mBefore->hide();
-    mBands = new ChangeBands(mBefore, mNow);
+    mBands = new ChangeBands(mNow->viewport(), [this]() { return sideBands(); });
     mBands->hide();
+    mPageBands = new ChangeBands(mNow->viewport(), [this]() { return pageBands(); });
+    mPageBands->hide();
     mMap = new ChangeMap(mNow);
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -45,6 +59,7 @@ DiffPanes::DiffPanes(QWidget *parent) : QWidget(parent)
     layout->addWidget(mNow, 1);
     layout->insertWidget(0, mBefore, 1);
     layout->insertWidget(1, mBands);
+    layout->addWidget(mPageBands);
     layout->addWidget(mMap);
     connectView(mBefore, mNow);
     connectView(mNow, mBefore);
@@ -119,7 +134,12 @@ void DiffPanes::alignRows()
 
 void DiffPanes::follow(DiffView *view)
 {
-    if (mUpdating || mBefore->isHidden()) {
+    if (mUpdating) {
+        return;
+    } else if (hasPage()) {
+        followPage(false);
+        return;
+    } else if (mBefore->isHidden()) {
         return;
     }
     const QScopedValueRollback updating(mUpdating, true);
@@ -129,17 +149,8 @@ void DiffPanes::follow(DiffView *view)
     if (mBlocks.isEmpty()) {
         otherBar->setValue(bar->value());
     } else {
-        // The rows in the middle belong together. Towards the ends it is those at the top or at the bottom, so that both get there.
-        const double top = bar->value(), left = bar->maximum() - top, half = bar->pageStep() / 2.0;
-        double place = 0.5;
-        if (bar->maximum() < bar->pageStep()) {
-            place = bar->maximum() > 0 ? top / bar->maximum() : 0;
-        } else if (top < half) {
-            place = top / half / 2;
-        } else if (left < half) {
-            place = 1 - left / half / 2;
-        }
-        const double line = otherLine(view->lineAt(top + place * bar->pageStep()), view == mNow);
+        const double place = placeToFollow(bar);
+        const double line = otherLine(view->lineAt(bar->value() + place * bar->pageStep()), view == mNow);
         otherBar->setValue(qRound(other->rowAt(line) - place * otherBar->pageStep()));
     }
     mBands->update();
@@ -179,6 +190,7 @@ void DiffPanes::clearDiff(const QString &message)
     mBefore->clearDiff(QString());
     mNow->clearDiff(message);
     mMap->setDiff({});
+    showPage({});
     updateScrollBars();
 }
 
@@ -222,7 +234,7 @@ int DiffPanes::show(const Diff &diff, bool isNew)
         }
         mBefore->setVisible(two);
         mBands->setVisible(!mBlocks.isEmpty());
-        mBands->setBlocks(mBlocks);
+        mBands->update();
         QList<int> beforeGaps, nowGaps;
         for (const DiffBlock &block : std::as_const(mBlocks)) {
             if (!block.isNote && block.beforeCount == 0) {
@@ -235,6 +247,7 @@ int DiffPanes::show(const Diff &diff, bool isNew)
         mNow->setGaps(nowGaps);
     }
     updateScrollBars();
+    showPage(diff);
     alignRows();
     mBefore->horizontalScrollBar()->setValue(mNow->horizontalScrollBar()->value());
     mMap->setDiff(diff);
@@ -267,11 +280,194 @@ void DiffPanes::colorsChanged()
     mNow->highlightVisible();
     mBands->update();
     mMap->update();
+    zoomChanged();
+}
+
+// ---- Beside the page ----
+
+bool DiffPanes::hasPage() const
+{
+    return mPage && !mPage->isHidden();
+}
+
+void DiffPanes::showPage(const Diff &diff)
+{
+    const bool isShown = !diff.page.isEmpty();
+    if (isShown && !mPage) {
+        mPage = new PageView;
+        auto *boxes = static_cast<QBoxLayout *>(layout());
+        boxes->insertWidget(boxes->indexOf(mMap), mPage, 1);
+        connect(mPage, &PageView::linkClicked, this, [this](const QUrl &url) { emit linkClicked(url); });
+        QScrollBar *bar = mPage->verticalScrollBar();
+        connect(bar, &QScrollBar::actionTriggered, this, &DiffPanes::userMoved);
+        connect(bar, &QScrollBar::valueChanged, this, [this]() { followPage(true); });
+        connect(bar, &QScrollBar::rangeChanged, this, [this]() { followPage(false); }); // Such as with another width
+    }
+    mPageBands->setVisible(isShown);
+    if (mPage) {
+        mPage->setVisible(isShown);
+    }
+    mNumbers.clear();
+    mPageChanges.clear();
+    if (!isShown) {
+        mPageText.clear();
+        return;
+    }
+
+    const QList<QStringView> text = QStringView(diff.page).split(u'\n');
+    const auto isEmpty = [&](int number) { return number >= 1 && number <= text.size() && text[number - 1].trimmed().isEmpty(); };
+    for (const DiffLine &line : diff.lines) {
+        mNumbers.append(line.newNumber > 0 ? line.newNumber : mNumbers.value(mNumbers.size() - 1));
+    }
+    const auto isNew = [&](int i) { return i < diff.lines.size() && (diff.lines[i].kind == DiffLine::Added || diff.lines[i].changed); };
+    const auto isGone = [&](int i) { return i < diff.lines.size() && diff.lines[i].kind == DiffLine::Removed; };
+    for (int i = 0, end = 0; i < diff.lines.size(); i = end) {
+        end = i + 1;
+        PageChange change{i, 0, 0, 0};
+        if (isNew(i)) {
+            while (isNew(end)) {
+                end++;
+            }
+            change = {i, end - i, mNumbers[i], mNumbers[end - 1]};
+            while (change.firstNumber < change.lastNumber && isEmpty(change.firstNumber)) {
+                change.firstNumber++;
+            }
+            while (change.firstNumber < change.lastNumber && isEmpty(change.lastNumber)) {
+                change.lastNumber--;
+            }
+            if (isEmpty(change.firstNumber)) {
+                continue; // Nothing of it is in the page
+            }
+        } else if (isGone(i) || diff.lines[i].removedAbove) {
+            while (isGone(i) && isGone(end)) {
+                end++;
+            }
+            if (isNew(end)) {
+                continue; // These are there instead
+            }
+            const int number = isGone(i) ? mNumbers[i] + 1 : mNumbers[i];
+            change = {i, isGone(i) ? end - i : 0, number, number, true};
+            while (isEmpty(change.firstNumber)) {
+                change.firstNumber++;
+            }
+        } else {
+            continue;
+        }
+        mPageChanges.append(change);
+    }
+    if (diff.page != mPageText || mPage->folder() != mPageFolder) {
+        mPageText = diff.page;
+        renderPage();
+    } else {
+        markPage();
+    }
+}
+
+void DiffPanes::renderPage()
+{
+    {
+        const QScopedValueRollback updating(mUpdating, true);
+        mPage->setPage(mPageText, mPageFolder);
+    }
+    markPage();
+    followPage(false);
+}
+
+void DiffPanes::markPage()
+{
+    QList<int> lines;
+    for (const PageChange &change : std::as_const(mPageChanges)) {
+        for (int number = change.firstNumber; !change.isRemoved && number <= change.lastNumber; number++) {
+            lines.append(number);
+        }
+    }
+    mPage->setChanges(lines);
+    mPageBands->update();
+}
+
+void DiffPanes::zoomChanged()
+{
+    if (hasPage()) {
+        renderPage();
+    }
+}
+
+double DiffPanes::numberAt(double line) const
+{
+    const int index = std::clamp(int(line), 0, int(mNumbers.size()) - 1);
+    const int number = mNumbers[index], next = mNumbers.value(index + 1, number + 1);
+    return number + (next - number) * std::clamp(line - index, 0.0, 1.0);
+}
+
+double DiffPanes::lineOf(double number) const
+{
+    const auto next = std::upper_bound(mNumbers.cbegin(), mNumbers.cend(), number);
+    if (next == mNumbers.cbegin()) {
+        return 0;
+    }
+    const int before = *std::prev(next), after = next == mNumbers.cend() ? before + 1 : *next;
+    return double(next - mNumbers.cbegin() - 1) + std::min(1.0, (number - before) / (after - before));
+}
+
+void DiffPanes::followPage(bool isPage)
+{
+    if (mUpdating || !hasPage() || mNumbers.isEmpty()) {
+        return;
+    }
+    const QScopedValueRollback updating(mUpdating, true);
+    QScrollBar *text = mNow->verticalScrollBar(), *page = mPage->verticalScrollBar();
+    QScrollBar *from = isPage ? page : text, *to = isPage ? text : page;
+    const double place = placeToFollow(from), at = from->value() + place * from->pageStep();
+    if (from->value() == 0 || from->value() == from->maximum()) {
+        to->setValue(from->value() == 0 ? 0 : to->maximum());
+    } else if (isPage) {
+        text->setValue(qRound(mNow->rowAt(lineOf(mPage->lineAt(at))) - place * text->pageStep()));
+    } else {
+        page->setValue(qRound(mPage->yAt(numberAt(mNow->lineAt(at))) - place * page->pageStep()));
+    }
+    mPageBands->update();
 }
 
 // ---- Between the two sides ----
 
-ChangeBands::ChangeBands(DiffView *before, DiffView *now, QWidget *parent) : QWidget(parent), mBefore(before), mNow(now)
+QList<ChangeBands::Band> DiffPanes::sideBands() const
+{
+    const Colors &c = colors();
+    QList<ChangeBands::Band> bands;
+    for (const DiffBlock &block : mBlocks) {
+        ChangeBands::Band band{mBefore->topOf(block.before), mBefore->topOf(block.before + block.beforeCount),
+                               mNow->topOf(block.now), mNow->topOf(block.now + block.nowCount),
+                               block.beforeCount == 0 ? c.addedMark : c.removedLine, block.nowCount == 0 ? c.removedMark : c.addedLine};
+        if (std::min(band.leftTop, band.rightTop) > height()) {
+            break; // The others are below it
+        } else if (!block.isNote && std::max(band.leftEnd, band.rightEnd) >= 0) {
+            bands.append(band);
+        }
+    }
+    return bands;
+}
+
+QList<ChangeBands::Band> DiffPanes::pageBands() const
+{
+    const Colors &c = colors();
+    const int scrolled = mPage->verticalScrollBar()->value();
+    QList<ChangeBands::Band> bands;
+    for (const PageChange &change : mPageChanges) {
+        const double gone = change.isRemoved ? mPage->yAt(change.firstNumber) : 0;
+        const auto [top, end] = change.isRemoved ? std::pair(gone, gone) : mPage->rangeOf(change.firstNumber, change.lastNumber);
+        const ChangeBands::Band band{mNow->topOf(change.first), mNow->topOf(change.first + change.count), top - scrolled, end - scrolled,
+                                     !change.isRemoved ? c.addedLine : change.count > 0 ? c.removedLine : c.removedMark,
+                                     change.isRemoved ? c.removedMark : c.addedLine};
+        if (std::min(band.leftTop, band.rightTop) > height()) {
+            break;
+        } else if (std::max(band.leftEnd, band.rightEnd) >= 0) {
+            bands.append(band);
+        }
+    }
+    return bands;
+}
+
+ChangeBands::ChangeBands(const QWidget *beside, const std::function<QList<Band>()> &bands) : mBeside(beside), mBands(bands)
 {
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
 }
@@ -281,44 +477,27 @@ QSize ChangeBands::sizeHint() const
     return {qRound(36 * textZoom()), 0};
 }
 
-void ChangeBands::setBlocks(const QList<DiffBlock> &blocks)
-{
-    mBlocks = blocks;
-    update();
-}
-
 void ChangeBands::paintEvent(QPaintEvent *)
 {
-    const Colors &c = colors();
     QPainter painter(this);
-    painter.fillRect(rect(), c.well);
-    painter.setClipRect(0, 0, width(), mNow->viewport()->height()); // Not beside the scroll bars
+    painter.fillRect(rect(), colors().well);
+    painter.setClipRect(0, 0, width(), mBeside->height()); // Not beside the scroll bars
     painter.setRenderHint(QPainter::Antialiasing);
-    for (const DiffBlock &block : std::as_const(mBlocks)) {
-        double leftTop = mBefore->topOf(block.before), leftEnd = mBefore->topOf(block.before + block.beforeCount);
-        double rightTop = mNow->topOf(block.now), rightEnd = mNow->topOf(block.now + block.nowCount);
-        if (block.isNote || std::max(leftEnd, rightEnd) < 0) {
-            continue;
-        } else if (std::min(leftTop, rightTop) > height()) {
-            break; // The others are below it
-        }
-        // As thick as the line that goes on in the text
-        if (block.beforeCount == 0) {
-            leftTop--;
-            leftEnd++;
-        } else if (block.nowCount == 0) {
-            rightTop--;
-            rightEnd++;
-        }
-        const double right = width(), middle = right / 2;
+    const double right = width(), middle = right / 2;
+    const QList<Band> bands = mBands();
+    for (const Band &band : bands) {
+        // Where there is nothing it is as thick as the line that goes on in the text
+        const double left = band.leftEnd > band.leftTop ? 0 : 1, there = band.rightEnd > band.rightTop ? 0 : 1;
+        const double leftTop = band.leftTop - left, leftEnd = band.leftEnd + left;
+        const double rightTop = band.rightTop - there, rightEnd = band.rightEnd + there;
         QPainterPath path(QPointF(0, leftTop));
         path.cubicTo(middle, leftTop, middle, rightTop, right, rightTop);
         path.lineTo(right, rightEnd);
         path.cubicTo(middle, rightEnd, middle, leftEnd, 0, leftEnd);
         path.closeSubpath();
         QLinearGradient gradient(0, 0, right, 0);
-        gradient.setColorAt(0, block.beforeCount == 0 ? c.addedMark : c.removedLine);
-        gradient.setColorAt(1, block.nowCount == 0 ? c.removedMark : c.addedLine);
+        gradient.setColorAt(0, band.left);
+        gradient.setColorAt(1, band.right);
         painter.fillPath(path, gradient);
     }
 }

@@ -695,6 +695,7 @@ void Workspace::hideDescription()
 
 void Workspace::zoomChanged()
 {
+    mViewer->zoomChanged();
     if (mDescription) {
         mDescription->zoomChanged();
     }
@@ -817,7 +818,9 @@ void Workspace::load()
     auto choice = [&](QLatin1StringView name, const QVariant &normal) { return mSettings.value(name, last.value(name, normal)); };
     mModel.setOrder({choice("sortByName"_L1, false).toBool(), qMax(0, choice("olderHours"_L1, ListOrder().olderHours).toInt())});
     mUntracked = choice("untracked"_L1, true).toBool();
-    mViewer->setSides(Sides(qBound(0, choice("sides"_L1, 0).toInt(), int(Sides::Aligned))));
+    const int sides = qBound(0, choice("sides"_L1, 0).toInt(), int(Sides::Aligned));
+    mViewer->setSides(Sides(sides), false);
+    mViewer->setSides(Sides(qBound(0, choice("markdownSides"_L1, sides).toInt(), int(Sides::Page))), true);
     const int count = mSettings.beginReadArray("repositories"_L1);
     for (int i = 0; i < count; i++) {
         mSettings.setArrayIndex(i);
@@ -929,7 +932,8 @@ void Workspace::saveSession()
     mSettings.setValue("wish"_L1, mWish);
     mSettings.setValue("reviewing"_L1, mList == Review);
     mSettings.setValue("files"_L1, mList == Files);
-    mSettings.setValue("sides"_L1, int(mViewer->sides()));
+    mSettings.setValue("sides"_L1, int(mViewer->sidesOf(false)));
+    mSettings.setValue("markdownSides"_L1, int(mViewer->sidesOf(true)));
     mFiles->save(mSettings);
     mSettings.setValue("reviewed"_L1, mReview->repo() ? mReview->repo()->path() : QString());
     mSettings.setValue("describing"_L1, mRight->currentWidget() != mViewer || mDescriptionWanted);

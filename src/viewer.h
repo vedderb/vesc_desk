@@ -60,8 +60,10 @@ public:
     QList<Location> keptTabs() const;
     DiffView *view() const { return mView; } // With what is there now
     DiffView *selectedView() const; // Side by side it can be the other one
-    Sides sides() const { return mSides; }
-    void setSides(Sides sides);
+    // Markdown files have a choice of their own, as they can also be beside their page
+    Sides sides() const { return sidesOf(isMarkdownShown()); }
+    Sides sidesOf(bool markdown) const { return markdown ? mMarkdownSides : mSides; }
+    void setSides(Sides sides, bool markdown);
     void chooseSides(Sides sides); // By the user
     void toggleSides(); // The same, between one text and how it was side by side the last time
 
@@ -97,6 +99,7 @@ public:
     void toggleWholeFile();
 
     void colorsChanged();
+    void zoomChanged();
     void repoUpdated(Repo *repo);
     void repoRemoved(Repo *repo); // Before it is gone
     void setFolder(Repo *repo, const QString &folder); // Shows only what is in it, or everything when it is empty
@@ -113,7 +116,7 @@ signals:
     void pageWanted(const QString &file); // To read or edit a Markdown file
     void compareChanged(); // Of the repository
     void commentsChanged();
-    void sidesChanged();
+    void sidesChanged(); // Also with another file
     void sessionChanged(); // Something in it that the others do not tell
 
 private:
@@ -123,6 +126,8 @@ private:
     void load(); // Another location is shown
     void updateTabs();
     void updateHeader();
+    bool isMarkdownShown() const;
+    void openLink(const QUrl &url); // In a page
     void setCompare(Repo *repo, const Compare &compare);
     void updateSymbols();
     void reloadHere(); // Another way to show the same, at the same line
@@ -141,6 +146,7 @@ private:
     QPushButton *mFolder; // Which one of the repository is shown, beside all changes
     QPushButton *mSidesButton;
     Sides mSides = Sides::One;
+    Sides mMarkdownSides = Sides::One;
     DiffPanes *mPanes;
     DiffView *mView; // Of the panes
     QWidget *mFindBar;

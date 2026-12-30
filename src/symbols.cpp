@@ -39,6 +39,7 @@ const QHash<QString, QByteArray> &paths()
         {u"sides-one"_s, "M4 5h16v14H4zM7.5 9h9M7.5 12h9M7.5 15h5"},
         {u"sides-joined"_s, "M3 5h6v14H3zM15 5h6v14h-6zM9 9C12 9 12 12 15 12M9 12C12 12 12 16 15 16"},
         {u"sides-aligned"_s, "M3 5h18v14H3zM12 5v14M5.5 10h4M14.5 10h4M14.5 14h4"},
+        {u"sides-page"_s, "M3 5h7v14H3zM5.5 9h2M5.5 12h2M5.5 15h2M13 5h8v14h-8zM15.500 9h3M15.500 12.500h3v3h-3z"},
         {u"tabs"_s, "M3 19V6h7l2 4h9v9z"},
         {u"place"_s, "M12 21.5c-4-5-6.5-8-6.5-11.5a6.5 6.5 0 0 1 13 0c0 3.500-2.500 6.500-6.500 11.500zM10 10a2 2 0 1 0 4 0a2 2 0 1 0-4 0"},
         {u"leave"_s, "M14 4h6v16h-6M15 12H4M8 8l-4 4l4 4"},

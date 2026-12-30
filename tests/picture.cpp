@@ -65,7 +65,7 @@ int main(int argc, char *argv[])
     kettle.write(u"src/kettle.cpp"_s, source(false));
     kettle.write(u"src/kettle.h"_s, "class Kettle\n{\n    void setOn(bool on);\n};\n");
     kettle.write(u"src/oldtimer.cpp"_s, QByteArray(24, '\n'));
-    kettle.write(u"README.md"_s, "# Kettle\n\nBoils water.\n");
+    kettle.write(u"README.md"_s, "# Kettle\n\nBoils water.\n\n## Use\n\n- Fill it\n- Turn it on\n- Wait\n\n| Water | Time |\n|---|---|\n| 1 l | 4 min |\n\nIt has no display.\n");
     kettle.write(u"src/display/display.cpp"_s, "#include \"display.h\"\n#include \"kettle.h\"\n\nDisplay::Display(Kettle *kettle) : mKettle(kettle)\n{\n"
                  "    connect(kettle, &Kettle::onChanged, this, &Display::update);\n}\n\n// Shows how warm the water is, or nothing when it is off\n"
                  "void Display::update()\n{\n    if (!mKettle->isOn()) {\n        clear();\n        return;\n    }\n"
@@ -79,7 +79,7 @@ int main(int argc, char *argv[])
     const QString tree = QDir::cleanPath(kettle.path + u"/../kettle-whistle"_s);
 
     kettle.git({"checkout", "-q", "-b", "heat-rate"});
-    kettle.write(u"README.md"_s, "# Kettle\n\nBoils water, and knows how long it takes.\n");
+    kettle.write(u"README.md"_s, "# Kettle\n\nBoils water, and knows how long it takes.\n\n## Use\n\n- Fill it\n- Turn it on\n- Read on the display how long it takes\n\n| Water | Time |\n|---|---|\n| 1 l | 3.5 min |\n| 1.7 l | 6 min |\n\n> [!TIP]\n> It turns off when it boils.\n");
     kettle.write(u"tests/test_heat.cpp"_s, numbered(1, 31));
     QFile::remove(kettle.path + u"/src/oldtimer.cpp"_s);
     kettle.commit("Heat rate");
@@ -131,13 +131,13 @@ int main(int argc, char *argv[])
     QTest::qWait(300);
 
     // Side by side, the changes and the whole file
-    window.viewer()->setSides(Sides::Joined);
+    window.viewer()->setSides(Sides::Joined, false);
     QTest::qWait(500);
     main.grab().save(to + u"sides-changes.png"_s);
     window.viewer()->toggleWholeFile();
     QTest::qWait(500);
     main.grab().save(to + u"sides.png"_s);
-    window.viewer()->setSides(Sides::Aligned);
+    window.viewer()->setSides(Sides::Aligned, false);
     QTest::qWait(500);
     main.grab().save(to + u"sides-aligned.png"_s);
     window.findChild<QPushButton *>(u"sides"_s)->click();
@@ -146,7 +146,17 @@ int main(int argc, char *argv[])
         menu->grab().save(to + u"sides-menu.png"_s);
         menu->close();
     }
-    window.viewer()->setSides(Sides::One);
+    window.viewer()->setSides(Sides::One, false);
+    window.viewer()->open({window.model()->repos()[0], u"README.md"_s, true});
+    window.viewer()->setSides(Sides::Page, true);
+    QTest::qWait(700);
+    main.grab().save(to + u"beside-page.png"_s);
+    window.viewer()->toggleWholeFile();
+    QTest::qWait(500);
+    main.grab().save(to + u"beside-page-changes.png"_s);
+    window.viewer()->setSides(Sides::One, true);
+    window.viewer()->closeTab();
+    QTest::qWait(300);
     window.viewer()->toggleWholeFile();
     QTest::qWait(500);
 
