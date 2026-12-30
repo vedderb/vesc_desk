@@ -21,6 +21,7 @@
 #define THEME_H
 
 #include <QColor>
+#include <array>
 
 // The colors of the desktop UI of VESC Tool, and what this one needs besides them
 class QAction;
@@ -36,6 +37,7 @@ struct Colors {
     QColor added, removed; // Texts
     QColor addedLine, removedLine, addedMark, removedMark, changedLine; // Behind the text
     QColor hunkLine, fileLine, infoLine, noteRow, markedRow, noteLine;
+    std::array<QColor, 16> terminal; // Black, red, green, yellow, blue, magenta, cyan, white, and the bright ones
 };
 const Colors &colors();
 

@@ -229,7 +229,7 @@ private slots:
         QTRY_VERIFY(one->file(u"src/a.cpp"_s) && !two->state().branch.isEmpty());
         window.setFollow(false);
         Viewer *viewer = window.viewer();
-        auto *tabs = window.findChild<QTabBar *>();
+        auto *tabs = window.viewer()->findChild<QTabBar *>();
         QTRY_VERIFY(shown(window).contains(u"new"_s));
 
         // A file without changes, at a line and with a note

@@ -27,6 +27,9 @@
 #include "reposet.h"
 #include "searchdialog.h"
 #include "sidesplitter.h"
+#ifdef HAS_TERMINAL
+#include "terminalpanel.h"
+#endif
 #include "theme.h"
 #include "version.h"
 #include <QActionGroup>
@@ -191,7 +194,23 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(mAskedBar);
+#ifdef HAS_TERMINAL
+    auto *upper = new QSplitter(Qt::Vertical);
+    mTerminals = new TerminalPanel(&mModel);
+    mTerminals->setSplitter(upper);
+    upper->addWidget(mSplitter);
+    upper->addWidget(mTerminals);
+    upper->setStretchFactor(0, 1);
+    upper->setChildrenCollapsible(false);
+    upper->handle(1)->setEnabled(false);
+    layout->addWidget(upper, 1);
+    connect(upper, &QSplitter::splitterMoved, this, &Workspace::saveSoon);
+    connect(mTerminals, &TerminalPanel::changed, this, &Workspace::saveSoon);
+    connect(mTerminals, &TerminalPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
+    connect(mTerminals, &TerminalPanel::fileWanted, this, &Workspace::showFile);
+#else
     layout->addWidget(mSplitter, 1);
+#endif
 
     connect(add, &QPushButton::clicked, this, &Workspace::chooseFolder);
     connect(mView, &QPushButton::clicked, this, &Workspace::showListMenu);
@@ -308,6 +327,9 @@ Workspace::Workspace(const QString &stateFile, QWidget *parent)
     });
 
     load();
+#ifdef HAS_TERMINAL
+    mTerminals->load(mSettings);
+#endif
     mLoading = false;
     readSet(mSettings.value("openAll"_L1).toBool());
     loadSession();
@@ -341,6 +363,9 @@ void Workspace::makeMenu()
     addMenuSeparator();
     addMenuAction(tr("Comment on Selected Lines"), Qt::CTRL | Qt::Key_M, [this]() { mViewer->startComment(); });
     addMenuAction(tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
+#ifdef HAS_TERMINAL
+    addMenuAction(tr("Terminal"), Qt::Key_F12, [this]() { mTerminals->toggle(); });
+#endif
     addMenuAction(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { changePlace(1); });
     addMenuAction(tr("Previous Place"), Qt::ALT | Qt::Key_Up, [this]() { changePlace(-1); });
     addMenuAction(tr("Back to Where You Were"), Qt::ALT | Qt::Key_Home, [this]() { leavePlaces(); });
@@ -491,12 +516,39 @@ void Workspace::leavePlaces()
 
 void Workspace::ask()
 {
-    auto *dialog = new AskDialog(mAgents, mViewer, mPlaces, mWish, this);
+    auto *dialog = new AskDialog(mAgents, mTerminals, mViewer, mPlaces, mWish, this);
     connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) {
         mWish = wish;
         saveSoon();
     });
     dialog->show();
+}
+
+bool Workspace::mayEnd()
+{
+#ifdef HAS_TERMINAL
+    return mTerminals->mayEnd(tr("They end too. Go on?"));
+#else
+    return true;
+#endif
+}
+
+void Workspace::showFile(const QString &path, int line)
+{
+    for (Repo *repo : mModel.repos()) {
+        if (path.startsWith(repo->path() + u'/')) {
+            Location location{repo, path.mid(repo->path().size() + 1), true};
+            location.firstLine = location.lastLine = line;
+            userMoved();
+            mViewer->open(location);
+            return;
+        }
+    }
+    if (isMarkdown(path)) {
+        emit pageWanted(path);
+    } else {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    }
 }
 
 void Workspace::updateAgents()
@@ -655,6 +707,9 @@ void Workspace::saveSession()
         mSettings.endArray();
     };
     mSettings.setValue("splitter"_L1, mSplitter->saveState());
+#ifdef HAS_TERMINAL
+    mTerminals->save(mSettings);
+#endif
 
     mSettings.remove("tabs"_L1);
     mSettings.beginWriteArray("tabs"_L1, int(session.tabs.size()));
@@ -762,6 +817,9 @@ void Workspace::colorsChanged()
 {
     mTree->viewport()->update();
     mViewer->colorsChanged();
+#ifdef HAS_TERMINAL
+    mTerminals->colorsChanged();
+#endif
 }
 
 QString Workspace::title() const
@@ -888,6 +946,11 @@ Repo *Workspace::addRepo(const QString &path, const Compare &compare, bool expan
     connect(repo, &Repo::updated, this, &Workspace::repoUpdated);
     mModel.addRepo(repo);
     mTree->setExpanded(mModel.find(repo), expanded);
+#ifdef HAS_TERMINAL
+    if (!mLoading) { // The terminals are saved on their own
+        mTerminals->addRepo(repo);
+    }
+#endif
     emit titleChanged();
     save();
     return repo;
@@ -999,6 +1062,9 @@ void Workspace::removeRepo(Repo *repo)
     mUpdatingTree = true;
     mModel.removeRepo(repo);
     mUpdatingTree = false;
+#ifdef HAS_TERMINAL
+    mTerminals->removeRepo(repo);
+#endif
     selectCurrent();
     delete repo;
     emit titleChanged();
@@ -1204,6 +1270,13 @@ void Workspace::showContextMenu(const QPoint &pos)
     } else {
         const int row = index.row();
         QPointer<Repo> guarded(repo);
+#ifdef HAS_TERMINAL
+        menu->addAction(tr("Open Terminal"), this, [this, guarded]() {
+            if (guarded) {
+                mTerminals->openAt(guarded);
+            }
+        });
+#endif
         menu->addAction(tr("Open Folder"), this, [path = repo->path()]() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(path));
         });

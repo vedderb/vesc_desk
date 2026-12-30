@@ -27,6 +27,7 @@
 #include "temprepo.h"
 #include "theme.h"
 #include <QPushButton>
+#include <QToolButton>
 #include <QMenu>
 #include <QApplication>
 
@@ -114,6 +115,23 @@ int main(int argc, char *argv[])
         }
     }
 
+    // A terminal in each repository
+    if (QToolButton *button = window.findChild<QToolButton *>(u"terminalButton"_s)) {
+        kettle.write(u"../.bashrc"_s, "PS1='\\[\\e[1;32m\\]\\W\\[\\e[0m\\]$ '\n");
+        qputenv("HOME", QFileInfo(kettle.path).path().toUtf8());
+        qputenv("SHELL", "/bin/bash");
+        kettle.write(u"../.hushlogin"_s, QByteArray());
+        button->click();
+        QTest::qWait(700);
+        for (const QString &line : {u"git --no-pager -c color.ui=always log --oneline --stat"_s, u"grep -n --color=always setOn src/*"_s}) {
+            QTest::keyClicks(QApplication::focusWidget(), line + u'\r');
+            QTest::qWait(400);
+        }
+        main.grab().save(to + u"terminal.png"_s);
+        button->click();
+        QTest::qWait(300);
+    }
+
     // Comments, and places from an agent
     Repo *repo = window.model()->repos()[0];
     Comment comment{{repo, u"src/kettle.cpp"_s}, u"+     return 0.48f / float(liters);"_s, u"Make 0.48f a constant with a name"_s};
@@ -142,7 +160,7 @@ int main(int argc, char *argv[])
     QTest::qWait(700);
     search.grab().save(to + u"search.png"_s);
 
-    AskDialog ask(window.agents(), window.viewer(), {place, other}, QString());
+    AskDialog ask(window.agents(), nullptr, window.viewer(), {place, other}, QString());
     ask.setAttribute(Qt::WA_DeleteOnClose, false);
     ask.show();
     QTest::qWait(200);

@@ -25,10 +25,24 @@ target_include_directories(spelling PRIVATE src)
 target_link_libraries(spelling PRIVATE Qt6::Widgets)
 target_compile_definitions(spelling PRIVATE APP_NAME="${PROJECT_NAME}")
 
+# Pseudo terminals are something else on Windows
+if(UNIX)
+    file(GLOB vterm terminal/libvterm/src/*.c)
+    add_library(vterm OBJECT ${vterm})
+    target_include_directories(vterm PUBLIC terminal/libvterm/include)
+    set_target_properties(vterm PROPERTIES C_STANDARD 99)
+    set(terminal $<TARGET_OBJECTS:vterm>
+        src/shell.cpp src/shell.h
+        src/terminal.cpp src/terminal.h
+        src/boxdrawing.cpp src/boxdrawing.h
+        src/terminalpanel.cpp src/terminalpanel.h)
+endif()
+
 add_library(core STATIC
     $<TARGET_OBJECTS:spelling> spelling/spelling.qrc
     markdown/md4c/md4c.c markdown/md4c/md4c.h
     markdown/markdown.cpp markdown/markdown.h
+    ${terminal}
     src/tab.h
     src/placelabel.cpp src/placelabel.h
     src/sidesplitter.cpp src/sidesplitter.h
@@ -65,6 +79,10 @@ add_dependencies(core buildversion)
 set_source_files_properties(${CMAKE_BINARY_DIR}/version.cpp PROPERTIES SKIP_AUTOMOC ON)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Network Qt6::Svg Qt6::Widgets)
+if(UNIX)
+    target_include_directories(core PUBLIC terminal/libvterm/include)
+    target_compile_definitions(core PUBLIC HAS_TERMINAL)
+endif()
 target_compile_definitions(core PUBLIC APP_NAME="${PROJECT_NAME}" QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 target_compile_options(core PUBLIC $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
@@ -87,6 +105,7 @@ if(UNIX AND NOT APPLE)
     target_link_options(${PROGRAM} PRIVATE -Wl,--disable-new-dtags)
     install(FILES LICENSE DESTINATION share/doc/repowatch)
     install(FILES markdown/md4c/LICENSE.md DESTINATION share/doc/repowatch RENAME LICENSE-md4c.md)
+    install(FILES terminal/libvterm/LICENSE DESTINATION share/doc/repowatch RENAME LICENSE-libvterm)
     install(FILES spelling/COPYRIGHT DESTINATION share/doc/repowatch RENAME LICENSE-words)
     install(FILES res/repowatch.desktop DESTINATION share/applications)
     install(FILES res/repowatch.png DESTINATION share/icons/hicolor/256x256/apps)
@@ -97,7 +116,11 @@ if(BUILD_TESTING)
     enable_testing()
     file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/run) # The windows of the tests are not those of the user
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    foreach(test git highlight actionlog search reposet live window page agents)
+    set(tests git highlight actionlog search reposet live window page agents)
+    if(UNIX)
+        list(APPEND tests terminal)
+    endif()
+    foreach(test ${tests})
         add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
         target_link_libraries(test_${test} PRIVATE core Qt6::Test)
         set(names ${test})

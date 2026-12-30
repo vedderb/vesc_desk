@@ -41,6 +41,7 @@ public:
     virtual void colorsChanged() = 0;
     virtual void zoomChanged() {} // The size of all text, see textZoom()
     virtual bool mayClose() { return true; } // The user can be asked
+    virtual bool mayEnd() { return true; } // The same when the program ends, where nothing that is written gets lost
     const QList<QAction *> &menuActions() const { return mMenuActions; }
 
 signals:

@@ -20,6 +20,10 @@
 #include "askdialog.h"
 #include "actionlog.h"
 #include "diffview.h"
+#ifdef HAS_TERMINAL
+#include "terminal.h"
+#include "terminalpanel.h"
+#endif
 #include <QClipboard>
 #include <QComboBox>
 #include <QGuiApplication>
@@ -34,9 +38,9 @@
 
 using namespace Qt::StringLiterals;
 
-AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &places, const QString &wish,
+AskDialog::AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, const QList<Location> &places, const QString &wish,
                      QWidget *parent)
-    : QDialog(parent), mAgents(agents), mViewer(viewer)
+    : QDialog(parent), mAgents(agents), mTerminals(terminals), mViewer(viewer)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Ask an Agent"));
@@ -132,8 +136,13 @@ AskDialog::AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &plac
     connect(mSend, &QPushButton::clicked, this, &AskDialog::send);
     connect(mCopy, &QPushButton::clicked, this, &AskDialog::copy);
     connect(agents, &Agents::changed, this, &AskDialog::updateWaiting);
+#ifdef HAS_TERMINAL
+    if (terminals) {
+        connect(terminals, &TerminalPanel::programsChanged, this, &AskDialog::updateWaiting);
+    }
+#endif
     auto *enter = new QShortcut(Qt::CTRL | Qt::Key_Return, this);
-    connect(enter, &QShortcut::activated, this, [this]() { mAgents->waiting().isEmpty() ? copy() : send(); });
+    connect(enter, &QShortcut::activated, this, [this]() { mTo->count() == 0 ? copy() : send(); });
     updateWaiting();
     mWish->setFocus();
 }
@@ -146,6 +155,16 @@ void AskDialog::updateWaiting()
         mTo->addItem(waiting.name);
         mTo->setItemData(mTo->count() - 1, waiting.folder, Qt::ToolTipRole);
     }
+    mPrograms.clear();
+#ifdef HAS_TERMINAL
+    for (const TerminalPanel::Program &program : mTerminals ? mTerminals->programs() : QList<TerminalPanel::Program>()) {
+        if (program.isAgent) {
+            mTo->addItem(tr("%1 in the terminal %2").arg(program.name, program.place));
+            mTo->setItemData(mTo->count() - 1, tr("It is written there, and you press Enter"), Qt::ToolTipRole);
+            mPrograms.append(program.terminal);
+        }
+    }
+#endif
     mTo->setCurrentIndex(std::max(0, mTo->findText(before)));
     const bool any = mTo->count() > 0;
     mHint->setVisible(!any);
@@ -203,10 +222,23 @@ void AskDialog::markSent()
     mViewer->setComments(comments);
 }
 
+bool AskDialog::sendTo(int index)
+{
+    const int waiting = int(mAgents->waiting().size());
+    if (index >= 0 && index < waiting) {
+        return mAgents->send(mAgents->waiting()[index], text());
+    }
+#ifdef HAS_TERMINAL
+    if (const QPointer<QWidget> program = mPrograms.value(index - waiting); program && mTerminals) {
+        return mTerminals->paste(static_cast<Terminal *>(program.data()), text().trimmed());
+    }
+#endif
+    return false;
+}
+
 void AskDialog::send()
 {
-    const int index = mTo->currentIndex();
-    if (index >= 0 && index < mAgents->waiting().size() && mAgents->send(mAgents->waiting()[index], text())) {
+    if (sendTo(mTo->currentIndex())) {
         markSent();
         accept();
     }

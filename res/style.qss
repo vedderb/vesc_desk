@@ -73,7 +73,8 @@ QDialog QAbstractItemView { background: @well; border-radius: 6px; }
 
 QPlainTextEdit { background: @well; color: @text; border: none; selection-background-color: @selection; selection-color: white; }
 
-DiffView, MarkdownEdit { font-family: "Roboto Mono"; font-size: 10pt; }
+Terminal { background: @well; border: none; }
+DiffView, MarkdownEdit, Terminal { font-family: "Roboto Mono"; font-size: 10pt; }
 
 QScrollBar { background: transparent; border: none; padding: 1px; }
 QScrollBar:vertical { width: 9px; }
@@ -107,3 +108,6 @@ QSplitter::handle:hover { background: @accent; }
 QPushButton::menu-indicator { image: none; width: 0px; }
 #agents { color: @muted; }
 #hint { color: @muted; }
+#terminals { background: @frame; }
+#terminalButton { padding: 1px 6px; }
+#terminalButton[marked="true"] { color: @accentText; }

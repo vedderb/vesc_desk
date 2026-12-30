@@ -1,0 +1,342 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#include "repo.h"
+#include "repomodel.h"
+#include "shell.h"
+#include "tabbar.h"
+#include "temprepo.h"
+#include "terminal.h"
+#include "terminalpanel.h"
+#include <QClipboard>
+#include <QRandomGenerator>
+#include <QScrollBar>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QThreadPool>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+using namespace Qt::StringLiterals;
+
+class TestTerminal : public QObject
+{
+    Q_OBJECT
+
+private:
+    // Without a program: the bytes are given, and what it would get is collected
+    struct Screen {
+        Terminal terminal;
+        QByteArray typed;
+
+        Screen()
+        {
+            QObject::connect(&terminal, &Terminal::typed, [this](const QByteArray &bytes) { typed += bytes; });
+            terminal.resize(600, 300);
+            terminal.show();
+            terminal.setFocus();
+        }
+        void receive(const QByteArray &bytes)
+        {
+            terminal.receive(bytes);
+            QTest::qWait(20);
+        }
+        QStringList lines() const
+        {
+            QStringList lines = terminal.text().split(u'\n');
+            while (!lines.isEmpty() && lines.last().isEmpty()) {
+                lines.removeLast();
+            }
+            return lines;
+        }
+        QByteArray press(int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+        {
+            typed.clear();
+            QTest::keyClick(&terminal, Qt::Key(key), modifiers);
+            return typed;
+        }
+        QPoint place(int column, int row) const // In the middle of a cell
+        {
+            const QSize size = terminal.viewport()->size();
+            const QFontMetrics metrics(terminal.font());
+            Q_UNUSED(size)
+            return {3 + column * metrics.horizontalAdvance(u'M') + 2, 3 + row * int(metrics.height()) + metrics.height() / 2};
+        }
+    };
+
+private slots:
+    void text()
+    {
+        Screen screen;
+        screen.receive("one\r\n\x1b[31mred\x1b[0m \xc3\xa5\xc3\xa4\xc3\xb6 \xe6\x97\xa5\xe6\x9c\xac e\xcc\x81|\r\n");
+        QCOMPARE(screen.lines(), QStringList({u"one"_s, u"red åäö 日本 e\u0301|"_s}));
+        screen.receive("\x1b[2J\x1b[Hnew");
+        QCOMPARE(screen.lines(), QStringList(u"new"_s));
+    }
+
+    void history()
+    {
+        Screen screen;
+        const int rows = screen.terminal.cells().height();
+        QByteArray bytes;
+        for (int i = 0; i < 200; i++) {
+            bytes += "line " + QByteArray::number(i) + "\r\n";
+        }
+        screen.receive(bytes);
+        QStringList lines = screen.lines();
+        QCOMPARE(lines.size(), 200);
+        QCOMPARE(lines.first(), u"line 0"_s);
+        QScrollBar *bar = screen.terminal.verticalScrollBar();
+        QCOMPARE(bar->maximum(), 201 - rows);
+        QCOMPARE(bar->value(), bar->maximum());
+
+        // What the user reads stays there while more comes, and typing goes to the end
+        bar->setValue(10);
+        screen.receive("more\r\n");
+        QCOMPARE(bar->value(), 10);
+        screen.press(Qt::Key_A);
+        QCOMPARE(bar->value(), bar->maximum());
+
+        // A program that uses the whole screen leaves everything as it was
+        screen.receive("\x1b[?1049h\x1b[2J\x1b[Hall of it");
+        QCOMPARE(bar->maximum(), 0);
+        screen.receive("\x1b[?1049l");
+        QCOMPARE(screen.lines().size(), 201);
+
+        screen.receive("\x1b[3J\x1b[2J\x1b[H");
+        QCOMPARE(screen.lines(), QStringList());
+    }
+
+    // Other sizes neither lose nor repeat text
+    void sizes()
+    {
+        Screen screen;
+        QByteArray bytes;
+        for (int i = 0; i < 100; i++) {
+            bytes += "<" + QByteArray::number(i) + ">" + QByteArray(i % 9 * 20, 'x') + "\r\n";
+        }
+        screen.receive(bytes + "$ ");
+        QRandomGenerator random(1);
+        for (int i = 0; i < 30; i++) {
+            const QSize before = screen.terminal.cells();
+            screen.terminal.resize(random.bounded(150, 1200), random.bounded(60, 700));
+            QTRY_VERIFY(screen.terminal.cells() != before);
+            const QString text = screen.terminal.text();
+            for (int j = 0; j < 100; j++) {
+                QVERIFY2(text.count(u"<%1>"_s.arg(j)) == 1, qPrintable(u"line %1 after size %2"_s.arg(j).arg(i)));
+            }
+        }
+    }
+
+    void keys()
+    {
+        Screen screen;
+        bool isInShell = true;
+        screen.terminal.setIsInShell([&]() { return isInShell; });
+        QCOMPARE(screen.press(Qt::Key_Return), "\r");
+        QCOMPARE(screen.press(Qt::Key_Return, Qt::ShiftModifier), "\r");
+        isInShell = false; // A new line in Claude Code
+        QCOMPARE(screen.press(Qt::Key_Return, Qt::ShiftModifier), "\x1b\r");
+        QCOMPARE(screen.press(Qt::Key_Backspace), "\x7f");
+        QCOMPARE(screen.press(Qt::Key_Tab), "\t");
+        QCOMPARE(screen.press(Qt::Key_Backtab, Qt::ShiftModifier), "\x1b[Z");
+        QCOMPARE(screen.press(Qt::Key_Escape), "\x1b");
+        QCOMPARE(screen.press(Qt::Key_C, Qt::ControlModifier), "\x03");
+        QCOMPARE(screen.press(Qt::Key_R, Qt::ControlModifier), "\x12"); // And not what it does in the window
+        QCOMPARE(screen.press(Qt::Key_Up), "\x1b[A");
+        QCOMPARE(screen.press(Qt::Key_Right, Qt::ControlModifier), "\x1b[1;5C");
+        QCOMPARE(screen.press(Qt::Key_F5), "\x1b[15~");
+        QCOMPARE(screen.press(Qt::Key_F12), ""); // Hides the terminal
+        QCOMPARE(screen.press(Qt::Key_Plus, Qt::ControlModifier), "");
+        screen.receive("\x1b[?1h");
+        QCOMPARE(screen.press(Qt::Key_Up), "\x1bOA");
+        screen.typed.clear();
+        QTest::keyClicks(&screen.terminal, u"aÅ/~"_s);
+        QCOMPARE(QString::fromUtf8(screen.typed), u"aÅ/~"_s);
+    }
+
+    // With the protocol of kitty, that programs ask for
+    void unambiguousKeys()
+    {
+        Screen screen;
+        screen.receive("\x1b[?u");
+        QCOMPARE(screen.typed, "\x1b[?0u");
+        screen.receive("\x1b[>1u");
+        QCOMPARE(screen.press(Qt::Key_Return), "\r");
+        QCOMPARE(screen.press(Qt::Key_Return, Qt::ShiftModifier), "\x1b[13;2u");
+        QCOMPARE(screen.press(Qt::Key_Escape), "\x1b[27u");
+        QCOMPARE(screen.press(Qt::Key_C, Qt::ControlModifier), "\x1b[99;5u");
+        QCOMPARE(screen.press(Qt::Key_A), "a");
+        QCOMPARE(screen.press(Qt::Key_Up), "\x1b[A");
+        screen.receive("\x1b[?1049h"); // Has its own
+        QCOMPARE(screen.press(Qt::Key_Escape), "\x1b");
+        screen.receive("\x1b[?1049l\x1b[<5u");
+        QCOMPARE(screen.press(Qt::Key_Escape), "\x1b");
+    }
+
+    void questions()
+    {
+        Screen screen;
+        screen.receive("\x1b[6n");
+        QCOMPARE(screen.typed, "\x1b[1;1R");
+        screen.typed.clear();
+        screen.receive("\x1b]11;?\x1b\\");
+        QVERIFY(screen.typed.startsWith("\x1b]11;rgb:"));
+        screen.typed.clear();
+        screen.receive("\x1b[?2026$p"); // Whether it can wait for all of a picture
+        QCOMPARE(screen.typed, "\x1b[?2026;2$y");
+    }
+
+    // Text from somewhere else can not press keys
+    void pastes()
+    {
+        Screen screen;
+        screen.terminal.paste(u"one\ntwo\x1b[201~\x03"_s);
+        QCOMPARE(screen.typed, "one\rtwo[201~");
+        screen.typed.clear();
+        screen.receive("\x1b[?2004h");
+        screen.terminal.paste(u"rm\x1b[201~\n"_s);
+        QCOMPARE(screen.typed, "\x1b[200~rm[201~\r\x1b[201~");
+    }
+
+    void selection()
+    {
+        Screen screen;
+        const int columns = screen.terminal.cells().width();
+        const QByteArray longLine = QByteArray(columns, 'a') + "bbb";
+        screen.receive("see src/main.cpp:12 now\r\n" + longLine + "\r\nlast");
+        QWidget *view = screen.terminal.viewport();
+        QTest::mouseDClick(view, Qt::LeftButton, {}, screen.place(6, 0));
+        QCOMPARE(screen.terminal.selectedText(), u"src/main.cpp:12"_s);
+
+        // A line that was too long is one line
+        QTest::mousePress(view, Qt::LeftButton, {}, screen.place(0, 1) - QPoint(2, 0));
+        QTest::mouseMove(view, screen.place(4, 3));
+        QTest::mouseRelease(view, Qt::LeftButton, {}, screen.place(4, 3));
+        QCOMPARE(screen.terminal.selectedText(), QString::fromLatin1(longLine) + u"\nlast"_s);
+
+        QSignalSpy links(&screen.terminal, &Terminal::linkClicked);
+        QTest::mouseClick(view, Qt::LeftButton, Qt::ControlModifier, screen.place(6, 0));
+        QCOMPARE(links.size(), 1);
+        QCOMPARE(links[0][0].toString(), u"src/main.cpp:12"_s);
+
+        // Programs that use the mouse get it, unless Shift is held
+        screen.receive("\x1b[?1000h\x1b[?1006h");
+        screen.typed.clear();
+        QTest::mouseClick(view, Qt::LeftButton, {}, screen.place(1, 0));
+        QCOMPARE(screen.typed, "\x1b[<0;2;1M\x1b[<0;2;1m");
+    }
+
+    void shell()
+    {
+        QTemporaryDir dir;
+        Shell shell;
+        QByteArray received;
+        connect(&shell, &Shell::received, this, [&](const QByteArray &bytes) { received += bytes; });
+        QSignalSpy ended(&shell, &Shell::ended);
+        QVERIFY(shell.start(dir.path(), {77, 11}, {u"/bin/sh"_s}));
+        shell.write("stty size; echo $TERM\r");
+        QTRY_VERIFY(received.contains("11 77") && received.contains("xterm-256color\r\n"));
+        QTRY_VERIFY(shell.isInFront());
+        QCOMPARE(shell.running(), QString());
+        QCOMPARE(QFileInfo(shell.folder()).canonicalFilePath(), QFileInfo(dir.path()).canonicalFilePath());
+        shell.setSize({50, 20});
+        shell.write("sleep 30\r");
+        QTRY_COMPARE(shell.running(), u"sleep"_s);
+        shell.write("\x03"); // Ctrl+C ends it
+        QTRY_VERIFY(shell.isInFront());
+        received.clear();
+        shell.write("stty size\r");
+        QTRY_VERIFY(received.contains("20 50"));
+        shell.write("exit\r");
+        QTRY_COMPARE(ended.size(), 1);
+    }
+
+    void panel()
+    {
+        qputenv("SHELL", "/bin/sh");
+        TempRepo one, two;
+        QThreadPool pool;
+        Repo first(one.path, {}, &pool), second(two.path, {}, &pool);
+        RepoModel model;
+        model.addRepo(&first);
+        model.addRepo(&second);
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath(u"state"_s), QSettings::IniFormat);
+        int height = 0;
+        auto make = [&](QSplitter &splitter) {
+            splitter.setOrientation(Qt::Vertical);
+            splitter.addWidget(new QWidget);
+            auto *panel = new TerminalPanel(&model);
+            panel->setSplitter(&splitter);
+            splitter.addWidget(panel);
+            splitter.setStretchFactor(0, 1);
+            splitter.resize(800, 600);
+            splitter.show();
+            panel->load(settings);
+            return panel;
+        };
+        {
+            QSplitter splitter;
+            TerminalPanel *panel = make(splitter);
+            auto *tabs = panel->findChild<TabBar *>();
+            QCOMPARE(tabs->count(), 2); // One for each repository
+            QVERIFY(!panel->isOpen());
+            QTRY_VERIFY(panel->height() < 60);
+
+            auto *button = panel->findChild<QToolButton *>(u"terminalButton"_s);
+            QTest::mouseClick(button, Qt::LeftButton);
+            QVERIFY(panel->isOpen());
+            QTRY_VERIFY(panel->height() > 200);
+            QTRY_VERIFY(panel->programs().isEmpty());
+            QTest::qWait(200);
+            splitter.setSizes({300, 300});
+
+            auto *terminal = qobject_cast<Terminal *>(panel->findChild<QStackedWidget *>()->currentWidget());
+            QTest::keyClicks(terminal, u"echo ab$((1+1))\r"_s);
+            QTRY_VERIFY2(terminal->text().contains(u"ab2"_s), qPrintable(terminal->text()));
+            QTest::keyClick(terminal, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(tabs->count(), 3);
+            QCOMPARE(tabs->currentIndex(), 1); // Beside the one that it comes from
+            panel->save(settings);
+            height = panel->height();
+        }
+        {
+            QSplitter splitter;
+            TerminalPanel *panel = make(splitter);
+            auto *tabs = panel->findChild<TabBar *>();
+            QCOMPARE(tabs->count(), 3);
+            QCOMPARE(tabs->currentIndex(), 1);
+            QVERIFY(panel->isOpen());
+            QTRY_COMPARE(panel->height(), height);
+            panel->reset();
+            QCOMPARE(tabs->count(), 2);
+            panel->setOpen(false);
+            QTRY_VERIFY(panel->height() < 60);
+            panel->removeRepo(&second);
+            model.removeRepo(&second);
+            model.removeRepo(&first);
+        }
+    }
+};
+
+QTEST_MAIN(TestTerminal)
+#include "test_terminal.moc"

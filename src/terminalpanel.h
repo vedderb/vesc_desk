@@ -1,0 +1,112 @@
+/*
+    Copyright 2026 Benjamin Vedder	benjamin@vedder.se
+
+    This file is part of RepoWatch.
+
+    RepoWatch is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    RepoWatch is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    */
+
+#ifndef TERMINALPANEL_H
+#define TERMINALPANEL_H
+
+#include <QTimer>
+#include <QVariantAnimation>
+#include <QWidget>
+
+class QLabel;
+class QSettings;
+class QSplitter;
+class QStackedWidget;
+class QToolButton;
+class Repo;
+class RepoModel;
+class Shell;
+class TabBar;
+class Terminal;
+
+// Terminals at the bottom of a tab. Only a button is there until it is clicked. Then they slide up below the button, which hides
+// them again. Each repository has one, and the user can add more. The shells start when they are seen for the first time.
+class TerminalPanel : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit TerminalPanel(const RepoModel *model, QWidget *parent = nullptr);
+    ~TerminalPanel() override;
+
+    void setSplitter(QSplitter *splitter) { mSplitter = splitter; } // That has the panel as the last one
+    void load(QSettings &settings); // When the repositories are there. Without anything saved each one gets a terminal.
+    void save(QSettings &settings) const;
+
+    void addRepo(const Repo *repo);
+    void removeRepo(const Repo *repo); // Not when a program runs in its terminal
+    void reset(); // One for each repository
+
+    bool isOpen() const { return mOpen; }
+    void setOpen(bool open);
+    void toggle(); // With the keyboard: also goes to the terminal when it is open already
+    void openAt(const Repo *repo);
+    void colorsChanged();
+
+    struct Program {
+        Terminal *terminal;
+        QString name; // Such as "claude"
+        QString place; // The name of the tab
+        bool isAgent;
+    };
+    QList<Program> programs() const; // That run in the shells
+    bool paste(Terminal *terminal, const QString &text); // Into a program, where the user presses Enter. False when it is gone.
+    bool mayEnd(const QString &question); // Asks the user when programs run
+
+signals:
+    void changed(); // What is saved
+    void programsChanged();
+    void fileWanted(const QString &path, int line); // 0 for no line
+    void closed(); // The focus has to go somewhere else
+
+private:
+    struct Page {
+        Terminal *terminal;
+        Shell *shell;
+        QString repo; // Its path, empty when it is for none
+        QString folder;
+        QString program;
+    };
+
+    void add(const QString &repo, const QString &folder, int at = -1);
+    void addBeside(); // Where the current one is
+    void remove(int index);
+    void start(int index);
+    void currentChanged();
+    void updatePages();
+    void openLink(const Terminal *terminal, const QString &link);
+    int find(const Terminal *terminal) const;
+    int barHeight() const;
+
+    const RepoModel *mModel;
+    QSplitter *mSplitter = nullptr;
+    QToolButton *mButton;
+    QLabel *mSummary; // What runs while they can not be seen
+    TabBar *mTabs;
+    QToolButton *mAdd;
+    QToolButton *mReset;
+    QStackedWidget *mStack;
+    QList<Page> mPages; // As the tabs
+    QVariantAnimation mSlide;
+    QTimer mTimer; // For the names of the programs
+    bool mOpen = false;
+    int mHeight = 0; // When it is open
+};
+
+#endif // TERMINALPANEL_H

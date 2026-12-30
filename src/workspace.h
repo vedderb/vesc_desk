@@ -34,6 +34,7 @@ class QCheckBox;
 class QLabel;
 class QMenu;
 class QListWidget;
+class TerminalPanel;
 class QPushButton;
 class SideSplitter;
 class QTreeView;
@@ -71,6 +72,9 @@ public:
     void setPaused(bool paused) override;
     void refresh() override;
     void colorsChanged() override;
+    bool mayClose() override { return mayEnd(); }
+    bool mayEnd() override;
+    TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -109,6 +113,7 @@ private:
     void leavePlaces(); // Back to where the user was before the agent came
     void ask();
     void updateAgents();
+    void showFile(const QString &path, int line); // From a terminal
 
     QSettings mSettings;
     RepoModel mModel;
@@ -125,6 +130,7 @@ private:
     bool mUpdatingTree = false; // The selection does not come from the user
 
     SideSplitter *mSplitter;
+    TerminalPanel *mTerminals = nullptr;
     QTreeView *mTree;
     QPushButton *mView;
     QCheckBox *mFollow;

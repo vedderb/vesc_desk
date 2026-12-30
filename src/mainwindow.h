@@ -80,6 +80,7 @@ private:
     void chooseFile();
     void addToMenu();
     void restart();
+    bool mayEnd();
     void checkProgram(); // Whether there is a newer one to change to
     void saveTabs();
     void zoom(int steps); // The size of all text. 0 is back to normal

@@ -28,6 +28,7 @@ class QLabel;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class TerminalPanel;
 
 // The user writes what they want and chooses what it is about. It goes to an agent that waits or to the clipboard.
 class AskDialog : public QDialog
@@ -35,7 +36,7 @@ class AskDialog : public QDialog
     Q_OBJECT
 
 public:
-    AskDialog(Agents *agents, Viewer *viewer, const QList<Location> &places, const QString &wish,
+    AskDialog(Agents *agents, TerminalPanel *terminals, Viewer *viewer, const QList<Location> &places, const QString &wish,
               QWidget *parent = nullptr);
 
     QString text() const; // The request without how to connect
@@ -46,11 +47,14 @@ signals:
 private:
     void updateWaiting();
     void send();
+    bool sendTo(int index);
     void copy();
 
     void markSent();
 
     Agents *mAgents;
+    QPointer<TerminalPanel> mTerminals; // nullptr where there are none
+    QList<QPointer<QWidget>> mPrograms; // Those in the terminals, after the agents that wait
     QPointer<Viewer> mViewer;
     QPlainTextEdit *mWish;
     QListWidget *mList;

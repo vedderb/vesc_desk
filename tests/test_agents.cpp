@@ -209,7 +209,7 @@ private slots:
         viewer->view()->setTextCursor(cursor);
 
         mWindow->agents()->setAllowed(false);
-        AskDialog copy(mWindow->agents(), viewer, {}, QString(), nullptr);
+        AskDialog copy(mWindow->agents(), nullptr, viewer, {}, QString(), nullptr);
         copy.setAttribute(Qt::WA_DeleteOnClose, false);
         copy.findChild<QPlainTextEdit *>()->setPlainText(u"Make this faster"_s);
         copy.findChildren<QPushButton *>().last()->click();
@@ -237,7 +237,7 @@ private slots:
         waiting.start(u"sh"_s, {u"-c"_s, program(u"wait"_s)});
         QTRY_COMPARE(mWindow->agents()->waiting().size(), 1);
         QCOMPARE(mWindow->agents()->waiting()[0].name, u"Tester in tree"_s);
-        AskDialog ask(mWindow->agents(), viewer, {}, QString(), nullptr);
+        AskDialog ask(mWindow->agents(), nullptr, viewer, {}, QString(), nullptr);
         ask.setAttribute(Qt::WA_DeleteOnClose, false);
         ask.findChild<QPlainTextEdit *>()->setPlainText(u"And å now?"_s);
         QCOMPARE(ask.findChild<QComboBox *>()->currentText(), u"Tester in tree"_s);
@@ -305,14 +305,14 @@ private slots:
         mRepo->write(u"src/net.cpp"_s, "new\nnew\n" + numbered(1, 100) + "retry\n" + numbered(101, 300));
         QTRY_COMPARE(viewer->comments()[0].location.firstLine, 103);
 
-        AskDialog dialog(mWindow->agents(), viewer, {}, QString());
+        AskDialog dialog(mWindow->agents(), nullptr, viewer, {}, QString());
         QVERIFY(dialog.text().contains(u"net.cpp lines 103-104"_s));
         QVERIFY(dialog.text().contains(u"```\n+ retry\n  line 101\n```\nOnly three times"_s));
         dialog.setAttribute(Qt::WA_DeleteOnClose, false);
         dialog.findChildren<QPushButton *>().last()->click(); // Copy
         QVERIFY(QGuiApplication::clipboard()->text().contains(u"Only three times"_s));
         QVERIFY(viewer->comments()[0].sent);
-        QVERIFY(!AskDialog(mWindow->agents(), viewer, {}, QString()).text().contains(u"Only three times"_s));
+        QVERIFY(!AskDialog(mWindow->agents(), nullptr, viewer, {}, QString()).text().contains(u"Only three times"_s));
 
         // Also after a restart
         mMain->close();

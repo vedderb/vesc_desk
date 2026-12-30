@@ -89,8 +89,28 @@ the clipboard for any other one, with how it can connect. Both say what you look
 compared with, the file, the lines and the text that you selected.
 
 **Pictures** beside it lets them take pictures of this window too, so that you can say "this button looks wrong". It is off until
-you turn it on, as a picture has everything in the window, also comments that you did not send. They only get one while this tab
+you turn it on, as a picture has everything in the window, also terminals and comments that you did not send. They only get one while this tab
 is shown, and the line at the bottom left says when it was taken.
+
+**Terminals.** The button at the bottom, or F12, slides them up on Linux and macOS, and hides them again. What runs in them goes
+on while they are hidden, and the bottom line tells what that is. Each repository has one, **+** or Ctrl+Shift+T adds more, and
+**One per Repository** closes the others. Which ones there are, their folders and the height are saved with the tab. The programs
+are not, so you are asked before a restart ends them.
+
+They run what other Linux terminals do, also Claude Code, Codex and editors such as vim. **Ask** can send to an agent that runs in
+one: the text is written there, and you press Enter.
+
+![A terminal below the changes](doc/terminal.png)
+
+| In a terminal | |
+|---|---|
+| Ctrl+click | Open an address, or a file such as `src/kettle.cpp:120` |
+| Ctrl+Shift+C, Ctrl+Shift+V | Copy and paste. The middle button of the mouse pastes what is selected |
+| Shift+Page Up, Shift+Page Down | Back in what was written, up to 10 000 lines |
+| Ctrl+Page Up, Ctrl+Page Down | The terminal before or after |
+| Shift with the mouse | Select, when the program uses the mouse itself |
+
+All other keys go to the program, so shortcuts such as Ctrl+P only work outside of the terminal.
 
 **The log.** RepoWatch writes down what you search for, open and use, so that an agent can find out what to improve, such as a
 search that had the wrong things first. There is one file for each time that it runs, in `~/.config/RepoWatch/logs/` on Linux,
@@ -184,10 +204,13 @@ as `git diff` otherwise writes the index anyway.
 Markdown is read by [md4c](https://github.com/mity/md4c), which follows CommonMark and GitHub. `markdown/` makes pages of it, and
 `spelling/` is the spelling check of VESC Tool. They need little or nothing of the rest, so that VESC Tool can use what is made better here.
 
+The terminal is drawn by RepoWatch from what [libvterm](https://www.leonerd.org.uk/code/libvterm/) 0.3.3 makes of the control
+sequences. It is in `terminal/libvterm`, with some additions that are marked with RepoWatch there.
+
 Very long diffs are cut: 50 000 lines for one file, 2000 for each file when all are shown, and the 2000 files that changed last.
 
 ## License
 
-GPL version 3 or later, see [LICENSE](LICENSE). The fonts Roboto and Roboto Mono are under the Apache License 2.0, md4c is
-under the MIT license, and Qt under the LGPL version 3. The words for the spelling check are from SCOWL, see
+GPL version 3 or later, see [LICENSE](LICENSE). The fonts Roboto and Roboto Mono are under the Apache License 2.0, md4c and
+libvterm are under the MIT license, and Qt under the LGPL version 3. The words for the spelling check are from SCOWL, see
 [COPYRIGHT](spelling/COPYRIGHT).

@@ -551,6 +551,9 @@ void MainWindow::restart()
         QMessageBox::warning(this, tr("Restart"), tr("%1 does not start now. Maybe it is still being built.").arg(programPath()));
         return;
     }
+    if (!mayEnd()) {
+        return;
+    }
     mWantsRestart = true;
     for (Workspace *workspace : workspaces()) {
         workspace->agents()->sayRestart();
@@ -619,8 +622,18 @@ void MainWindow::resizeEvent(QResizeEvent *event)
     saveLookSoon();
 }
 
+// Programs that run in terminals end with the window
+bool MainWindow::mayEnd()
+{
+    return std::all_of(mOpen.cbegin(), mOpen.cend(), [](Tab *tab) { return tab->mayEnd(); });
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (!mWantsRestart && !mayEnd()) {
+        event->ignore();
+        return;
+    }
     saveLook();
     for (Tab *tab : std::as_const(mOpen)) {
         tab->saveAll();
