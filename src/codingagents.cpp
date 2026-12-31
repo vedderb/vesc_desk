@@ -167,7 +167,7 @@ QString codexSession(const QString &process)
 
 bool isCodingAgent(const QString &program)
 {
-    static const QStringList agents{u"claude"_s, u"codex"_s, u"gemini"_s, u"aider"_s, u"opencode"_s, u"copilot"_s, u"goose"_s, u"amp"_s};
+    static const QStringList agents{u"claude"_s, u"codex"_s, u"gemini"_s, u"agy"_s, u"aider"_s, u"opencode"_s, u"copilot"_s, u"goose"_s, u"amp"_s};
     return agents.contains(program);
 }
 

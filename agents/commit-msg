@@ -1,0 +1,13 @@
+#!/bin/bash
+# A hook for git that refuses a commit with advertisement for an agent in its message, whichever agent or person wrote it.
+# Copy it to .git/hooks/ in a repository.
+agents='claude|anthropic|codex|openai|chatgpt|copilot|gemini|antigravity|cursor|aider'
+# Comments, and the changes that git commit -v shows below its line, are not part of the message
+message=$(sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$1")
+found=$(grep -iE -e "^(co-authored-by|assisted-by|generated-by):.*($agents)" -e "(generated|created|made|written) (with|by|using) .*($agents)" \
+    -e '^claude-session:' -e 'claude\.ai/code' -e '🤖' <<< "$message")
+if [ -n "$found" ]; then
+    echo "Not committed, as the message has advertisement for an agent. Remove this and commit again:" >&2
+    echo "$found" >&2
+    exit 1
+fi
