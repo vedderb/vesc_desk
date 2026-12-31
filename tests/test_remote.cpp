@@ -168,6 +168,16 @@ private slots:
         QVERIFY(other.computers().isEmpty());
     }
 
+    void nearbyOnlyLocal()
+    {
+        for (const QString &address : {u"127.0.0.1"_s, u"192.168.1.20"_s, u"10.1.2.3"_s, u"172.16.0.1"_s, u"172.31.255.1"_s, u"169.254.1.1"_s}) {
+            QVERIFY2(Nearby::isLocal(QHostAddress(address)), qPrintable(address));
+        }
+        for (const QString &address : {u"8.8.8.8"_s, u"172.32.0.1"_s, u"192.169.1.1"_s, u"11.0.0.1"_s, u"0.0.0.0"_s, u""_s}) {
+            QVERIFY2(!Nearby::isLocal(QHostAddress(address)), qPrintable(address));
+        }
+    }
+
     // It is off until the user turns it on, and goes off with the switch for other computers
     void nearbyAtHome()
     {

@@ -44,6 +44,8 @@ public:
 
     explicit Nearby(QObject *parent = nullptr, quint16 port = 47653);
 
+    static bool isLocal(const QHostAddress &address); // Not one on the internet
+
     void setAnnounced(bool announced);
     bool isAnnounced() const { return mAnnounceTimer.isActive(); }
     void setLooking(bool looking);

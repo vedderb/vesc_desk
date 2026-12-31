@@ -47,6 +47,11 @@ Nearby::Nearby(QObject *parent, quint16 port) : QObject(parent), mPort(port), mI
     connect(&mUpdateTimer, &QTimer::timeout, this, &Nearby::update);
 }
 
+bool Nearby::isLocal(const QHostAddress &address)
+{
+    return address.isLoopback() || address.isPrivateUse() || address.isLinkLocal();
+}
+
 void Nearby::setAnnounced(bool announced)
 {
     if (announced && !isAnnounced()) {
@@ -70,7 +75,9 @@ void Nearby::announce()
             if (flags & QNetworkInterface::IsRunning && flags & QNetworkInterface::CanBroadcast && !(flags & QNetworkInterface::IsLoopBack)) {
                 const QList<QNetworkAddressEntry> entries = network.addressEntries();
                 for (const QNetworkAddressEntry &entry : entries) {
-                    all.append(entry.broadcast());
+                    if (isLocal(entry.ip())) {
+                        all.append(entry.broadcast());
+                    }
                 }
             }
         }
@@ -106,6 +113,9 @@ void Nearby::read()
 {
     while (mSocket && mSocket->hasPendingDatagrams()) {
         const QNetworkDatagram datagram = mSocket->receiveDatagram(largestMessage);
+        if (!isLocal(datagram.senderAddress())) {
+            continue;
+        }
         const QJsonObject message = QJsonDocument::fromJson(datagram.data()).object();
         const QString id = message["repowatch"_L1].toString();
         const QString address = message["user"_L1].toString() + u'@' + datagram.senderAddress().toString();

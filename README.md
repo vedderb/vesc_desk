@@ -25,9 +25,10 @@ Windows, and hardly tested. Please open an issue when something does not work.
 
 ## How it was made
 
-Almost all of this was written by agents, and I have not reviewed much of the code. In that way it is an experiment for me: I decide what it
-does and how it works, use it for my own work, and see how far that goes. It has many tests, but do not take it as code that I stand behind line by
-line. Think about that before you let [another computer](#another-computer) use it, or trust it with something important.
+Almost all of this was written by agents, and I have not reviewed much of the code. In that way it is an experiment for me: I decide what
+it does and how it works, use it for my own work, and see how far that goes. It has many tests, but do not take it as code that I stand
+behind line by line. Think about that before you trust it with something important, and read [Who can get in](#who-can-get-in) before you
+let another computer use it.
 
 That is different from the [VESC firmware](https://github.com/vedderb/bldc) and [VESC Tool](https://github.com/vedderb/vesc_tool). I will
 probably use agents a lot there too, but in those it matters much more to me that I understand the code. [The rules](agents/AGENTS.md)
@@ -398,6 +399,25 @@ nothing asks you for a password. Remove one with a right-click.
 
 Not from the other computer yet: the description of a pull request.
 
+#### Who can get in
+
+**Read this before you turn on Other computers.** Who gets in can type in your terminals. That is the same as sitting at the computer as
+your user, with all your files, keys and what is connected to it. And this is a program [that I have not reviewed much](#how-it-was-made).
+I know SSH, networks and Linux well enough to find that acceptable for my own use, in my own network. Decide for yourself, and leave it
+off if you are not sure. All else in RepoWatch works without it.
+
+- **SSH is the lock.** RepoWatch has no password and no encryption of its own, and opens no port that one can connect to. It lets in who
+  can log in as your user with SSH. So your SSH server has to be set up well: log in with keys, turn off passwords, and keep it updated.
+  Who has the other computer gets in too, so give the key a password.
+- **The SSH server is there in every network.** It normally answers in all networks that the computer is in, also when RepoWatch is closed
+  and also on the Wi-Fi of a café. On a laptop that you take with you, stop it or block it with a firewall there.
+- **Do not open a port to the internet for this**, in the router or in a firewall. RepoWatch is made for a network at home that you trust
+  more than the rest. To reach it from somewhere else, use a VPN to your home, or an SSH tunnel through a computer that is set up for
+  that. Then only that has to stand against the internet.
+- **Show in Network only sends names**, and only in local networks. But a public Wi-Fi is a local network too, so leave it off there.
+  RepoWatch listens for such names while Home is in front, on UDP port 47653. It ignores what comes from the internet, and what it hears
+  is only shown as an address to try.
+
 #### Programs with windows
 
 Start a program in a terminal on the other computer, such as `vesc_tool`, and its window opens there. The program runs on the work
@@ -618,7 +638,7 @@ meaning of the old one, and only add to the end of what is saved as a number.
   sent, as each window has its own. When both changed something while the connection was lost, what the work computer has counts, and
   comments, repositories, chats and text that you wrote are added to it instead of being lost. Files that you add to a chat are copied
   there, and a newer AppImage in the direction that you choose.
-- **To all in the network:** the name of the computer and of your user, only while **Show in Network** is on.
+- **To all in the network:** the name of the computer and of your user, only while **Show in Network** is on, and never to the internet.
 - **From GitHub:** once a day whether there is a newer version, see [Updates](#updates). Nothing is sent but the request.
 - **To nobody else.** There are no statistics and no reports of crashes. The log stays in its folder.
 
@@ -710,10 +730,12 @@ that VESC Tool can use what is made better here.
 The terminal is drawn by RepoWatch from what [libvterm](https://www.leonerd.org.uk/code/libvterm/) 0.3.3 makes of the control
 sequences. It is in `terminal/libvterm`, with some additions that are marked with RepoWatch there.
 
-For another computer, SSH runs `repowatch link` there, which only connects its input and output to the local socket that also the
-commands of agents use. No port is opened. The bytes that a program writes go to both windows. One that can not follow gets how the
-terminal looks instead, so the program never waits for it. Repositories are only read on the computer where they are: the other window
-asks for each diff, list, folder and search. Large answers are sent in small parts, so that keys do not wait for them.
+For another computer, SSH runs `repowatch link` there, which only connects its input and output to the local socket that also the commands
+of agents use. RepoWatch opens no port for that, and should not get one: a way in from the internet goes through a VPN or an SSH tunnel,
+see [Who can get in](#who-can-get-in). Its only port is the one for UDP that hears the names in the network. The bytes that a program
+writes go to both windows. One that can not follow gets how the terminal looks instead, so the program never waits for it. Repositories
+are only read on the computer where they are: the other window asks for each diff, list, folder and search. Large answers are sent in
+small parts, so that keys do not wait for them.
 
 Very long diffs are cut: 50 000 lines for one file, 2000 for each file when all are shown, and the 2000 files that changed last.
 
