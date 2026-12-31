@@ -533,7 +533,7 @@ void ChatPage::updateWaiting()
 {
     clear(mWaiting);
     for (const ChatMessage &message : mChat->waiting()) {
-        mWaiting->addWidget(plainLabel(tr("Sent when it is done: %1").arg(message.text.isEmpty() ? tr("pictures or files") : message.text), "hint"));
+        mWaiting->addWidget(plainLabel(tr("Waits to be sent: %1").arg(message.text.isEmpty() ? tr("pictures or files") : message.text), "hint"));
     }
 }
 

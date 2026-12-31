@@ -216,6 +216,7 @@ private:
     void addText(Entry::Kind kind, const QJsonObject &update);
     void updateStep(const QJsonObject &update);
     void add(const Entry &entry);
+    void removeRepeated(); // What the user wrote and could not be sent is in the conversation once for each try
     void readOptions(const QJsonObject &from);
     void readModes(const QJsonObject &modes);
     void removeQuestion(const QJsonValue &id);

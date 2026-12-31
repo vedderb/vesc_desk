@@ -294,6 +294,44 @@ private slots:
         QVERIFY(flag.remove()); // The user logged in
         chat.start();
         QTRY_COMPARE(chat.state(), AgentChat::Idle);
+
+        // It can also say so when something is sent. That waits, and is there once after the login, no matter how often it was tried.
+        QFile refuses(folder + u"/refuses"_s);
+        QVERIFY(refuses.open(QIODevice::WriteOnly));
+        AgentChat old(u"claude"_s, mDir.path(), u"tab"_s);
+        old.open(u"11111111-2222-3333-4444-555555555555"_s);
+        QTRY_COMPARE(old.state(), AgentChat::Idle);
+        const qsizetype before = old.entries().size();
+        QVERIFY(before > 0);
+        old.send({u"hello again "_s});
+        for (int i = 0; i < 3; i++) {
+            QTRY_COMPARE(old.state(), AgentChat::LoggedOut);
+            QCOMPARE(old.entries().size(), before);
+            QCOMPARE(old.waiting().size(), 1);
+            old.start();
+            QCOMPARE(old.state(), AgentChat::Starting);
+        }
+        QTRY_COMPARE(old.state(), AgentChat::LoggedOut);
+        QVERIFY(refuses.remove());
+        old.start();
+        QTRY_COMPARE(old.state(), AgentChat::Idle);
+        QVERIFY(old.waiting().isEmpty());
+        const auto times = [&old]() {
+            return std::count_if(old.entries().cbegin(), old.entries().cend(), [](const AgentChat::Entry &one) { return one.kind == AgentChat::Entry::User && one.text == "hello again"_L1; });
+        };
+        QCOMPARE(times(), 1);
+        QCOMPARE(old.entries().last().kind, AgentChat::Entry::Agent);
+        AgentChat first(u"claude"_s, mDir.path(), u"tab"_s);
+        first.start();
+        QTRY_COMPARE(first.state(), AgentChat::Idle);
+        QVERIFY(refuses.open(QIODevice::WriteOnly));
+        first.send({u"the first one"_s});
+        QTRY_COMPARE(first.state(), AgentChat::LoggedOut);
+        QVERIFY(first.entries().isEmpty() && !first.session().isEmpty()); // It is not lost when RepoWatch is closed now
+        QVERIFY(refuses.remove());
+        old.open(old.session()); // Without anything that waits
+        QTRY_COMPARE(old.state(), AgentChat::Idle);
+        QCOMPARE(times(), 1);
         QVERIFY(QDir(AgentChat::adapterFolder()).removeRecursively());
     }
 
@@ -380,6 +418,16 @@ private slots:
         QCOMPARE(shown, QStringList({u"make [U+202E]flash"_s, u"host: production\nsandbox: false"_s}));
         findWith<QPushButton>(question, u"No"_s)->click();
         QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+
+        // What a command is for, and the command itself below when it is opened
+        QVERIFY(page.send(u"tests"_s));
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+        auto *head = page.findChildren<ChatEntryView *>().last()->findChild<QToolButton *>(u"chatStep"_s);
+        QCOMPARE(head->text(), u"Run all tests"_s);
+        QVERIFY(head->toolTip().contains("ctest -j4"_L1));
+        head->click();
+        QCOMPARE(page.findChildren<ChatEntryView *>().last()->findChild<ChatText *>()->toPlainText().trimmed(), u"cd build && ctest -j4 | tail -3"_s);
+        head->click();
 
         // Pictures from the agent
         QVERIFY(page.send(u"picture"_s));
@@ -540,6 +588,39 @@ private slots:
         QVERIFY(page.findChildren<ChatEntryView *>().size() > 50);
         QTRY_VERIFY(lastHeight() < before * 1.2);
         QTRY_COMPARE(bar->value(), bar->maximum());
+    }
+
+    // Only the chat scrolls, and not each text in it
+    void oneScrolls()
+    {
+        QWidget window;
+        auto *layout = new QVBoxLayout(&window);
+        auto *page = new ChatPage(new AgentChat(u"claude"_s, mDir.path(), u"tab"_s));
+        layout->addWidget(page);
+        page->chat()->start();
+        for (int i = 0; i < 6; i++) {
+            QTRY_COMPARE(page->chat()->state(), AgentChat::Idle);
+            page->chat()->send({u"Some words and **more** of them, "_s.repeated(12) + u"\n\n- One\n- Two\n\n| A | B |\n|---|---|\n| 1 | 2 |"_s});
+        }
+        QTRY_COMPARE(page->chat()->state(), AgentChat::Idle);
+        QTest::qWait(150);
+        const auto check = [page]() {
+            const auto texts = page->findChildren<ChatText *>();
+            return texts.size() == 6 && std::all_of(texts.cbegin(), texts.cend(), [](const ChatText *text) {
+                return text->isVisible() && text->verticalScrollBar()->maximum() == 0 && text->viewport()->height() == text->contentsRect().height();
+            });
+        };
+        window.resize(700, 600);
+        window.show();
+        QTRY_VERIFY(check());
+        for (const int width : {500, 900}) {
+            window.resize(width, 600);
+            QTRY_VERIFY(check());
+            emit page->chat()->replaced(); // All of it is made again while the page is shown, as when it comes from another computer
+            QTRY_VERIFY(check());
+            QTest::qWait(100);
+            QVERIFY(check());
+        }
     }
 
     void fromTerminals()

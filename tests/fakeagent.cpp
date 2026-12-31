@@ -30,8 +30,8 @@
 using namespace Qt::StringLiterals;
 
 // Speaks the Agent Client Protocol as the adapters of coding agents do, for the tests and the pictures. What the user writes
-// says what it does. It is started with the name of a real one. When there is a file "loggedout" beside it, it has no login, and
-// with "other" it speaks another version.
+// says what it does. It is started with the name of a real one. When there is a file "loggedout" beside it, it has no login, with
+// "refuses" it says so when something is sent, and with "other" it speaks another version.
 
 static const QString session = u"11111111-2222-3333-4444-555555555555"_s;
 static int lastId = 0;
@@ -142,6 +142,10 @@ static QString prompt(const QString &text, const QJsonArray &blocks)
         QJsonObject run = step(u"t3"_s, u"make"_s, u"execute"_s, u"pending"_s);
         run.insert("rawInput"_L1, QJsonObject{{u"command"_s, u"make \u202eflash"_s}, {u"host"_s, u"production"_s}, {u"sandbox"_s, false}});
         ask(u"session/request_permission"_s, {{u"sessionId"_s, session}, {u"toolCall"_s, run}, {u"options"_s, permissions()}});
+    } else if (text == "tests"_L1) { // It says what the command is for
+        QJsonObject run = step(u"t7"_s, u"cd build && ctest -j4 | tail -3"_s, u"execute"_s, u"completed"_s, {output(u"All passed"_s)});
+        run.insert("rawInput"_L1, QJsonObject{{u"command"_s, u"cd build && ctest -j4 | tail -3"_s}, {u"description"_s, u"Run all tests"_s}});
+        update(run, u"tool_call"_s);
     } else if (text == "confirm"_L1) { // A form without fields
         const QJsonObject answer = ask(u"elicitation/create"_s, {{u"mode"_s, u"form"_s}, {u"sessionId"_s, session}, {u"message"_s, u"Is the kettle full?"_s},
             {u"requestedSchema"_s, QJsonObject{{u"type"_s, u"object"_s}, {u"properties"_s, QJsonObject()}}}});
@@ -197,6 +201,7 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     const QDir own(QFileInfo(QString::fromLocal8Bit(argv[0])).path());
     QString mode = u"default"_s;
+    QStringList refused; // It keeps them in the conversation, as Claude Code does
     while (true) {
         const QJsonObject message = read();
         const QString method = message.value("method"_L1).toString();
@@ -226,6 +231,9 @@ int main(int argc, char *argv[])
                 say(u"Thanks"_s, {}, u"user_message_chunk"_s);
                 update({{u"content"_s, textBlock(u"[Request interrupted by user]"_s)}}, u"user_message_chunk"_s);
                 update(step(u"old"_s, u"Read old.txt"_s, u"read"_s, u"in_progress"_s), u"tool_call"_s); // It was ended then
+                for (int i = 0; i < refused.size(); i++) {
+                    update({{u"messageId"_s, u"refused%1"_s.arg(i)}, {u"content"_s, textBlock(refused[i])}}, u"user_message_chunk"_s);
+                }
             }
             result = {{u"sessionId"_s, session}, {u"configOptions"_s, options(mode)}};
         } else if (method == "session/list"_L1) {
@@ -239,6 +247,11 @@ int main(int argc, char *argv[])
             result = {{u"configOptions"_s, options(mode)}};
         } else if (method == "session/prompt"_L1) {
             const QJsonArray blocks = params.value("prompt"_L1).toArray();
+            if (own.exists(u"refuses"_s)) {
+                refused.append(blocks[0]["text"_L1].toString());
+                send({{u"id"_s, message.value("id"_L1)}, {u"error"_s, QJsonObject{{u"code"_s, -32000}, {u"message"_s, u"No login"_s}}}});
+                continue;
+            }
             update({{u"used"_s, 25000}, {u"size"_s, 200000}}, u"usage_update"_s);
             result = {{u"stopReason"_s, prompt(blocks[0]["text"_L1].toString(), blocks)}};
         }

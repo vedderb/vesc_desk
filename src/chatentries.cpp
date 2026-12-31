@@ -91,7 +91,7 @@ DiffView *makeDiff(const AgentChat::Change &change, int line)
         view->setFixedHeight(qBound(1, lines, mostLines) * view->fontMetrics().lineSpacing() + 6
                              + (view->horizontalScrollBar()->maximum() > 0 ? view->horizontalScrollBar()->sizeHint().height() : 0));
     };
-    QObject::connect(view, &DiffView::resized, view, fit);
+    QObject::connect(view, &DiffView::resized, view, fit, Qt::QueuedConnection); // See ChatText::event()
     QObject::connect(view->horizontalScrollBar(), &QScrollBar::rangeChanged, view, fit, Qt::QueuedConnection);
     fit();
     return view;
@@ -228,6 +228,7 @@ void ChatText::showAgain()
 
 void ChatText::fit()
 {
+    mFitWidth = viewport()->width();
     int height = qCeil(document()->size().height());
     if (mMostLines > 0) {
         const int most = mMostLines * fontMetrics().lineSpacing();
@@ -240,14 +241,6 @@ void ChatText::fit()
 QVariant ChatText::loadResource(int, const QUrl &)
 {
     return QByteArray(); // Without any answer the document opens files itself
-}
-
-void ChatText::resizeEvent(QResizeEvent *event)
-{
-    QTextBrowser::resizeEvent(event);
-    if (event->size().width() != event->oldSize().width()) {
-        fit();
-    }
 }
 
 void ChatText::changeEvent(QEvent *event)
@@ -277,6 +270,15 @@ void ChatText::mouseReleaseEvent(QMouseEvent *event)
 
 bool ChatText::event(QEvent *event)
 {
+    if (event->type() == QEvent::Resize || event->type() == QEvent::Show) {
+        const bool isDone = QTextBrowser::event(event);
+        // Qt does not lay out the text before it is shown, so the height is only known then. This is not in resizeEvent(), as Qt still
+        // places what is inside there. It would keep its height from before and scroll.
+        if (event->type() == QEvent::Show || viewport()->width() != mFitWidth) {
+            fit();
+        }
+        return isDone;
+    }
     if (event->type() == QEvent::ToolTip) { // The text of a link can say something else than where it goes
         const auto *help = static_cast<QHelpEvent *>(event);
         const QString link = anchorAt(viewport()->mapFrom(this, help->pos()));
@@ -390,10 +392,12 @@ void ChatEntryView::setAsking(const QStringList &steps)
 void ChatEntryView::updateStep()
 {
     const bool isThought = mEntry.kind == AgentChat::Entry::Thought;
-    const QString title = isThought ? tr("Thinking: %1").arg(mEntry.text.simplified()) : mEntry.text.simplified();
+    // Commands are long and hard to read. Claude says what each one is for, and the command itself is there when it is opened.
+    const QString about = mEntry.command.isEmpty() ? QString() : visibleText(mEntry.arguments.value("description"_L1).toString()).simplified();
+    const QString title = isThought ? tr("Thinking: %1").arg(mEntry.text.simplified()) : about.isEmpty() ? mEntry.text.simplified() : about;
     mHead->setIcon(symbolIcon(isThought ? u"comment"_s : symbolOf(mEntry.type)));
     mHead->setText(QString(title.left(300)).replace(u'&', "&&"_L1));
-    mHead->setToolTip(plainTip(title.left(1000)));
+    mHead->setToolTip(plainTip(title.left(1000) + (about.isEmpty() ? QString() : u"\n\n"_s + mEntry.command.left(1000))));
     int added = 0, removed = 0;
     for (const AgentChat::Change &change : std::as_const(mEntry.changes)) {
         const QList<DiffLine> lines = diffOf(change.before, change.now, QString(), 0).lines;

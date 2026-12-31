@@ -334,6 +334,9 @@ void AgentChat::opened(const QJsonObject &result, const QJsonObject &error)
     readOptions(result);
     readModes(result.value("modes"_L1).toObject());
     endTurn(); // It can have been ended in the middle of one
+    if (wasLoading) {
+        removeRepeated();
+    }
     emit replaced();
     setState(Idle);
     if (!mWaiting.isEmpty()) {
@@ -414,15 +417,19 @@ void AgentChat::sendNow(const ChatMessage &message)
     for (const QString &file : message.files) {
         prompt.append(blockOf(file));
     }
+    const qsizetype before = mEntries.size();
     add(entry);
     mStopping = false;
     setState(Working);
-    mRpc.call(u"session/prompt"_s, {{u"sessionId"_s, mSession}, {u"prompt"_s, prompt}}, [this, message](const QJsonObject &result, const QJsonObject &error) {
+    mRpc.call(u"session/prompt"_s, {{u"sessionId"_s, mSession}, {u"prompt"_s, prompt}}, [this, message, before](const QJsonObject &result, const QJsonObject &error) {
         const QString reason = result.value("stopReason"_L1).toString();
         const bool isStopped = std::exchange(mStopping, false);
         endTurn();
         if (error.value("code"_L1).toInt() == notLoggedIn) {
             mWaiting.prepend(message); // It is sent when there is a login
+            mEntries.remove(before, mEntries.size() - before); // And comes back then
+            mWanted = mSession; // Which has it, also when it is the only one and this program is closed before that
+            emit replaced();
             emit waitingChanged();
             setState(LoggedOut);
             return;
@@ -568,6 +575,19 @@ void AgentChat::add(const Entry &entry)
     mEntries.append(entry);
     if (!mLoading) {
         emit entryAdded();
+    }
+}
+
+void AgentChat::removeRepeated()
+{
+    const auto isSame = [](const Entry &entry, const QString &text) { return entry.kind == Entry::User && !text.isEmpty() && entry.text == text; };
+    for (qsizetype i = mEntries.size() - 1; i > 0; i--) {
+        if (mEntries[i - 1].kind == Entry::User && isSame(mEntries[i], mEntries[i - 1].text)) {
+            mEntries.removeAt(i);
+        }
+    }
+    if (!mWaiting.isEmpty() && !mEntries.isEmpty() && isSame(mEntries.last(), mWaiting.first().text.trimmed())) {
+        mEntries.removeLast(); // It is sent again now
     }
 }
 

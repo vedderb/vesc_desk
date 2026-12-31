@@ -52,7 +52,6 @@ protected:
     QVariant loadResource(int type, const QUrl &url) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
-    void resizeEvent(QResizeEvent *event) override;
 
 private:
     void fit();
@@ -61,6 +60,7 @@ private:
     QString mPressed; // The link
     QPoint mPressedAt;
     int mMostLines = 0;
+    int mFitWidth = -1; // The height is for that
 };
 
 // One entry of the chat
