@@ -1010,7 +1010,7 @@ void RemoteTab::showPlaceMenu(const QPoint &pos)
         return;
     }
     auto *menu = makeMenu(this);
-    if (!place->isPage) { // The name of a page is that of its file
+    if (!place->isPage) { // The name of a page is that of its file or branch
         QAction *rename = menu->addAction(tr("Rename"), this, [this, index, id = place->id, title = place->title, usual = place->usualTitle]() {
             if (mPlaceTabs->tabData(index).toString() == id) {
                 mPlaceTabs->rename(index, title, usual);
@@ -1160,6 +1160,11 @@ void RemoteTab::makeWorkspace(Place &place, const QVariantMap &state)
             mLink->sendLarge(MessageLink::ToAgent, packMessage(id, number, to.id, to.isInTerminal, text));
         } else if (agents) {
             agents->sent(number, Agents::NotTaken);
+        }
+    });
+    connect(workspace, &Workspace::descriptionWanted, this, [this, id = place.id](const QString &repo) {
+        if (mLink) {
+            mLink->send(MessageLink::OpenDescription, id, repo);
         }
     });
     connect(workspace, &Workspace::pageWanted, this, [this](const QString &file) {

@@ -396,8 +396,8 @@ nothing asks you for a password. Remove one with a right-click.
 - **Agents are kept out.** Only a RepoWatch that the SSH server of the computer started is let in, so that nothing but you presses
   Enter. That is for agents that use the commands of RepoWatch. It does not stop a program that runs as you and wants to get around
   it, for example one that can log in with SSH itself, as that one can change your files and run what it wants anyway.
-
-Not from the other computer yet: the description of a pull request.
+- **The description of a pull request** is a tab of its own when you open it from the other computer, in both windows. It is saved by
+  itself there too, and **Copy** puts it in the clipboard of the computer where you click it.
 
 #### Who can get in
 
@@ -558,7 +558,8 @@ The `.ini` and `.repowatch` files are the INI format of Qt, with names and value
 - **Terminals:** the folder of each one, and which session of Claude Code or Codex ran in it. Not what is on the screen.
 - **Chats:** the agent, the folder, the id of the conversation, and what you began to write. Not the conversation.
 - **Whether agents are allowed** in the tab, and to take pictures.
-- **A page:** where you were in it, the pages before it, and when it is not saved all of its text, with how the file was before that.
+- **A page:** where you were in it, the pages before it, the repository and the branch when it is the description of a pull request, and
+  when it is not saved all of its text, with how the file was before that.
 - **Another computer:** its address, which of its tabs was in front, sizes, and the text size for its programs. Nothing of what is
   shown there.
 

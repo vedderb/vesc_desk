@@ -745,6 +745,15 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
         if (readMessage(bytes, path, asPage)) {
             open(client, path, asPage);
         }
+    } else if (type == MessageLink::OpenDescription) {
+        QString path;
+        const Workspace *tab = readMessage(bytes, id, path) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr;
+        const QList<Repo *> repos = tab ? tab->model()->repos() : QList<Repo *>();
+        for (const Repo *repo : repos) {
+            if (repo->path() == path && repo->hasState()) {
+                opened(client, mWindow->openDescription(repo));
+            }
+        }
     } else if (type == MessageLink::OnePerRepo) {
         QString known;
         const Workspace *tab = readMessage(bytes, id, known) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr;
@@ -1007,7 +1016,7 @@ bool RemoteHost::handlePage(Client *client, MessageLink::Type type, const QByteA
     if (action == PageTab::Follow) {
         const QFileInfo file = page->linked(link);
         if (isMarkdown(file.filePath()) && file.isFile()) {
-            opened(client, mWindow->openLink(page, file.filePath(), link.fragment(QUrl::FullyDecoded), newTab || page->isChanged(), false));
+            opened(client, mWindow->openLink(page, file.filePath(), link.fragment(QUrl::FullyDecoded), newTab || page->isChanged() || page->isDescription(), false));
         } else {
             notOpened(client, file.filePath());
         }
@@ -1015,7 +1024,7 @@ bool RemoteHost::handlePage(Client *client, MessageLink::Type type, const QByteA
         opened(client, mWindow->openFile(page->path(), false));
     } else if (action == PageTab::Ask) {
         if (page->save()) { // Or else it says why
-            const Workspace *workspace = mWindow->agentsFor(page->path());
+            const Workspace *workspace = mWindow->agentsFor(page);
             client->link->send(MessageLink::AskNow, id, workspace ? tabIdFor(workspace->file()) : QString());
         }
     } else if (action == PageTab::Close) {

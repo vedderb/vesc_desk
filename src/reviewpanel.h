@@ -49,7 +49,7 @@ public:
     void repoUpdated(const Repo *repo);
     void setCurrent(const Location &location); // What is shown
     void setDescriptionCurrent();
-    QString about() const; // The branch and its commits, for an agent
+    static QString about(const Repo *repo); // The commits of its branch, for an agent
 
 signals:
     void menuWanted(const QString &path, const QPoint &pos); // For a file, or the repository without one
@@ -62,6 +62,7 @@ private:
     void read();
     void fill(const QList<Commit> &commits);
     void select(QStandardItem *item);
+    void openRow(const QModelIndex &index);
 
     const RepoModel *mModel;
     QPointer<Repo> mRepo;

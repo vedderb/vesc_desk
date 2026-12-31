@@ -97,6 +97,8 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
             emit menuWanted(mTree->indexAt(pos).data(FileRole).toString(), mTree->viewport()->mapToGlobal(pos));
         }
     });
+    connect(mTree, &QTreeView::clicked, this, &ReviewPanel::openRow);
+    connect(mTree, &QTreeView::activated, this, &ReviewPanel::openRow);
     connect(mRepos, &RepoBox::chosen, this, [this](Repo *repo) {
         setRepo(repo);
         emit opened({mRepo});
@@ -108,11 +110,21 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
         }
         const QModelIndex index = indexes.first();
         if (index.data(RowRole).toInt() == Description) {
-            emit descriptionWanted();
+            if (mRepo->isLocal()) {
+                emit descriptionWanted();
+            }
         } else {
             emit opened({mRepo, index.data(FileRole).toString(), false, index.data(HashRole).toString()});
         }
     });
+}
+
+// With another computer it is a tab of its own, which only a click or Enter opens, and not the arrow keys
+void ReviewPanel::openRow(const QModelIndex &index)
+{
+    if (mRepo && !mRepo->isLocal() && index.data(RowRole).toInt() == Description) {
+        emit descriptionWanted();
+    }
 }
 
 ReviewPanel::~ReviewPanel()
@@ -188,7 +200,6 @@ void ReviewPanel::fill(const QList<Commit> &commits)
         mItems->appendRow(makeItem(Description, tr("Description"),
                                    tr("What this branch is for, as the text of the pull request. It is kept by RepoWatch and not in the repository.")));
         mItems->appendRow(makeItem(AllChanges, QString(), tr("Everything that is different, also what is not committed")));
-        mTree->setRowHidden(0, QModelIndex(), !mRepo->isLocal()); // It is a page, which can not be opened from another computer yet
     }
     mItems->item(1)->setText(tr("All Changes"));
     setCounts(mItems->item(1), state.files);
@@ -277,22 +288,19 @@ void ReviewPanel::setCurrent(const Location &location)
     }
 }
 
-QString ReviewPanel::about() const
+QString ReviewPanel::about(const Repo *repo)
 {
-    if (!mRepo) {
-        return QString();
-    }
-    const RepoState &state = mRepo->state();
-    const QString git = u"git -C %1 "_s.arg(shellQuoted(mRepo->path()));
-    QString text = u"  It is the description of the pull request for the branch %1 in %2"_s.arg(state.branch, mRepo->path());
+    const RepoState &state = repo->state();
+    const QString git = u"git -C %1 "_s.arg(shellQuoted(repo->path()));
+    QString text;
     if (!state.base.isEmpty()) {
-        text += u", which goes to %1.\n  Its commits: %2log %3..HEAD\n  All that it changes: %2diff %3 HEAD"_s.arg(state.base, git, state.against.left(12));
+        text += u"  It goes to %1\n  Its commits: %2log %3..HEAD\n  All that it changes: %2diff %3 HEAD\n"_s.arg(state.base, git, state.against.left(12));
     }
-    const QString &folder = mRepo->compare().folder;
+    const QString &folder = repo->compare().folder;
     if (!folder.isEmpty()) {
-        text += u"\n  The user only looks at the folder %1 of it now"_s.arg(folder);
+        text += u"  The user only looks at the folder %1 of it now\n"_s.arg(folder);
     }
-    return text + u'\n';
+    return text;
 }
 
 // ---- Rows ----

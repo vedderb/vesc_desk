@@ -24,6 +24,8 @@
 #include "pagetab.h"
 #include "pageview.h"
 #include "remotetab.h"
+#include "repomodel.h"
+#include "reviewpanel.h"
 #include "tabbar.h"
 #include "temprepo.h"
 #include "twowindows.h"
@@ -427,6 +429,73 @@ private slots:
         delete pageThere()->findChild<AskDialog *>();
         tabs()->setCurrentIndex(0);
         QTRY_VERIFY(there() && there()->isVisible());
+    }
+
+    // It is a tab of its own in both windows, and saved by itself
+    void description()
+    {
+        tabs()->setCurrentIndex(0);
+        QTRY_VERIFY(there() && there()->isVisible());
+        there()->showList(Workspace::Review);
+        auto *tree = there()->findChild<ReviewPanel *>()->findChild<RepoTree *>();
+        QTRY_VERIFY(tree->model()->rowCount() > 1);
+        const QModelIndex row = tree->model()->index(0, 0);
+        QCOMPARE(row.data().toString(), u"Description"_s);
+        QVERIFY(!tree->isRowHidden(0, QModelIndex()));
+        tree->setCurrentIndex(row); // As with the arrow keys
+        QTest::qWait(300);
+        QCOMPARE(tabs()->count(), 2);
+        const Tab *before = mMain->currentTab();
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(row).center());
+        QTRY_VERIFY(pageThere() && pageThere()->isDescription());
+        QCOMPARE(tabs()->count(), 3);
+        QCOMPARE(mMain->currentTab(), before);
+        const QString path = pageThere()->path();
+        QVERIFY(path.startsWith(mDir.path()) && path.contains("/descriptions/"_L1));
+        QVERIFY(tabs()->tabText(2).startsWith(u"Description of "_s));
+        QVERIFY(pageHere(1)->isDescription() && pageHere(1)->path() == path);
+        QCOMPARE(pageThere()->repo(), mRepo->path);
+        QVERIFY(button(pageThere(), u"Copy"_s) && !button(pageThere(), u"Save"_s));
+
+        const auto saved = [&]() {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        type(pageThere(), u"What it is for. "_s);
+        QTRY_COMPARE(saved(), "What it is for. ");
+        QTRY_VERIFY(!pageThere()->isChanged() && !pageHere(1)->isChanged());
+        type(pageHere(1), u"Here. "_s);
+        QTRY_VERIFY(saved().contains("Here. ") && pageThere()->edit()->text().toUtf8() == saved());
+
+        // An agent writes it
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("By an agent\n") > 0);
+        file.close();
+        QTRY_COMPARE(pageThere()->edit()->text(), u"By an agent\n"_s);
+
+        emit pageThere()->askWanted();
+        QTRY_VERIFY(pageThere() && pageThere()->findChild<AskDialog *>());
+        const QString text = pageThere()->findChild<AskDialog *>()->text();
+        QVERIFY2(text.contains(path) && text.contains(u"description of the pull request"_s) && text.contains(mRepo->path), qPrintable(text));
+        delete pageThere()->findChild<AskDialog *>();
+
+        // Once more is the same tab, and what was written just before closing is kept
+        tabs()->setCurrentIndex(0);
+        QTRY_VERIFY(there() && there()->isVisible());
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(row).center());
+        QTRY_VERIFY(pageThere() && pageThere()->path() == path);
+        QCOMPARE(tabs()->count(), 3);
+        type(pageThere(), u"Last. "_s);
+        emit tabs()->tabCloseRequested(2);
+        QTRY_COMPARE(tabs()->count(), 2);
+        QVERIFY(saved().startsWith("Last. "));
+
+        // It is still one after a restart
+        const QString state = PageTab::newState(path);
+        PageTab(state).setDescription(mRepo->path, u"some"_s);
+        const PageTab again(state);
+        QVERIFY(again.isDescription());
+        QCOMPARE(again.title(), u"Description of some"_s);
     }
 
     // The file is removed, or can not be written

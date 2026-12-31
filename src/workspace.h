@@ -111,6 +111,7 @@ public:
     List list() const { return mList; }
     void showDescription();
     void ask(); // An agent, about what is open
+    static QString makeDescription(const Repo *repo); // The file for the branch that it is on, which is empty at first
     PageTab *description() const { return mDescription; } // When it is open
     void startTask(const QString &name, const QString &repo, const QString &folder); // In a terminal, see tools::task()
     TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows and for another computer
@@ -122,6 +123,7 @@ signals:
     void terminalWanted(const QString &repo, const QString &agent = QString(), const QString &folder = QString()); // On the other computer, and to start
                                                          // the agent in it. Without any of them the terminals are shown or hidden.
     void programWanted(const QString &path); // For a file on the other computer
+    void descriptionWanted(const QString &repo); // Of the branch of one on the other computer
 
 protected:
     void closeEvent(QCloseEvent *event) override;

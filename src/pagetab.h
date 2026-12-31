@@ -27,7 +27,6 @@
 #include <QSettings>
 #include <QTimer>
 #include <QUrl>
-#include <functional>
 #include <optional>
 
 class AskDialog;
@@ -88,8 +87,10 @@ public:
     bool save();
     QFileInfo linked(const QUrl &url) const; // The file that a link is for
 
-    // The page is the description of a pull request, which is saved by itself and can be copied. More is for the agent.
-    void setDescription(const std::function<QString()> &more);
+    // The page is the description of the pull request for a branch, which is saved by itself and can be copied. The tab remembers that.
+    void setDescription(const QString &repo, const QString &branch);
+    bool isDescription() const { return !mRepo.isEmpty(); }
+    const QString &repo() const { return mRepo; }
     // Sends the page or what is selected in it. The workspace has the agents, and can be nullptr.
     AskDialog *ask(Workspace *workspace);
 
@@ -138,7 +139,8 @@ private:
     QSettings mSettings;
     std::shared_ptr<RepoSource> mSource;
     QString mPath;
-    std::function<QString()> mMore; // Only for a description
+    QString mRepo; // Only for a description, as the branch
+    QString mBranch;
     std::optional<QString> mBefore; // The text before another program changed it, until the user edits it
     QString mWish; // What was written to an agent but not sent
     QByteArray mDisk; // The file when it was read or saved

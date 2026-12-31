@@ -34,6 +34,7 @@ class Computers;
 class Nearby;
 class PageTab;
 class RemoteHost;
+class Repo;
 class StartPage;
 class Tab;
 class TabBar;
@@ -60,13 +61,14 @@ public:
     Nearby *nearby() const { return mNearby; }
     Computers *computers() const { return mComputers; }
     PageTab *openPage(const QString &file, bool inFront = true); // Also when it has a list of repositories
+    PageTab *openDescription(const Repo *repo); // Of the pull request for its branch, for a window on another computer
     PageTab *openLink(PageTab *from, const QString &file, const QString &anchor, bool newTab, bool inFront = true);
 
     const QList<Tab *> &tabs() const { return mOpen; }
     Tab *tabFor(const QString &id) const; // See tabIdFor
     QList<Workspace *> workspaces() const; // The tabs with repositories
     const QList<RepoSetFile> &openedBefore() const; // Or nearby
-    Workspace *agentsFor(const QString &path) const;
+    Workspace *agentsFor(const PageTab *page) const;
     Workspace *current() const; // None when something else is in front
     Tab *currentTab() const; // None when Home is
     void setCurrent(Tab *tab);

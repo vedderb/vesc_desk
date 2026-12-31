@@ -28,6 +28,7 @@
 #include "pageview.h"
 #include "placelabel.h"
 #include "reposet.h"
+#include "reviewpanel.h"
 #include "sidesplitter.h"
 #include "textchanges.h"
 #include "theme.h"
@@ -207,6 +208,10 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent, const std::shared_pt
     mSplitter->restore(mSettings.value("splitter"_L1).toByteArray());
     mOutlineButton->setChecked(mSettings.value("outline"_L1, true).toBool());
     load(mSettings.value("page"_L1).toString());
+    const QStringList describes = mSettings.value("describes"_L1).toStringList();
+    if (describes.size() == 2) {
+        setDescription(describes[0], describes[1]);
+    }
     if (mSettings.contains("text"_L1) && (mMissing || mCannotEdit.isEmpty())) {
         // It was not saved, and the file can be another one by now or not be there any more
         const QByteArray disk = mDisk;
@@ -410,6 +415,9 @@ void PageTab::makeCommands()
 
 QString PageTab::title() const
 {
+    if (isDescription()) {
+        return tr("Description of %1").arg(mBranch);
+    }
     return QFileInfo(mPath).fileName() + (isChanged() ? u" *"_s : QString());
 }
 
@@ -575,7 +583,7 @@ bool PageTab::save()
 
 bool PageTab::mayClose()
 {
-    if (!isChanged()) {
+    if (!isChanged() || (isDescription() && save())) {
         return true;
     }
     const auto answer = showMessage(this, QMessageBox::Question, tr("Close"), tr("Save the changes in %1?").arg(QFileInfo(mPath).fileName()),
@@ -595,7 +603,7 @@ bool PageTab::mayEnd()
 void PageTab::saveAll()
 {
     mSaveTimer.stop();
-    if (mMore && isChanged()) {
+    if (isDescription() && isLocal() && isChanged()) {
         save();
     }
     mVisits[mVisit].line = line();
@@ -638,6 +646,9 @@ QVariantMap PageTab::shared()
     QVariantMap state{{u"line"_s, line()}, {u"mode"_s, int(mMode)}, {u"page/path"_s, mPath}, {u"page/disk"_s, mDisk}, {u"page/visits"_s, paths},
                       {u"page/lines"_s, lines}, {u"page/visit"_s, mVisit}, {u"page/missing"_s, mMissing}, {u"page/cannotEdit"_s, mCannotEdit},
                       {u"page/hasSet"_s, mHasSet}};
+    if (isDescription()) {
+        state.insert(u"page/describes"_s, QStringList{mRepo, mBranch});
+    }
     if (!mChangedBar->isHidden()) {
         state.insert(u"page/bar"_s, QStringList{mChangedText->text(), mLoadIt->isHidden() ? QString() : mLoadIt->text(), mKeepMine->isHidden() ? QString() : mKeepMine->text()});
     }
@@ -713,6 +724,10 @@ void PageTab::setShared(const QVariantMap &state)
         mMissing = state["page/missing"_L1].toBool();
         mCannotEdit = state["page/cannotEdit"_L1].toString();
         mHasSet = state["page/hasSet"_L1].toBool();
+        const QStringList describes = state["page/describes"_L1].toStringList();
+        if (describes.size() == 2 && !isDescription()) {
+            setDescription(describes[0], describes[1]);
+        }
         mEdit->setReadOnly(!mCannotEdit.isEmpty());
         const QStringList bar = state["page/bar"_L1].toStringList();
         if (bar.size() == 3) {
@@ -815,9 +830,11 @@ void PageTab::showChanges()
     }
 }
 
-void PageTab::setDescription(const std::function<QString()> &more)
+void PageTab::setDescription(const QString &repo, const QString &branch)
 {
-    mMore = more;
+    mRepo = repo;
+    mBranch = branch;
+    mSettings.setValue("describes"_L1, QStringList{repo, branch});
     mCopy->show();
     mOutlineButton->hide();
     mBack->hide();
@@ -835,16 +852,25 @@ AskDialog *PageTab::ask(Workspace *workspace)
     const QString selected = (inPage ? mView->textCursor() : mEdit->textCursor()).selection().toPlainText().trimmed();
     const auto lines = inPage ? mView->selectedLines() : mEdit->selectedLines();
     const QString name = QFileInfo(mPath).fileName();
-    QString text = u"This is about the page %1, which I have open in RepoWatch.\n"_s.arg(mPath) + (mMore ? mMore() : QString());
+    QString text = u"This is about the page %1, which I have open in RepoWatch.\n"_s.arg(mPath);
+    if (isDescription()) {
+        text += u"  It is the description of the pull request for the branch %1 in %2\n"_s.arg(mBranch, mRepo);
+        const QList<Repo *> repos = workspace ? workspace->model()->repos() : QList<Repo *>();
+        for (const Repo *repo : repos) {
+            if (repo->path() == mRepo && repo->state().branch == mBranch) {
+                text += ReviewPanel::about(repo);
+            }
+        }
+    }
     if (!selected.isEmpty()) {
         text += u"  I selected this, %1 line %2:\n%3"_s.arg(inPage ? u"from the paragraph at"_s : u"from"_s,
                 QString::number(lines.first) + (lines.second > lines.first ? u" to %1"_s.arg(lines.second) : QString()), codeBlock(selected));
     }
     text += u"  When I want something changed, write it to that file. The page is loaded again then, and what is different is pointed out.\n"_s;
-    const QString title = mMore ? tr("The description") : name;
-    const AskText about{selected.isEmpty() ? title : tr("The text that is selected in %1").arg(mMore ? tr("the description") : name), mPath, text};
+    const QString title = isDescription() ? tr("The description") : name;
+    const AskText about{selected.isEmpty() ? title : tr("The text that is selected in %1").arg(isDescription() ? tr("the description") : name), mPath, text};
     auto *dialog = new AskDialog(workspace ? workspace->agents() : nullptr, workspace ? workspace->terminals() : nullptr, workspace ? workspace->chats() : nullptr,
-                                 workspace && mMore ? workspace->viewer() : nullptr, {}, mWish, this, {about});
+                                 workspace && isDescription() ? workspace->viewer() : nullptr, {}, mWish, this, {about});
     connect(dialog, &AskDialog::wishChanged, this, [this](const QString &wish) { mWish = wish; });
     dialog->show();
     return dialog;
@@ -862,7 +888,7 @@ void PageTab::updateBar()
     mOpenSet->setVisible(mHasSet);
     mTools->setVisible(mMode != Read && mCannotEdit.isEmpty());
     const bool canSave = mCannotEdit.isEmpty() && (isChanged() || mMissing);
-    mSave->setVisible((mMode != Read || canSave) && !mMore);
+    mSave->setVisible((mMode != Read || canSave) && !isDescription());
     mSave->setEnabled(canSave);
     setStyleProperty(mSave, "primary", canSave);
     emit titleChanged();
@@ -1052,7 +1078,7 @@ void PageTab::follow(const QUrl &url, bool newTab)
     }
     const QFileInfo info = linked(url);
     if (isMarkdown(info.filePath()) && info.isFile()) {
-        emit linkWanted(info.filePath(), anchor, newTab || isChanged());
+        emit linkWanted(info.filePath(), anchor, newTab || isChanged() || isDescription());
         return;
     }
     if (!info.exists()) {

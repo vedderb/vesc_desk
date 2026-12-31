@@ -471,7 +471,7 @@ Tab *MainWindow::addTab(const QString &stateFile)
         });
         connect(page, &PageTab::closeWanted, this, [this, page]() { closeTab(int(mOpen.indexOf(page)) + 1); });
         connect(page, &PageTab::askWanted, this, [this, page]() {
-            QPointer<Workspace> workspace = agentsFor(page->path());
+            QPointer<Workspace> workspace = agentsFor(page);
             if (const AskDialog *dialog = page->ask(workspace)) {
                 connect(dialog, &AskDialog::sentToTerminal, this, [this, workspace]() { // The user presses Enter there
                     if (workspace) {
@@ -505,9 +505,10 @@ Tab *MainWindow::addTab(const QString &stateFile)
     return tab;
 }
 
-// The tab with an agent that can be asked about a file, if any. One that also has its repository is better
-Workspace *MainWindow::agentsFor(const QString &path) const
+// The tab with an agent that can be asked about a page, if any. One that also has its repository is better
+Workspace *MainWindow::agentsFor(const PageTab *page) const
 {
+    const QString path = page->isDescription() ? page->repo() : page->path();
     Workspace *best = nullptr;
     int most = -1;
     const QList<Workspace *> list = workspaces();
@@ -795,6 +796,16 @@ PageTab *MainWindow::openPage(const QString &file, bool inFront)
     auto *page = qobject_cast<PageTab *>(found == mOpen.cend() ? addTab(PageTab::newState(path)) : *found);
     if (inFront && page) {
         setCurrent(page);
+    }
+    return page;
+}
+
+PageTab *MainWindow::openDescription(const Repo *repo)
+{
+    PageTab *page = openPage(Workspace::makeDescription(repo), false);
+    if (!page->isDescription()) {
+        page->setDescription(repo->path(), repo->state().branch);
+        page->setMode(PageTab::Both);
     }
     return page;
 }

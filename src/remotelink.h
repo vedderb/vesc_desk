@@ -29,7 +29,7 @@
 // "repowatch link" here with SSH, which only connects its input and output to the local socket. So SSH does all that has to do with
 // who may connect, and no other port is open. The first thing in each direction is a line with JSON, and then messages come.
 
-constexpr int linkVersion = 6; // Both have to have the same one
+constexpr int linkVersion = 7; // Both have to have the same one
 constexpr char linkStart[] = "\nrepowatch link\n"; // What the shell there writes before it is not for us
 
 QString linkProgram(); // A link to this program, at a place that the other computer knows
@@ -123,7 +123,8 @@ public:
         OnePerRepoAsked, // To the other computer: the programs that this ends
         WindowsHere, // From there: the terminals of a tab get a new shell with its windows there, when nothing runs in them
         AskDetails, // From there, while its LoadPanel is open
-        Details // The answer, see LoadDetails
+        Details, // The answer, see LoadDetails
+        OpenDescription // From there: of the pull request for the branch of a repository, in a tab of its own
     };
 
     MessageLink(QIODevice *device, qsizetype largest, QObject *parent);

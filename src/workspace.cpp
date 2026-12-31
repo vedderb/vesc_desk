@@ -772,19 +772,29 @@ static QString descriptionFile(const Repo *repo)
     return configFolder() + u"/descriptions/"_s + name + u".md"_s;
 }
 
+QString Workspace::makeDescription(const Repo *repo)
+{
+    const QString path = descriptionFile(repo);
+    QDir().mkpath(QFileInfo(path).path());
+    QFile file(path);
+    if (!file.exists() && file.open(QIODevice::WriteOnly)) {
+        file.close();
+    }
+    return path;
+}
+
 void Workspace::showDescription()
 {
     const Repo *repo = mReview->repo();
     if (!repo || !repo->hasState()) {
         return;
+    } else if (!isLocal()) {
+        emit descriptionWanted(repo->path());
+        return;
     }
     const QString file = descriptionFile(repo);
     if (!mDescription || mDescription->path() != file) {
-        QDir().mkpath(QFileInfo(file).path());
-        QFile page(file);
-        if (!page.exists() && page.open(QIODevice::WriteOnly)) {
-            page.close();
-        }
+        makeDescription(repo);
         if (mDescription) {
             mDescription->saveAll();
             delete mDescription;
@@ -797,7 +807,7 @@ void Workspace::showDescription()
         }
         saved.sync();
         mDescription = new PageTab(state);
-        mDescription->setDescription([this]() { return mReview->about(); });
+        mDescription->setDescription(repo->path(), repo->state().branch);
         connect(mDescription, &PageTab::askWanted, this, &Workspace::ask);
         connect(mDescription, &PageTab::closeWanted, this, &Workspace::hideDescription);
         connect(mDescription, &PageTab::linkWanted, this, &Tab::pageWanted);
