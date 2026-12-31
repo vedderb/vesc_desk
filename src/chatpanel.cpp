@@ -226,7 +226,7 @@ void ChatPanel::updateTabs()
         const AgentChat *agent = chat.page->chat();
         asks = asks || agent->isAsking();
         isWorking = isWorking || chat.page->isBusy();
-        mTabs->setTabText(i, QString(agent->name() + u" · "_s + nameOf(chat)).replace(u'&', "&&"_L1));
+        mTabs->setTabText(i, buttonText(agent->name() + u" · "_s + nameOf(chat)));
         QColor color;
         for (const Repo *repo : mModel->repos()) {
             if (repo->path() == chat.repo) {

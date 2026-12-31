@@ -109,7 +109,12 @@ QSplitter *LowerPanel::placeBelow(QWidget *upper)
     mSplitter->setStretchFactor(0, 1);
     mSplitter->setChildrenCollapsible(false);
     mSplitter->handle(1)->setEnabled(false);
-    connect(mSplitter, &QSplitter::splitterMoved, this, &LowerPanel::resized);
+    connect(mSplitter, &QSplitter::splitterMoved, this, [this]() {
+        if (isUp()) {
+            mHeight = height(); // To save it also when another tab is in front then
+        }
+        emit resized();
+    });
     return mSplitter;
 }
 

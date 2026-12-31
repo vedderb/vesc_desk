@@ -113,6 +113,8 @@ private:
     void updateWorking();
     void updateChanged();
     void rebuild(); // All entries
+    void markAsking();
+    void updateLook(bool withEntries); // Those that were just made have it already
     void addView(int index);
     void showOptions(const QString &id, QToolButton *button);
     void showEarlier();
@@ -132,6 +134,7 @@ private:
     QSet<int> mChanged; // Entries that are not shown as they are now
     QTimer mChangedTimer;
     bool mAtEnd = true; // It stays there when more comes
+    int mFromEnd = -1; // The user stays there while earlier entries come above
     bool mIsOld = false; // The look changed while it was hidden
 
     QToolButton *mPlan;
@@ -144,6 +147,7 @@ private:
     QLabel *mWorking, *mContext;
     QPushButton *mStop, *mSend;
     QTimer mWorkingTimer;
+    QTimer mSettled;
 };
 
 #endif // CHATPAGE_H

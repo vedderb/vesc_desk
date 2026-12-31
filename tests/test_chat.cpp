@@ -332,6 +332,13 @@ private slots:
         old.open(old.session()); // Without anything that waits
         QTRY_COMPARE(old.state(), AgentChat::Idle);
         QCOMPARE(times(), 1);
+
+        // What was done before the login ended stays, and is not done again
+        old.send({u"logout"_s});
+        QTRY_COMPARE(old.state(), AgentChat::LoggedOut);
+        QVERIFY(old.waiting().isEmpty());
+        QCOMPARE(old.entries().last().kind, AgentChat::Entry::Info);
+        QCOMPARE(old.entries()[old.entries().size() - 2].text, u"I start"_s);
         QVERIFY(QDir(AgentChat::adapterFolder()).removeRecursively());
     }
 
@@ -495,7 +502,25 @@ private slots:
         QVERIFY(lastText(*page.chat()).contains(u"image/png"_s) && lastText(*page.chat()).contains(QFileInfo(QStringLiteral(FAKE_AGENT)).fileName()));
     }
 
-    // They were saved among the terminals before
+    // The user decides from all of it, also what Markdown would not show
+    void hiddenInQuestion()
+    {
+        ChatPage page(new AgentChat(u"claude"_s, mDir.path(), u"tab"_s));
+        page.resize(700, 600);
+        page.show();
+        page.start();
+        QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
+        QVERIFY(page.send(u"hidden"_s));
+        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        const auto *text = page.findChild<ChatQuestion *>()->findChild<ChatText *>(u"output"_s);
+        QVERIFY(text && text->toPlainText().contains("<!-- deletes all --> text [link](http://a.example \"title\")"_L1));
+        QTRY_VERIFY(findWith<QLabel>(&page, u"asks you"_s));
+        page.hide();
+        page.showAgain(); // With another size of the text it is made again
+        page.show();
+        QTRY_VERIFY(findWith<QLabel>(&page, u"asks you"_s));
+    }
+
     // The bars of the changes came and went for ever at some widths, and the window did not answer any more
     void changesAtEachWidth()
     {
@@ -623,6 +648,7 @@ private slots:
         }
     }
 
+    // They were saved among the terminals before
     void fromTerminals()
     {
         TempRepo temp;

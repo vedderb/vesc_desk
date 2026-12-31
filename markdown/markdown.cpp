@@ -56,7 +56,7 @@ public:
     void render()
     {
         MD_PARSER parser{};
-        parser.flags = MD_DIALECT_GITHUB;
+        parser.flags = mLook.hasHtml ? MD_DIALECT_GITHUB : MD_DIALECT_GITHUB | MD_FLAG_NOHTML;
         parser.enter_block = [](MD_BLOCKTYPE type, void *detail, void *self) {
             static_cast<Renderer *>(self)->enterBlock(type, detail);
             return 0;
@@ -436,7 +436,7 @@ MarkdownPage renderMarkdown(const QString &text, const MarkdownLook &look)
     MarkdownPage page;
     const QRegularExpressionMatch match = front.match(text, 0, QRegularExpression::NormalMatch,
                                                       QRegularExpression::AnchorAtOffsetMatchOption);
-    const int skipped = match.hasMatch() ? int(match.capturedEnd()) : 0;
+    const int skipped = match.hasMatch() && look.hasHtml ? int(match.capturedEnd()) : 0;
     const QByteArray body = QStringView(text).sliced(skipped).toUtf8();
     page.html = u"<html><head><style>%1</style></head><body>"_s.arg(styleFor(look));
     Renderer(body, 1 + int(QStringView(text).first(skipped).count(u'\n')), look, page).render();

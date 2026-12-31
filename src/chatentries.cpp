@@ -178,7 +178,9 @@ QWidget *makeDetails(const AgentChat::Entry &step, bool isQuestion)
         layout->addWidget(makeDiff(change, step.changes.size() == 1 ? step.line : 0));
     }
     if (!step.output.isEmpty() && (step.changes.isEmpty() || isQuestion)) {
-        addText(step.output, "output");
+        // Markdown can have parts that are not shown, and the user decides from this. A plan is hard to read without its headings.
+        const bool isPlan = step.type == "switch_mode"_L1;
+        addText(!isQuestion ? step.output : isPlan ? visibleText(step.output) : fencedCode(visibleText(step.output), QString()), "output");
     }
     for (const AgentChat::Thumbnail &picture : step.pictures) {
         layout->addWidget(makePicture(picture));
@@ -216,7 +218,9 @@ void ChatText::setMarkdown(const QString &text)
 
 void ChatText::showAgain()
 {
-    const MarkdownPage page = renderMarkdown(mText, pageLook());
+    MarkdownLook look = pageLook();
+    look.hasHtml = false;
+    const MarkdownPage page = renderMarkdown(mText, look);
     const int top = verticalScrollBar()->value();
     setHtml(withPictures(page, [&page](int index) { // Only their names
         const MarkdownPage::Picture &picture = page.pictures[index];
@@ -396,13 +400,13 @@ void ChatEntryView::updateStep()
     const QString about = mEntry.command.isEmpty() ? QString() : visibleText(mEntry.arguments.value("description"_L1).toString()).simplified();
     const QString title = isThought ? tr("Thinking: %1").arg(mEntry.text.simplified()) : about.isEmpty() ? mEntry.text.simplified() : about;
     mHead->setIcon(symbolIcon(isThought ? u"comment"_s : symbolOf(mEntry.type)));
-    mHead->setText(QString(title.left(300)).replace(u'&', "&&"_L1));
+    mHead->setText(buttonText(title.left(300)));
     mHead->setToolTip(plainTip(title.left(1000) + (about.isEmpty() ? QString() : u"\n\n"_s + mEntry.command.left(1000))));
     int added = 0, removed = 0;
     for (const AgentChat::Change &change : std::as_const(mEntry.changes)) {
-        const QList<DiffLine> lines = diffOf(change.before, change.now, QString(), 0).lines;
-        added += int(std::count_if(lines.cbegin(), lines.cend(), [](const DiffLine &line) { return line.kind == DiffLine::Added; }));
-        removed += int(std::count_if(lines.cbegin(), lines.cend(), [](const DiffLine &line) { return line.kind == DiffLine::Removed; }));
+        const Diff diff = diffOf(change.before, change.now, QString(), 0);
+        added += diff.added;
+        removed += diff.removed;
     }
     mCounts->setVisible(added + removed > 0);
     mCounts->setText(u"<span style='color:%1'>+%2</span> <span style='color:%3'>−%4</span>"_s.arg(colors().added.name()).arg(added)
@@ -511,7 +515,7 @@ void ChatQuestion::addChoices(const AgentChat::Question &question, QBoxLayout *l
     auto *row = new ButtonRow;
     row->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     for (const AgentChat::Choice &choice : question.choices) {
-        auto *button = new QPushButton(QString(choice.name).replace(u'&', "&&"_L1));
+        auto *button = new QPushButton(buttonText(choice.name));
         button->setAutoDefault(false);
         setStyleProperty(button, "primary", choice.about == "allow_once"_L1);
         connect(button, &QPushButton::clicked, this, [this, value = choice.value]() { emit chosen(value); });
@@ -533,7 +537,7 @@ void ChatQuestion::addForm(const AgentChat::Question &question, QBoxLayout *layo
             auto *group = new QButtonGroup(this);
             group->setExclusive(field.type == Field::One);
             for (const AgentChat::Choice &choice : field.choices) {
-                const QString text = QString(choice.name).replace(u'&', "&&"_L1);
+                const QString text = buttonText(choice.name);
                 QAbstractButton *button = field.type == Field::One ? static_cast<QAbstractButton *>(new QRadioButton(text)) : new QCheckBox(text);
                 group->addButton(button);
                 buttons.append(button);

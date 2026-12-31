@@ -142,6 +142,12 @@ static QString prompt(const QString &text, const QJsonArray &blocks)
         QJsonObject run = step(u"t3"_s, u"make"_s, u"execute"_s, u"pending"_s);
         run.insert("rawInput"_L1, QJsonObject{{u"command"_s, u"make \u202eflash"_s}, {u"host"_s, u"production"_s}, {u"sandbox"_s, false}});
         ask(u"session/request_permission"_s, {{u"sessionId"_s, session}, {u"toolCall"_s, run}, {u"options"_s, permissions()}});
+    } else if (text == "hidden"_L1) { // Markdown and HTML that are not shown would hide what it does
+        ask(u"session/request_permission"_s, {{u"sessionId"_s, session}, {u"options"_s, permissions()}, {u"toolCall"_s,
+            step(u"t8"_s, u"Write"_s, u"other"_s, u"pending"_s, {output(u"Nice <!-- deletes all --> text [link](http://a.example \"title\")"_s)})}});
+    } else if (text == "logout"_L1) { // The login ends after some work
+        say(u"I start"_s, u"start"_s);
+        return u"logout"_s;
     } else if (text == "tests"_L1) { // It says what the command is for
         QJsonObject run = step(u"t7"_s, u"cd build && ctest -j4 | tail -3"_s, u"execute"_s, u"completed"_s, {output(u"All passed"_s)});
         run.insert("rawInput"_L1, QJsonObject{{u"command"_s, u"cd build && ctest -j4 | tail -3"_s}, {u"description"_s, u"Run all tests"_s}});
@@ -254,6 +260,10 @@ int main(int argc, char *argv[])
             }
             update({{u"used"_s, 25000}, {u"size"_s, 200000}}, u"usage_update"_s);
             result = {{u"stopReason"_s, prompt(blocks[0]["text"_L1].toString(), blocks)}};
+            if (result["stopReason"_L1] == "logout"_L1) {
+                send({{u"id"_s, message.value("id"_L1)}, {u"error"_s, QJsonObject{{u"code"_s, -32000}, {u"message"_s, u"No login"_s}}}});
+                continue;
+            }
         }
         send({{u"id"_s, message.value("id"_L1)}, {u"result"_s, result}});
         if (method == "session/new"_L1) {

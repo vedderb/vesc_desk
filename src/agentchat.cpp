@@ -203,10 +203,13 @@ AgentChat::AgentChat(const QString &agent, const QString &folder, const QString 
         }
     });
     connect(&mRpc, &JsonRpc::ended, this, [this](const QString &reason) {
-        mLoading = false;
+        mStopping = false;
         mQuestions.clear();
         emit questionsChanged();
         endTurn();
+        if (std::exchange(mLoading, false)) {
+            emit replaced(); // What was read until then
+        }
         if (std::exchange(mIsReady, false) || mState != Failed) { // Or it is known what was wrong
             setState(Failed, tr("%1 ended: %2").arg(name(), reason));
         }
@@ -420,17 +423,22 @@ void AgentChat::sendNow(const ChatMessage &message)
     const qsizetype before = mEntries.size();
     add(entry);
     mStopping = false;
+    mWorked.start(); // Also when it was working on the one before
     setState(Working);
     mRpc.call(u"session/prompt"_s, {{u"sessionId"_s, mSession}, {u"prompt"_s, prompt}}, [this, message, before](const QJsonObject &result, const QJsonObject &error) {
         const QString reason = result.value("stopReason"_L1).toString();
         const bool isStopped = std::exchange(mStopping, false);
         endTurn();
         if (error.value("code"_L1).toInt() == notLoggedIn) {
-            mWaiting.prepend(message); // It is sent when there is a login
-            mEntries.remove(before, mEntries.size() - before); // And comes back then
-            mWanted = mSession; // Which has it, also when it is the only one and this program is closed before that
-            emit replaced();
-            emit waitingChanged();
+            mWanted = mSession; // Which has the message, also when it is the only one and this program is closed before there is a login
+            if (mEntries.size() == before + 1) { // Nothing was done yet, so it is sent when there is a login, and comes back then
+                mWaiting.prepend(message);
+                mEntries.removeLast();
+                emit replaced();
+                emit waitingChanged();
+            } else {
+                add({Entry::Info, {}, tr("The login ended while it was working. Write that it should go on when you are logged in again.")});
+            }
             setState(LoggedOut);
             return;
         } else if (!error.isEmpty() && !isStopped) {
@@ -580,14 +588,25 @@ void AgentChat::add(const Entry &entry)
 
 void AgentChat::removeRepeated()
 {
-    const auto isSame = [](const Entry &entry, const QString &text) { return entry.kind == Entry::User && !text.isEmpty() && entry.text == text; };
+    const auto isSame = [](const Entry &one, const Entry &other) {
+        return one.kind == Entry::User && other.kind == Entry::User && one.text == other.text && one.files == other.files
+               && std::equal(one.pictures.cbegin(), one.pictures.cend(), other.pictures.cbegin(), other.pictures.cend(),
+                             [](const Thumbnail &a, const Thumbnail &b) { return a.size == b.size; });
+    };
     for (qsizetype i = mEntries.size() - 1; i > 0; i--) {
-        if (mEntries[i - 1].kind == Entry::User && isSame(mEntries[i], mEntries[i - 1].text)) {
+        if (isSame(mEntries[i], mEntries[i - 1])) {
             mEntries.removeAt(i);
         }
     }
-    if (!mWaiting.isEmpty() && !mEntries.isEmpty() && isSame(mEntries.last(), mWaiting.first().text.trimmed())) {
-        mEntries.removeLast(); // It is sent again now
+    if (!mWaiting.isEmpty() && !mEntries.isEmpty()) {
+        const ChatMessage &next = mWaiting.first();
+        Entry entry = mEntries.last();
+        const bool hasPictures = entry.pictures.size() == next.pictures.size(); // They can be smaller than they were
+        entry.text = next.text.trimmed();
+        entry.files = next.files;
+        if (hasPictures && isSame(mEntries.last(), entry)) {
+            mEntries.removeLast(); // It is sent again now
+        }
     }
 }
 

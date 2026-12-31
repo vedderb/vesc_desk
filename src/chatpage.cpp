@@ -256,6 +256,10 @@ ChatPage::ChatPage(AgentChat *chat, QWidget *parent) : QWidget(parent), mChat(ch
     connect(&mChangedTimer, &QTimer::timeout, this, &ChatPage::updateChanged);
     mWorkingTimer.setInterval(1000);
     connect(&mWorkingTimer, &QTimer::timeout, this, &ChatPage::updateWorking);
+    constexpr int settledMs = 500;
+    mSettled.setInterval(settledMs);
+    mSettled.setSingleShot(true);
+    connect(&mSettled, &QTimer::timeout, this, [this]() { mFromEnd = -1; });
     followChat();
     updateState();
     updateNotice();
@@ -286,10 +290,15 @@ void ChatPage::makeColumnOfEntries()
     mScroll->setFocusPolicy(Qt::NoFocus);
     mScroll->setWidget(mColumn);
     QScrollBar *bar = mScroll->verticalScrollBar();
-    connect(bar, &QScrollBar::valueChanged, this, [this, bar](int value) { mAtEnd = value >= bar->maximum() - bar->singleStep(); });
+    connect(bar, &QScrollBar::valueChanged, this, [this, bar](int value) {
+        mAtEnd = value >= bar->maximum() - bar->singleStep();
+        mFromEnd = mFromEnd >= 0 ? bar->maximum() - value : -1;
+    });
     connect(bar, &QScrollBar::rangeChanged, this, [this, bar](int, int most) {
         if (mAtEnd) {
             bar->setValue(most);
+        } else if (mFromEnd >= 0) {
+            bar->setValue(most - mFromEnd);
         }
     });
     connect(mOlder, &QPushButton::clicked, this, &ChatPage::showEarlier);
@@ -441,6 +450,19 @@ void ChatPage::rebuild()
     for (int i = mFirst; i < count; i++) {
         addView(i);
     }
+    markAsking();
+}
+
+// The steps that wait for an answer
+void ChatPage::markAsking()
+{
+    QStringList steps;
+    for (const AgentChat::Question &question : mChat->questions()) {
+        steps.append(question.step);
+    }
+    for (ChatEntryView *view : std::as_const(mViews)) {
+        view->setAsking(steps);
+    }
 }
 
 void ChatPage::addView(int index)
@@ -466,7 +488,7 @@ void ChatPage::addView(int index)
 void ChatPage::showEarlier()
 {
     QScrollBar *bar = mScroll->verticalScrollBar();
-    const int fromEnd = bar->maximum() - bar->value();
+    mFromEnd = bar->maximum() - bar->value(); // Where the user is
     mAtEnd = false;
     const int until = mFirst;
     mFirst = qMax(0, mFirst - atOnce);
@@ -474,8 +496,9 @@ void ChatPage::showEarlier()
         addView(i);
     }
     mOlder->setVisible(mFirst > 0);
-    // Where the user was
-    connect(bar, &QScrollBar::rangeChanged, this, [bar, fromEnd](int, int most) { bar->setValue(most - fromEnd); }, Qt::SingleShotConnection);
+    markAsking();
+    // The texts get their heights in several steps
+    mSettled.start();
 }
 
 void ChatPage::updateChanged()
@@ -518,13 +541,7 @@ void ChatPage::updateQuestions()
         mQuestions->insertWidget(i, widget);
         mAtEnd = true;
     }
-    QStringList steps;
-    for (const AgentChat::Question &question : questions) {
-        steps.append(question.step);
-    }
-    for (ChatEntryView *view : std::as_const(mViews)) {
-        view->setAsking(steps);
-    }
+    markAsking();
     updateState();
     emit changed();
 }
@@ -551,7 +568,7 @@ void ChatPage::updatePlan()
         }
         lines.append((isDone ? u"✓  "_s : isNow ? u"●  "_s : u"○  "_s) + task.text);
     }
-    mPlan->setText(tr("%1 of %2 done").arg(done).arg(plan.size()) + (now.isEmpty() ? QString() : u" · "_s + now).replace(u'&', "&&"_L1));
+    mPlan->setText(tr("%1 of %2 done").arg(done).arg(plan.size()) + buttonText(now.isEmpty() ? QString() : u" · "_s + now));
     mTasks->setText(lines.join(u'\n'));
     const bool isShown = !plan.isEmpty() && done < plan.size();
     mPlan->setVisible(isShown);
@@ -641,7 +658,7 @@ void ChatPage::updateNotice()
         for (const AgentChat::Earlier &one : earlier) {
             auto *button = new QToolButton;
             button->setObjectName(u"chatEarlier"_s);
-            button->setText(QString(shortTime(one.time) + u"   "_s + one.title.left(120)).replace(u'&', "&&"_L1));
+            button->setText(buttonText(shortTime(one.time) + u"   "_s + one.title.left(120)));
             button->setToolTip(tr("Go on with it here. End it first where it is open now, such as in a terminal."));
             connect(button, &QToolButton::clicked, this, [this, id = one.id]() { mChat->open(id); });
             mNotice->addWidget(button);
@@ -672,7 +689,7 @@ void ChatPage::updateOptions()
             const QString name = category == "model"_L1 && choice->value == "default"_L1 && !choice->about.isEmpty() ? choice->about : choice->name;
             const QString shown = category == "thought_level"_L1 ? option.name + u": "_s + name : name;
             constexpr int most = 22; // It can be at the side, where there is little room
-            button->setText(QString(shown.size() > most ? shown.left(most) + u"…"_s : shown).replace(u'&', "&&"_L1));
+            button->setText(buttonText(shown.size() > most ? shown.left(most) + u"…"_s : shown));
             button->setToolTip(plainTip(option.name + (choice->about.isEmpty() ? QString() : u": "_s + choice->about)));
             connect(button, &QToolButton::clicked, this, [this, id = option.id, button]() { showOptions(id, button); });
             mOptions->addWidget(button);
@@ -691,7 +708,7 @@ void ChatPage::showOptions(const QString &id, QToolButton *button)
     addMenuTitle(menu, option->name, plainTip(option->about));
     auto *group = new QActionGroup(menu);
     for (const AgentChat::Choice &choice : option->choices) {
-        QAction *action = addMenuChoice(group, QString(choice.name).replace(u'&', "&&"_L1), choice.value == option->value);
+        QAction *action = addMenuChoice(group, buttonText(choice.name), choice.value == option->value);
         action->setToolTip(plainTip(choice.about));
         connect(action, &QAction::triggered, this, [this, id, value = choice.value]() { mChat->setOption(id, value); });
         menu->addAction(action);
@@ -870,10 +887,11 @@ void ChatPage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
     if (mIsOld) {
-        if (mAtEnd) {
+        const bool isGone = mAtEnd;
+        if (isGone) {
             rebuild();
         }
-        showAgain();
+        updateLook(!isGone);
     }
 }
 
@@ -887,17 +905,27 @@ void ChatPage::showAgain()
             mChanged.clear();
             mFirst = int(mChat->entries().size());
         }
-        return;
+    } else {
+        updateLook(true);
     }
+}
+
+void ChatPage::updateLook(bool withEntries)
+{
+    mIsOld = false;
     mAttach->setIcon(symbolIcon(u"plus"_s));
     mPlan->setIcon(symbolIcon(u"list"_s));
     placeColumn();
     mInput->fit();
     for (ChatEntryView *view : std::as_const(mViews)) {
-        view->showAgain();
+        if (withEntries) {
+            view->showAgain();
+        }
     }
-    for (ChatText *text : mQuestions->parentWidget()->findChildren<ChatText *>()) {
-        text->showAgain();
+    for (int i = 0; i < mQuestions->count(); i++) {
+        for (ChatText *text : mQuestions->itemAt(i)->widget()->findChildren<ChatText *>()) {
+            text->showAgain();
+        }
     }
     updateAttached();
 }

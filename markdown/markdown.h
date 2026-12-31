@@ -32,6 +32,7 @@ struct MarkdownLook {
     QColor text, title, muted, link, line, codeBack, headBack, note, tip, important, warning, caution;
     QString codeFont;
     double size = 10; // Of the text, in points
+    bool hasHtml = true; // Or it is shown as text, with everything that is hidden in it, for text that nobody should trust
     // The lines of a code block as HTML, with colors. The language is what is written after ```.
     std::function<QString(const QString &code, const QString &language)> colorCode;
 };
