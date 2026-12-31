@@ -608,6 +608,7 @@ private slots:
         QVERIFY(!reader.read(repo.path, Compare{false}, state));
         reader.read(repo.path, Compare{true}, state);
         const Diff diff = readDiff({repo.path, state.against, state.files, true});
+        QProcess::execute(u"sh"_s, {u"-c"_s, u"rm \"$1\"/caf*"_s, u"sh"_s, repo.path}); // Qt can not, so the folder would stay
         QVERIFY(!text(diff).filter(u"not UTF-8"_s).isEmpty());
         QVERIFY(text(diff).contains(u"+ab"_s));
     }

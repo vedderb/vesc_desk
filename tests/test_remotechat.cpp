@@ -220,6 +220,7 @@ private slots:
         QVERIFY(copy.fileName() != file.fileName() && copy.open(QIODevice::ReadOnly));
         QCOMPARE(copy.readAll(), "Something went wrong"_ba);
         QTRY_VERIFY(isSame());
+        const QString kept = sent.files[0];
         const Entry &shown = chat(there())->entries()[chat(there())->entries().size() - 2];
         QCOMPARE(shown.pictures.value(0).size, picture.size());
         QCOMPARE(shown.pictures.value(0).image.size(), QSize(480, 320));
@@ -240,6 +241,11 @@ private slots:
         page(there())->setDraft(QString());
         page(there())->findChild<QFrame *>(u"chatChip"_s)->findChild<QToolButton *>()->click();
         QTRY_VERIFY(page(here())->draft().isEmpty());
+
+        // A restart replaces the program, so nothing that is static is removed after this
+        QVERIFY(QFileInfo::exists(kept));
+        QMetaObject::invokeMethod(qApp, "aboutToQuit");
+        QVERIFY(!QFileInfo::exists(kept));
     }
 
     // More than the connection takes, such as a log that has grown since it was added

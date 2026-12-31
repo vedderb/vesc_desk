@@ -19,6 +19,7 @@
 
 #include "remotechat.h"
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -524,6 +525,16 @@ QString SharedChat::act(MessageLink *link, const QByteArray &bytes)
     return {};
 }
 
+// The agent can read them as long as this program runs. It is a pointer because a restart replaces the program without
+// removing static objects, so the folder would stay.
+static QTemporaryDir *receivedFiles = nullptr;
+
+static void removeReceivedFiles()
+{
+    delete receivedFiles;
+    receivedFiles = nullptr;
+}
+
 bool SharedChat::take(const QByteArray &bytes, QUuid &id)
 {
     ChatMessage message;
@@ -539,10 +550,13 @@ bool SharedChat::take(const QByteArray &bytes, QUuid &id)
     for (const QByteArray &picture : std::as_const(pictures)) {
         message.pictures.append({QImage::fromData(picture)});
     }
-    static const QTemporaryDir folder; // Until this program ends
+    if (!receivedFiles && !files.isEmpty()) {
+        receivedFiles = new QTemporaryDir;
+        connect(qApp, &QCoreApplication::aboutToQuit, removeReceivedFiles);
+    }
     static int number = 0;
     for (const auto &[name, content] : std::as_const(files)) {
-        const QString own = folder.filePath(QString::number(++number));
+        const QString own = receivedFiles->filePath(QString::number(++number));
         const QString last = QFileInfo(name).fileName();
         QFile file(own + u'/' + (last.isEmpty() || last == ".."_L1 ? u"file"_s : last));
         if (!QDir().mkpath(own) || !file.open(QIODevice::WriteOnly) || file.write(content) != content.size()) {

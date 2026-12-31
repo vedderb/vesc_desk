@@ -98,7 +98,11 @@ struct TempHome
         qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8());
         QDir::setCurrent(dir.path()); // Home looks for repository sets around it
     }
-    ~TempHome() { QDir::setCurrent(before); }
+    ~TempHome()
+    {
+        QDir::setCurrent(before);
+        qputenv("XDG_CONFIG_HOME", "/dev/null"); // What is still written would make the folder again, and nothing removes that
+    }
     QTemporaryDir dir;
     QString before = QDir::currentPath();
 };

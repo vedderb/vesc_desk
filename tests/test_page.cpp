@@ -467,6 +467,7 @@ private slots:
     {
         TempHome home;
         const QTemporaryDir data;
+        const QByteArray before = qgetenv("XDG_DATA_HOME");
         qputenv("XDG_DATA_HOME", data.path().toUtf8());
         MainWindow window;
         window.show();
@@ -503,7 +504,7 @@ private slots:
         QVERIFY(!QFile::exists(data.path() + u"/icons/hicolor/256x256/apps/repowatch.png"_s));
         QCOMPARE(read(defaults), "[Default Applications]\ntext/html=repowatch.desktop\n[Added Associations]\ntext/markdown=other.desktop;\n");
         QVERIFY((*action)->text().startsWith(u"Add to"_s));
-        qunsetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", before);
     }
 #endif
 

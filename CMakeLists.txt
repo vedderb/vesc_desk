@@ -165,7 +165,7 @@ endif()
 option(BUILD_TESTING "Build the tests" ON)
 if(BUILD_TESTING)
     enable_testing()
-    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/run) # The windows of the tests are not those of the user
+    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/run) # The windows, settings and data of the tests are not those of the user
     find_package(Qt6 REQUIRED COMPONENTS Test)
     set(tests git log highlight actionlog search reposet live window page agents)
     if(WITH_TERMINAL)
@@ -188,7 +188,7 @@ if(BUILD_TESTING)
             endif()
             add_test(NAME ${name} COMMAND test_${test} ${function})
             set_tests_properties(${name} PROPERTIES ENVIRONMENT
-                "QT_QPA_PLATFORM=offscreen;LC_ALL=C.UTF-8;XDG_RUNTIME_DIR=${CMAKE_BINARY_DIR}/run;XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/run" TIMEOUT 240)
+                "QT_QPA_PLATFORM=offscreen;LC_ALL=C.UTF-8;XDG_RUNTIME_DIR=${CMAKE_BINARY_DIR}/run;XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/run;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/run" TIMEOUT 240)
         endforeach()
     endforeach()
     target_compile_definitions(test_agents PRIVATE PROGRAM="$<TARGET_FILE:${PROGRAM}>")
