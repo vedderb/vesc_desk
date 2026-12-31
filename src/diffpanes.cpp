@@ -178,7 +178,8 @@ void DiffPanes::wheelEvent(QWheelEvent *event)
 void DiffPanes::updateScrollBars()
 {
     const bool isWide = mBefore->horizontalScrollBar()->maximum() > 0 || mNow->horizontalScrollBar()->maximum() > 0;
-    const Qt::ScrollBarPolicy policy = mBefore->isHidden() ? Qt::ScrollBarAsNeeded : isWide ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAlwaysOff;
+    // Qt has the margins twice in the width of wrapped text, which would then move a few pixels to the side
+    const Qt::ScrollBarPolicy policy = mNow->isWrapped() ? Qt::ScrollBarAlwaysOff : mBefore->isHidden() ? Qt::ScrollBarAsNeeded : isWide ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAlwaysOff;
     // When the lines are beside each other the one at the right is enough
     mBefore->setVerticalScrollBarPolicy(mBlocks.isEmpty() ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
     mBefore->setHorizontalScrollBarPolicy(policy);

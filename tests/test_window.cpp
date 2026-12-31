@@ -2105,7 +2105,11 @@ private slots:
         viewer->open({one, u"a.md"_s, true});
         QTRY_VERIFY(shown(window).startsWith(u"Paragraph 1 "_s));
         QVERIFY(now->isWrapped());
-        QCOMPARE(now->horizontalScrollBar()->maximum(), 0);
+        for (int width = 1000; width < 1010; width++) {
+            window.resize(width, 500);
+            QVERIFY(!now->horizontalScrollBar()->isVisible());
+        }
+        window.resize(1000, 500);
         QVERIFY(now->document()->lineCount() > now->blockCount() + 100);
         const auto topText = [](DiffView *view, int line) { return view->document()->findBlockByNumber(line).text().left(12); };
 
