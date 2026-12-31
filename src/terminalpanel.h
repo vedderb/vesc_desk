@@ -60,8 +60,9 @@ public:
     void setOpen(bool open, bool takeFocus = true);
     void toggle(); // With the keyboard: also goes to the terminal when it is open already
     void openAt(const Repo *repo);
-    // claude or codex, in a terminal that is not used. The environment is for a shell that is started for it, as with the ones below.
-    Terminal *startAgent(const QString &agent, const QString &repo, const QString &folder, const QProcessEnvironment &environment = {});
+    // Such as claude, or what installs it or logs in, see tools::task(). In a terminal that is not used. The environment is for a shell
+    // that is started for it, as with the ones below.
+    Terminal *startTask(const QString &name, const QString &repo, const QString &folder, const QProcessEnvironment &environment = {});
     void setTab(const QString &id) { mTab = id; } // Before load
     void colorsChanged();
 
@@ -106,6 +107,7 @@ signals:
     void programsChanged();
     void chatWanted(const QString &agent, const QString &repo, const QString &folder); // Instead of a terminal
     void agentStarted(); // By the user, who wants it to use this window
+    void taskEnded(); // Something can be installed or logged in now
     void fileWanted(const QString &path, int line); // 0 for no line
     void closed(); // The focus has to go somewhere else
 
@@ -121,6 +123,8 @@ private:
         QString toRun = {}; // When the shell is there
         bool isUsed = false; // Something was typed in it, so it is not known what is at the prompt
         QString writtenBy = {}; // The agent that wrote what is at the prompt, until the user does something with it
+        bool isForTask = false; // See taskEnded()
+        bool isTyped = false; // By the user, before a command that was asked for could be written
     };
 
     void add(const QString &repo, const QString &folder, int at = -1, const QProcessEnvironment &environment = {});
@@ -130,6 +134,7 @@ private:
     void addBeside(); // Where the current one is
     void remove(int index);
     void start(int index);
+    QTimer *whenQuiet(int index, bool isNew, const std::function<void()> &then); // The shell has written its prompt
     void currentChanged();
     void updatePages();
     QString updateSession(Page &page); // The agent that runs in it now

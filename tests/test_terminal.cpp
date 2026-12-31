@@ -25,6 +25,8 @@
 #include "temprepo.h"
 #include "terminal.h"
 #include "terminalpanel.h"
+#include "agentclient.h"
+#include "tools.h"
 #include <QPlainTextEdit>
 #include <QClipboard>
 #include <QRandomGenerator>
@@ -679,7 +681,7 @@ private slots:
             QSettings settings(dir.filePath(u"state"_s), QSettings::IniFormat);
             panel->load(settings);
             const QSignalSpy started(panel, &TerminalPanel::agentStarted);
-            panel->startAgent(u"claude"_s, one.path, one.path);
+            panel->startTask(u"claude"_s, one.path, one.path);
             QCOMPARE(started.count(), 1);
             QVERIFY(panel->isOpen());
             const QString file = dir.filePath(u"started"_s);
@@ -689,11 +691,99 @@ private slots:
             QVERIFY(result.readAll().startsWith("abc123|" + QFileInfo(one.path).canonicalFilePath().toUtf8() + "|--append-system-prompt|"));
             QTRY_COMPARE(panel->programs().size(), 1);
             QCOMPARE(panel->findChild<TabBar *>()->count(), 1);
-            panel->startAgent(u"claude"_s, one.path, one.path); // Another one beside it
+            panel->startTask(u"claude"_s, one.path, one.path); // Another one beside it
             QCOMPARE(panel->findChild<TabBar *>()->count(), 2);
         }
         qputenv("PATH", path);
         model.removeRepo(&repo);
+    }
+
+    // What installs something waits at the prompt, and the chats try again when it or a login ended
+    void installAndLogIn()
+    {
+        QTemporaryDir dir;
+        const auto write = [&](const QString &name, const QByteArray &text) {
+            QFile script(dir.filePath(name));
+            QVERIFY(script.open(QIODevice::WriteOnly) && script.write(text) > 0);
+            script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        };
+        const QByteArray path = qgetenv("PATH"), home = qgetenv("HOME"), data = qgetenv("XDG_DATA_HOME");
+        qputenv("SHELL", "/bin/sh");
+        qputenv("PATH", dir.path().toUtf8() + ":/usr/bin:/bin");
+        qputenv("HOME", dir.path().toUtf8());
+        qputenv("XDG_DATA_HOME", dir.path().toUtf8());
+        QVERIFY(!tools::task(u"claude"_s).isStart);
+        QVERIFY(tools::task(u"claude"_s).command.contains(u"claude.ai/install.sh"_s));
+        QVERIFY(tools::task(u"rm -rf"_s).command.isEmpty() && tools::task(QString()).command.isEmpty() && tools::task(u"install/99"_s).command.isEmpty());
+        // An alias in the settings of the shell has no file, and a shell that is not known does not say whether it is there
+        write(u"alias"_s, "alias claude='true'\n");
+        qputenv("ENV", dir.filePath(u"alias"_s).toUtf8());
+        QCOMPARE(tools::tool(tools::Claude).file, u"claude"_s);
+        QVERIFY(tools::task(u"claude"_s).isStart && tools::isClaudeLoggedIn(tools::Claude, u"claude"_s));
+        write(u"alias"_s, "alias claude='false'\n");
+        QVERIFY(!tools::isClaudeLoggedIn(tools::Claude, u"claude"_s));
+        qunsetenv("ENV");
+        write(u"csh"_s, "#!/bin/sh\nexit 1\n");
+        qputenv("SHELL", dir.filePath(u"csh"_s).toUtf8());
+        QVERIFY(tools::task(u"claude"_s).isStart);
+        qputenv("SHELL", "/bin/sh");
+        write(u".npmrc"_s, "prefix = ~/npm\n");
+        QVERIFY(QDir(dir.path()).mkpath(u"npm/bin"_s));
+        write(u"npm/bin/codex-acp"_s, "#!/bin/sh\n");
+        QCOMPARE(tools::adapterFile(tools::agent(u"codex"_s)), dir.filePath(u"npm/bin/codex-acp"_s));
+
+        // One that is still being unpacked is not there yet
+        QVERIFY(QDir(dir.path()).mkpath(u"repowatch/agents/.new"_s));
+        write(u"repowatch/agents/.new/claude-agent-acp"_s, "#!/bin/sh\n");
+        QCOMPARE(tools::adapterFile(tools::agent(u"claude"_s)), QString());
+        QVERIFY(QDir(dir.path()).mkpath(u"repowatch/agents/new"_s));
+        write(u"repowatch/agents/new/claude-agent-acp"_s, "#!/bin/sh\n"); // It has a Claude Code that can log in
+        QCOMPARE(tools::task(u"claude/login"_s).command, shellQuoted(dir.filePath(u"repowatch/agents/new/claude-agent-acp"_s)) + u" --cli auth login"_s);
+        {
+            RepoModel model;
+            QSplitter splitter(Qt::Vertical);
+            splitter.addWidget(new QWidget);
+            auto *panel = new TerminalPanel(&model);
+            panel->setSplitter(&splitter);
+            splitter.addWidget(panel);
+            splitter.resize(1200, 600);
+            splitter.show();
+            QSettings settings(dir.filePath(u"state"_s), QSettings::IniFormat);
+            panel->load(settings);
+            const QSignalSpy started(panel, &TerminalPanel::agentStarted), ended(panel, &TerminalPanel::taskEnded);
+            QVERIFY(!panel->startTask(u"unknown"_s, QString(), dir.path()));
+            const Terminal *terminal = panel->startTask(u"claude"_s, QString(), dir.path());
+            QVERIFY(terminal);
+            QTRY_COMPARE(panel->shared().last().writtenBy, u"RepoWatch"_s);
+            QTRY_VERIFY(QString(terminal->text()).remove(u'\n').contains(u"claude.ai/install.sh | bash"_s));
+            QVERIFY(terminal->text().startsWith(u"This command installs Claude Code"_s));
+            QTest::qWait(300);
+            QVERIFY(panel->shared().last().shell->isInFront() && panel->shared().last().program.isEmpty()); // Nothing ran it
+            QCOMPARE(started.count(), 0);
+
+            // It is not put behind what the user typed meanwhile
+            Terminal *other = panel->startTask(tools::installTask(tools::Codex), QString(), dir.path());
+            QVERIFY(other);
+            panel->noticeUse(other);
+            QTest::qWait(1500);
+            QVERIFY(other->text().contains(u"installs Codex"_s) && !other->text().contains(u"install.sh"_s));
+
+            // Now it is there, and not in the PATH of the shell
+            QVERIFY(QDir(dir.path()).mkpath(u".local/bin"_s));
+            write(u".local/bin/claude"_s, "#!/bin/sh\necho \"$@\" > $HOME/said\nsleep 1.5\n");
+            const qsizetype before = panel->shared().size();
+            panel->startTask(u"claude/login"_s, QString(), dir.path());
+            QCOMPARE(panel->shared().size(), before + 1);
+            QTRY_VERIFY(QFileInfo(dir.filePath(u"said"_s)).size() > 0);
+            QCOMPARE(ended.count(), 0);
+            QTRY_COMPARE(ended.count(), 1);
+            QFile said(dir.filePath(u"said"_s));
+            QVERIFY(said.open(QIODevice::ReadOnly));
+            QCOMPARE(said.readAll(), "auth login\n");
+        }
+        qputenv("PATH", path);
+        qputenv("HOME", home);
+        data.isEmpty() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", data);
     }
 
     // Agents write commands, and only the user runs them

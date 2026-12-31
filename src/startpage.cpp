@@ -38,6 +38,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
+#include <QStandardPaths>
 #include <QShortcut>
 #include <QStyledItemDelegate>
 #include <QStyle>
@@ -154,6 +155,11 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
                             tr("What runs in them runs there, and goes on when you leave"));
     connect(computer, &QPushButton::clicked, this, &StartPage::computerWanted);
 #endif
+    const bool hasGit = !QStandardPaths::findExecutable(u"git"_s).isEmpty();
+    auto *tools = addWay(tr("Install and Log In…"), hasGit ? tr("Claude, SSH and other programs that this one can use, and which of them are here already.")
+                                                           : tr("git is not installed, and without it no changes can be shown. The command for it is here."),
+                         tr("With the commands to install them and to log in"));
+    connect(tools, &QPushButton::clicked, this, &StartPage::toolsWanted);
     auto *sets = new QLabel(tr("Recent and nearby"));
     sets->setObjectName(u"startTitle"_s);
     mText = new QLabel;

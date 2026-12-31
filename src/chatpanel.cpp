@@ -139,7 +139,7 @@ ChatPage *ChatPanel::add(const QString &agent, const QString &repo, const QStrin
     connect(page, &ChatPage::changed, this, &ChatPanel::changed);
     connect(page, &ChatPage::fileWanted, this, &ChatPanel::openFile);
     connect(page, &ChatPage::linkClicked, this, [this, page](const QString &link) { openLink(mChats.value(find(page)), link); });
-    connect(page, &ChatPage::terminalWanted, this, [this, agent, repo, folder]() { emit terminalWanted(agent, repo, folder); });
+    connect(page, &ChatPage::terminalWanted, this, [this, repo, folder](const QString &task) { emit terminalWanted(task, repo, folder); });
     mChats.append({page, repo, folder, id});
     mStack->addWidget(page);
     mTabs->addTab(QString());
@@ -285,6 +285,15 @@ void ChatPanel::connected()
     for (const Chat &chat : std::as_const(mChats)) {
         if (auto *copy = qobject_cast<RemoteChat *>(chat.page->chat())) {
             copy->connected();
+        }
+    }
+}
+
+void ChatPanel::tryAgain()
+{
+    for (const Chat &chat : std::as_const(mChats)) {
+        if (const AgentChat::State state = chat.page->chat()->state(); state == AgentChat::Missing || state == AgentChat::LoggedOut) {
+            chat.page->chat()->start();
         }
     }
 }

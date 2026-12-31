@@ -814,14 +814,17 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
     return true;
 }
 
-void RemoteHost::openTerminal(Client *client, Workspace *tab, const QString &repo, const QString &agent, const QString &folder)
+void RemoteHost::openTerminal(Client *client, Workspace *tab, const QString &repo, const QString &task, const QString &folder)
 {
-    mWindows.prepare(client->id, [this, id = client->id, panel = QPointer(tab->terminals()), repo, agent, folder](const QProcessEnvironment &environment) {
+    mWindows.prepare(client->id, [this, id = client->id, panel = QPointer(tab->terminals()), repo, task, folder](const QProcessEnvironment &environment) {
         if (!panel) {
             return;
         }
-        const bool isAgent = !AgentChat::nameOf(agent).isEmpty();
-        if (Terminal *terminal = isAgent ? panel->startAgent(agent, repo, folder, environment) : panel->sharedFor(repo, environment)) {
+        Terminal *terminal = task.isEmpty() ? nullptr : panel->startTask(task, repo, folder, environment);
+        if (!terminal) { // Or it is from a newer version
+            terminal = panel->sharedFor(repo, environment);
+        }
+        if (terminal) {
             const int terminalId = idOf(terminal, panel);
             panel->noticeShown(terminal);
             update();

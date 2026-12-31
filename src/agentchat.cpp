@@ -21,6 +21,7 @@
 #include "agentclient.h"
 #include "dialogs.h"
 #include "shell.h"
+#include "tools.h"
 #include "version.h"
 #include <QBuffer>
 #include <QDir>
@@ -43,51 +44,6 @@ constexpr int mostEarlier = 8;
 constexpr int thumbnailSide = 480; // Twice or three times what is shown, for screens with many pixels
 constexpr int widestPicture = 2000; // More is made smaller by the agents too
 constexpr qsizetype largestPicture = 3 * 1024 * 1024;
-
-struct Known {
-    QString agent, name;
-    QString adapter; // The program
-    QString command; // The agent itself, as the user installed it
-    QString variable; // Tells the adapter where that is
-    QString page;
-};
-
-const QList<Known> &known()
-{
-    static const QList<Known> list{
-        {u"claude"_s, u"Claude"_s, u"claude-agent-acp"_s, u"claude"_s, u"CLAUDE_CODE_EXECUTABLE"_s,
-         u"https://github.com/agentclientprotocol/claude-agent-acp/releases"_s},
-        {u"codex"_s, u"Codex"_s, u"codex-acp"_s, u"codex"_s, {}, u"https://github.com/agentclientprotocol/codex-acp/releases"_s},
-    };
-    return list;
-}
-
-Known find(const QString &agent)
-{
-    const auto one = std::find_if(known().cbegin(), known().cend(), [&](const Known &known) { return known.agent == agent; });
-    return one == known().cend() ? Known() : *one;
-}
-
-// In the PATH, or in the folder for them, where the archives can be unpacked with a folder for each version
-QString findAdapter(const QString &program)
-{
-    if (const QString path = QStandardPaths::findExecutable(program); !path.isEmpty()) {
-        return path;
-    }
-    QStringList folders{AgentChat::adapterFolder()};
-    const QFileInfoList inside = QDir(folders[0]).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Time);
-    for (const QFileInfo &folder : inside) {
-        folders.append(folder.filePath());
-    }
-    return QStandardPaths::findExecutable(program, folders);
-}
-
-// The PATH of the desktop is not always the one of the shell
-QString findCommand(const QString &name)
-{
-    const QString path = QStandardPaths::findExecutable(name);
-    return path.isEmpty() ? QStandardPaths::findExecutable(name, {QDir::homePath() + u"/.local/bin"_s}) : path;
-}
 
 QString cut(const QString &text, qsizetype most)
 {
@@ -178,17 +134,7 @@ bool AgentChat::Entry::isDone() const
 
 QString AgentChat::nameOf(const QString &agent)
 {
-    return find(agent).name;
-}
-
-QString AgentChat::pageOf(const QString &agent)
-{
-    return find(agent).page;
-}
-
-QString AgentChat::adapterFolder()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/repowatch/agents"_s;
+    return tools::agent(agent).name;
 }
 
 AgentChat::AgentChat(const QString &agent, const QString &folder, const QString &tab, QObject *parent)
@@ -261,8 +207,8 @@ void AgentChat::start()
         return;
     }
     mRpc.stop(); // One that did not get ready
-    const Known known = find(mAgent);
-    const QString adapter = findAdapter(known.adapter);
+    const tools::Agent agent = tools::agent(mAgent);
+    const QString adapter = tools::adapterFile(agent);
     if (adapter.isEmpty()) {
         setState(Missing);
         return;
@@ -270,8 +216,8 @@ void AgentChat::start()
     setState(Starting);
     QProcessEnvironment environment = shellEnvironment();
     environment.insert(u"REPOWATCH_TAB"_s, mTab); // See runAgentCommand()
-    if (const QString command = findCommand(known.command); !command.isEmpty() && !known.variable.isEmpty() && !environment.contains(known.variable)) {
-        environment.insert(known.variable, command); // Instead of one that comes with the adapter
+    if (const QString program = tools::programFile(agent); !program.isEmpty() && !environment.contains(agent.variable)) {
+        environment.insert(agent.variable, program); // Instead of one that comes with the adapter
     }
     mRpc.start(adapter, environment, mFolder);
     const QJsonObject capabilities{{u"elicitation"_s, QJsonObject{{u"form"_s, QJsonObject()}}}, {u"session"_s, QJsonObject{{u"notices"_s, QJsonObject()}}}};

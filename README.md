@@ -24,7 +24,7 @@ Windows, and hardly tested. Please open an issue when something does not work.
 ## Get it
 
 Take the package for your system from the [release page](../../releases/latest). They are built from the latest `main`, and the
-☰ menu shows from which commit and day yours is. git 2.31 or later has to be installed.
+☰ menu shows from which commit and day yours is.
 
 - **Linux:** make `RepoWatch-x86_64.AppImage` executable and start it. **Add to the Application Menu** in the ☰ menu makes it start
   like other programs.
@@ -32,6 +32,28 @@ Take the package for your system from the [release page](../../releases/latest).
 - **macOS:** open `RepoWatch-macos.dmg`. It is not signed, so macOS asks before it opens it the first time.
 
 Or [build it](#build-it) yourself.
+
+### Install and log in
+
+Only git is always needed. **Install and Log In** on the Home tab and in the ☰ menu shows which of the others you have, with the command
+for each one that is missing. **In a Terminal** writes it in a terminal, where it runs when you press Enter.
+
+![Which programs are installed, and the commands for the others](doc/install.png)
+
+| For | You need | On Linux |
+|---|---|---|
+| Everything | git 2.31 or later | `sudo apt install git` |
+| Claude in a terminal | Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` |
+| The chat with Claude | [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp/releases), which has a Claude Code with it | Unpack its archive to `~/.local/share/repowatch/agents/` |
+| Codex in a terminal | [Codex](https://github.com/openai/codex) | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` |
+| The chat with Codex | [codex-acp](https://github.com/agentclientprotocol/codex-acp), which needs Node.js | `npm install -g @agentclientprotocol/codex-acp` |
+| Opening another computer | SSH, and its server on the work computer | `sudo apt install openssh-server` |
+| [Windows of its programs](#programs-with-windows) | Xpra 6 or later on both | The command in the window |
+
+**To log in to Claude**, click **Log In** where the chat or that window says that you are not logged in, or run `claude auth login` in a
+terminal. It opens a page in the browser, or shows the address of it, which you can open on any computer. When the page gives you a code,
+paste that in the terminal. The login is kept by Claude Code and is the same for the terminals and the chat. For Codex it is `codex login`.
+RepoWatch does not see your login.
 
 ## Start
 
@@ -232,14 +254,11 @@ click its button.
   still open somewhere else.
 - **After a restart** the conversation is there again. What it was doing is stopped, so RepoWatch asks before that.
 
-The chat needs Claude Code on your computer, and uses it with the login and the settings that it has. RepoWatch does not see the
-login. It also needs a program that connects the two through the [Agent Client Protocol](https://agentclientprotocol.com).
-Download the archive of [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp/releases) for your system and
-unpack it into `~/.local/share/repowatch/agents/` on Linux. The chat has buttons for the download page and for the folder when it
-is not there.
+The chat uses the Claude Code that you have, with its login and settings, through the
+[Agent Client Protocol](https://agentclientprotocol.com). When something is missing for that it says so, with a button that
+[installs it or logs in](#install-and-log-in), also when the chat runs on another computer.
 
-**Chat with Codex** works the same way with [codex-acp](https://github.com/agentclientprotocol/codex-acp/releases), but nobody has
-tried it yet.
+**Chat with Codex** works the same way, but nobody has tried it yet.
 
 ### Terminals
 
@@ -249,7 +268,7 @@ hidden. Each repository has one, **+** or Ctrl+Shift+T adds more, and **One per 
 ![A terminal below the changes](doc/terminal.png)
 
 - **To start Claude Code or Codex** in one, click the star beside **+**, or right-click a repository. It is told how to show you
-  things in this window, and **Agents** is turned on for it. They have to be installed.
+  things in this window, and **Agents** is turned on for it. When it is not installed, you get the command that does that.
 - **After a restart** of RepoWatch everything in the terminals goes on. When you close the tab or RepoWatch the programs end, after a
   question. As in other terminals, those that were started with `nohup` do not.
 - **Claude Code and Codex** that ran when RepoWatch was closed, or when the computer was turned off, go on with their session when

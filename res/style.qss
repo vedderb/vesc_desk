@@ -147,6 +147,9 @@ QPushButton::menu-indicator { image: none; width: 0px; }
 #chatFailed { color: @danger; }
 #chatQuestion { background: @card; border: 1px solid @accent; border-radius: 8px; }
 #chatAsks { color: @title; font-weight: 500; }
+#toolName { color: @title; font-weight: 500; }
+#toolMissing { color: @accentText; }
+#toolCommand { font-family: "Roboto Mono"; font-size: 9pt; background: @raised; border: none; border-radius: 4px; }
 #chatField { color: @title; }
 #chatPlan { color: @muted; text-align: left; padding: 0px 6px; }
 #chatTasks { color: @text; padding: 0px 8px 4px 8px; }

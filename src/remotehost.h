@@ -127,7 +127,7 @@ private:
     bool isGoodFor(const QString &client, const Shell *shell) const; // As its windows open there, or can not
     QStringList notOnePerRepo(const Client *client) const; // Tabs, also when windows of a terminal do not open there
     void listen(int id); // To what its shell writes
-    void openTerminal(Client *client, Workspace *tab, const QString &repo, const QString &agent, const QString &folder);
+    void openTerminal(Client *client, Workspace *tab, const QString &repo, const QString &task, const QString &folder);
     Client *find(const QString &client) const;
     void sendOutput(int id, const QByteArray &bytes);
     void sendScreen(Client *client, int id); // When it needs one and can take it

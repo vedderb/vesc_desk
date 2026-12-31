@@ -40,6 +40,7 @@
 #include "sidesplitter.h"
 #include "symbols.h"
 #include "theme.h"
+#include "tools.h"
 #ifdef HAS_TERMINAL
 #include "chatpanel.h"
 #include "partsplitter.h"
@@ -160,12 +161,13 @@ QWidget *Workspace::makeTerminals()
     connect(mChats, &ChatPanel::changed, this, &Workspace::saveSoon);
     connect(mChats, &ChatPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
     connect(mChats, &ChatPanel::fileWanted, this, &Workspace::showFile);
-    connect(mChats, &ChatPanel::terminalWanted, this, &Workspace::startAgent);
+    connect(mChats, &ChatPanel::terminalWanted, this, &Workspace::startTask);
     if (!mTerminals) {
         return files;
     }
     mChats->setLower(mTerminals);
     connect(mTerminals, &TerminalPanel::chatWanted, mChats, &ChatPanel::start);
+    connect(mTerminals, &TerminalPanel::taskEnded, mChats, &ChatPanel::tryAgain);
     mTerminals->addButton(mChats->button());
     connect(mTerminals, &TerminalPanel::changed, this, &Workspace::saveSoon);
     connect(mTerminals, &TerminalPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
@@ -642,14 +644,16 @@ void Workspace::cancelCommand()
 #endif
 }
 
-void Workspace::startAgent([[maybe_unused]] const QString &agent, [[maybe_unused]] const QString &repo, [[maybe_unused]] const QString &folder)
+void Workspace::startTask([[maybe_unused]] const QString &name, [[maybe_unused]] const QString &repo, [[maybe_unused]] const QString &folder)
 {
 #ifdef HAS_TERMINAL
     if (mTerminals) {
-        mTerminals->startAgent(agent, repo, folder);
+        mTerminals->startTask(name, repo, folder);
     } else {
-        mAllowAgents->setChecked(true);
-        emit terminalWanted(repo, agent, folder);
+        if (!tools::agent(name).id.isEmpty()) {
+            mAllowAgents->setChecked(true);
+        }
+        emit terminalWanted(repo, name, folder);
     }
 #endif
 }
@@ -1933,7 +1937,7 @@ void Workspace::showRepoMenu(Repo *repo, const QPoint &pos)
     for (const auto &[name, agent] : {std::pair(tr("Start Claude"), u"claude"_s), std::pair(tr("Start Codex"), u"codex"_s)}) {
         QAction *start = menu->addAction(name, this, [this, guarded, agent = agent]() {
             if (guarded) {
-                startAgent(agent, guarded->path(), guarded->path());
+                startTask(agent, guarded->path(), guarded->path());
             }
         });
         start->setToolTip(tr("In a terminal, where it knows how to show you things in this window. Agents is turned on for it."));

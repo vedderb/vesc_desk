@@ -85,7 +85,7 @@ signals:
     void changed(); // What is saved
     void linkClicked(const QString &link);
     void fileWanted(const QString &path, int line);
-    void terminalWanted(); // To log in, or instead of the chat
+    void terminalWanted(const QString &task); // To install something, to log in, or instead of the chat. See tools::task().
 
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override;

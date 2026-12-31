@@ -112,6 +112,7 @@ public:
     void showDescription();
     void ask(); // An agent, about what is open
     PageTab *description() const { return mDescription; } // When it is open
+    void startTask(const QString &name, const QString &repo, const QString &folder); // In a terminal, see tools::task()
     TerminalPanel *terminals() const { return mTerminals; } // Nothing on Windows and for another computer
     ChatPanel *chats() const { return mChats; } // Nothing on Windows
 
@@ -155,7 +156,6 @@ private:
     void addShowInFiles(QMenu *menu, Repo *repo, const QString &file);
     void showFolderMenu(Repo *repo, const QString &path, const QPoint &pos);
     void toggleChat(); // Starts one when there is none
-    void startAgent(const QString &agent, const QString &repo, const QString &folder); // In a terminal
     void showRepoMenu(Repo *repo, const QPoint &pos);
     Repo *shownRepo() const;
     void showListMenu(Repo *repo, const QList<Branch> &branches); // What the list has, and in which order

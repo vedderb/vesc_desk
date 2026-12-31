@@ -21,12 +21,12 @@
 #include "actionlog.h"
 #include "diffview.h"
 #include "dialogs.h"
-#ifdef HAS_TERMINAL
-#include "terminal.h"
-#include "chatpage.h"
 #include "chatpanel.h"
 #include "terminalpanel.h"
 #include "theme.h"
+#ifdef HAS_TERMINAL
+#include "chatpage.h"
+#include "terminal.h"
 #endif
 #include <QClipboard>
 #include <QComboBox>

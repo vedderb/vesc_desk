@@ -37,6 +37,7 @@
 #include "pictureview.h"
 #include "placelabel.h"
 #include "temprepo.h"
+#include "toolsdialog.h"
 #include "sidesplitter.h"
 #include "theme.h"
 #include "workspace.h"
@@ -57,6 +58,8 @@
 #include <QLineEdit>
 #include <QRegularExpression>
 #include <QTabBar>
+#include <QScopeGuard>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QTextBlock>
@@ -599,6 +602,89 @@ private slots:
         click(command);
         QCOMPARE(done.count(), 1);
         QVERIFY(!menu.isVisible());
+    }
+
+    // What is missing has its command, and what was installed meanwhile does not
+    void install()
+    {
+        QStringList run;
+        ToolsDialog dialog(nullptr, [&run](const QString &task) { run.append(task); });
+        const auto withText = [&dialog](const QString &text) {
+            QList<QPushButton *> found;
+            for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
+                if (button->text() == text && !button->isHidden() && !button->parentWidget()->isHidden()) {
+                    found.append(button);
+                }
+            }
+            return found;
+        };
+        ToolsDialog::State state;
+        state.tools = {std::pair(tools::Git, tools::Tool{u"git"_s, u"All"_s, u"/usr/bin/git"_s, u"get git"_s, u"https://a.example"_s}),
+                       std::pair(tools::Claude, tools::Tool{u"Claude Code"_s, u"Some"_s, {}, u"get claude"_s, u"https://b.example"_s})};
+        dialog.showState(state);
+        QCOMPARE(withText(u"Copy"_s).size(), 1);
+        withText(u"Copy"_s)[0]->click();
+        QCOMPARE(QGuiApplication::clipboard()->text(), u"get claude"_s);
+        withText(u"In a Terminal"_s)[0]->click();
+        QCOMPARE(run, QStringList{tools::installTask(tools::Claude)});
+        state.tools[1].second.file = u"/usr/bin/claude"_s;
+        dialog.showState(state);
+        QVERIFY(withText(u"In a Terminal"_s).isEmpty());
+        withText(u"Log In"_s)[0]->click();
+        QCOMPARE(run.last(), tools::loginTask(u"claude"_s));
+        state.isLoggedIn = true;
+        dialog.showState(state);
+        QVERIFY(withText(u"Log In"_s).isEmpty() && withText(u"Copy"_s).isEmpty());
+    }
+
+    // The list comes when the dialog is open already, and all of it has to be seen with any size of the text
+    void installFits_data()
+    {
+        QTest::addColumn<double>("zoom");
+        for (const double zoom : {0.8, 1.0, 1.3, 1.8}) {
+            QTest::addRow("%.1f", zoom) << zoom;
+        }
+    }
+    void installFits()
+    {
+        QFETCH(double, zoom);
+        TempHome home;
+        MainWindow window;
+        window.show();
+        applyZoom(zoom);
+        const auto back = qScopeGuard([]() { applyZoom(1); });
+        ToolsDialog dialog(&window, [](const QString &) {});
+        dialog.show();
+        ToolsDialog::State state;
+        for (const tools::Id id : tools::used()) {
+            tools::Tool tool = tools::tool(id);
+            tool.file = id == tools::Codex || id == tools::ClaudeChat ? QString() : u"/usr/bin/a"_s;
+            state.tools.append(std::pair(id, tool));
+        }
+        const auto fits = [&dialog]() {
+            QCoreApplication::processEvents();
+            const QList<QWidget *> all = dialog.findChildren<QWidget *>();
+            for (const QWidget *one : all) {
+                const int wanted = one->hasHeightForWidth() ? one->heightForWidth(one->width()) : one->sizeHint().height();
+                const bool isPart = one->inherits("QScrollArea") || one->inherits("QScrollBar") || one->parent()->inherits("QAbstractScrollArea");
+                if (one->isVisible() && !isPart && one->height() < wanted) {
+                    qWarning() << one << one->height() << "of" << wanted;
+                    return false;
+                }
+            }
+            return all.size() > 4 * tools::used().size(); // Something is there
+        };
+        dialog.showState(state);
+        QVERIFY(fits());
+        state.tools[0].second.file.clear(); // One more has a command
+        dialog.showState(state);
+        QVERIFY(fits());
+        const QScrollBar *bar = dialog.findChild<QScrollArea *>()->verticalScrollBar();
+        QVERIFY(bar->maximum() == 0 || dialog.height() >= dialog.screen()->availableGeometry().height() * 8 / 10);
+        applyZoom(zoom * 1.3);
+        QVERIFY(fits());
+        dialog.resize(dialog.minimumSize());
+        QVERIFY(fits());
     }
 
     // Another text size has to be quick with many tabs. Qt can give each widget its style once for each of its parents.

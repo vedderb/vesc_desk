@@ -35,6 +35,8 @@
 #include "chatpanel.h"
 #include "workspace.h"
 #include "temprepo.h"
+#include "tools.h"
+#include "toolsdialog.h"
 #include "terminalpanel.h"
 #include "theme.h"
 #include <QComboBox>
@@ -304,21 +306,50 @@ int main(int argc, char *argv[])
         QTest::qWait(1500);
         main.grab().save(to + u"command.png"_s);
 #ifdef FAKE_AGENT
-        // A chat, with the agent of the tests
-        QDir().mkpath(AgentChat::adapterFolder());
-        QFile::link(QStringLiteral(FAKE_AGENT), AgentChat::adapterFolder() + u"/claude-agent-acp"_s);
+        // What is missing, and what installs it
+        ToolsDialog tools(&main, [](const QString &) {});
+        ToolsDialog::State state;
+        for (const tools::Id id : tools::used()) {
+            tools::Tool tool = tools::tool(id);
+            tool.file = id == tools::ClaudeChat || id == tools::CodexChat || id == tools::Codex ? QString() : u"/usr/bin/"_s + tool.name;
+            state.tools.append(std::pair(id, tool));
+        }
+        tools.show();
+        tools.showState(state);
+        QTest::qWait(200);
+        tools.grab().save(to + u"install.png"_s);
         button->click(); // The terminals are hidden again
         ChatPanel *panel = window.chats();
         panel->start(u"claude"_s, kettle.path, kettle.path);
         const ChatPage *chat = panel->findChild<ChatPage *>();
+        const QSize size = main.size();
+        main.resize(1300, 720);
+        QTest::qWait(700);
+        for (QPushButton *one : chat->findChildren<QPushButton *>()) {
+            if (one->text().startsWith("Install"_L1)) {
+                one->click();
+                break;
+            }
+        }
+        QTest::qWait(1500);
+        main.grab().save(to + u"chat-missing.png"_s);
+
+        // A chat, with the agent of the tests
+        QDir().mkpath(tools::adapterFolder());
+        QFile::link(QStringLiteral(FAKE_AGENT), tools::adapterFolder() + u"/claude-agent-acp"_s);
+        QFile loggedOut(tools::adapterFolder() + u"/loggedout"_s);
+        [[maybe_unused]] const bool isOut = loggedOut.open(QIODevice::WriteOnly);
+        window.terminals()->setOpen(false);
+        chat->chat()->start();
+        QTest::qWait(700);
+        main.grab().save(to + u"chat-login.png"_s);
+        loggedOut.remove();
+        chat->chat()->start();
         QTest::qWait(700);
         for (const QString &text : {u"Plan how the kettle can stop when it boils"_s, u"Stop it at 100 degrees"_s}) {
             chat->chat()->send({text});
             QTest::qWait(500);
         }
-        const QSize size = main.size();
-        main.resize(1300, 720);
-        QTest::qWait(300);
         main.grab().save(to + u"chat.png"_s);
         for (QToolButton *other : panel->findChildren<QToolButton *>()) {
             if (other->toolTip().startsWith("Put the chats"_L1)) {
@@ -346,14 +377,14 @@ int main(int argc, char *argv[])
         main.openComputer(u"ben@workshop"_s);
         QTest::qWait(1500);
         qobject_cast<RemoteTab *>(main.currentTab())->showTerminals(true);
-        QTest::qWait(700);
-        QTest::qWait(4500); main.grab().save(to + u"computer.png"_s);
-        if (auto *button = main.findChild<QToolButton *>(u"tabIcon"_s)) { // How busy it is
-            button->click();
+        QTest::qWait(5200); // With some numbers in the bars
+        main.grab().save(to + u"computer.png"_s);
+        if (auto *bars = main.findChild<QToolButton *>(u"tabIcon"_s)) { // How busy it is
+            bars->click();
             QTest::qWait(3500);
-            if (auto *panel = main.findChild<LoadPanel *>()) {
-                panel->grab().save(to + u"load.png"_s);
-                panel->close();
+            if (auto *load = main.findChild<LoadPanel *>()) {
+                load->grab().save(to + u"load.png"_s);
+                load->close();
             }
         }
         main.closeTab(2);

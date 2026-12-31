@@ -220,7 +220,8 @@ void sortFiles(RepoState &state, const QString &folder)
 GitResult run(const QString &folder, const QStringList &args, const CancelFlag &cancel, qint64 maxBytes, const QProcessEnvironment &env)
 {
     // Not left to Windows, which looks in the current folder first
-    static const QString program = QStandardPaths::findExecutable(u"git"_s);
+    static const QString first = QStandardPaths::findExecutable(u"git"_s);
+    const QString program = first.isEmpty() ? QStandardPaths::findExecutable(u"git"_s) : first; // It can be installed meanwhile
     GitResult result;
     if (program.isEmpty()) {
         result.error = u"git is not installed"_s;

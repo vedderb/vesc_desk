@@ -54,8 +54,6 @@ public:
     ~AgentChat() override;
 
     static QString nameOf(const QString &agent); // "Claude". Empty when it is not known.
-    static QString adapterFolder(); // Where they can be put
-    static QString pageOf(const QString &agent); // Where its adapter can be downloaded
 
     enum State {
         Stopped, // Not started yet

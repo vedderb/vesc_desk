@@ -105,6 +105,7 @@ private:
     void removeFromMenu();
     void updateMenuEntry(); // Which of the two can be done
     void restart();
+    void showTools(); // What is installed, and how to log in
     bool mayEnd();
     void checkProgram(); // Whether there is a newer one to change to
     void saveTabs();

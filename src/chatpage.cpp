@@ -24,6 +24,7 @@
 #include "remotechat.h"
 #include "symbols.h"
 #include "theme.h"
+#include "tools.h"
 #include <QAbstractItemView>
 #include <QActionGroup>
 #include <QApplication>
@@ -627,25 +628,22 @@ void ChatPage::updateNotice()
     if (state == AgentChat::Starting || state == AgentChat::Stopped) {
         mNotice->addWidget(plainLabel(tr("Starting %1…").arg(name), "hint"));
     } else if (state == AgentChat::Missing) {
-        mNotice->addWidget(plainLabel(tr("The chat needs a small program between %1 and this window").arg(name), "chatAsks"));
-        mNotice->addWidget(plainLabel(mChat->isCopy() ? tr("Start the chat on the other computer once, where it says how to get it. In a terminal %1 works without this.").arg(name)
-                                      : tr("Download its archive for your system from the page of the program, unpack it into the folder and try again. "
-                                         "It uses the %1 that you have, with the login of it. In a terminal %1 works without this.").arg(name), "hint"));
-        if (!mChat->isCopy()) {
-            addButton(tr("Download Page"), plainTip(AgentChat::pageOf(mChat->agent())),
-                      [this]() { QDesktopServices::openUrl(QUrl(AgentChat::pageOf(mChat->agent()))); });
-            addButton(tr("Open the Folder"), plainTip(QDir::toNativeSeparators(AgentChat::adapterFolder())), []() {
-                QDir().mkpath(AgentChat::adapterFolder());
-                QDesktopServices::openUrl(QUrl::fromLocalFile(AgentChat::adapterFolder()));
-            });
-        }
+        const tools::Agent agent = tools::agent(mChat->agent());
+        const QString page = tools::tool(agent.chatTool).page;
+        mNotice->addWidget(plainLabel(tr("The chat needs a program that is not installed: %1").arg(agent.adapter), "chatAsks"));
+        mNotice->addWidget(plainLabel(tr("It connects %1 with this window. Install shows you the command for it in a terminal, and the chat starts when that is done. "
+                                         "In a terminal %1 works without it.").arg(name), "hint"));
+        addButton(tr("Install…"), tr("Writes the command in a terminal. It runs when you press Enter there."),
+                  [this, agent]() { emit terminalWanted(tools::installTask(agent.chatTool)); });
+        addButton(tr("Its Page"), plainTip(page), [page]() { QDesktopServices::openUrl(QUrl(page)); });
+        addButton(tr("Use a Terminal"), tr("Start %1 in a terminal instead").arg(name), [this]() { emit terminalWanted(mChat->agent()); });
         addButton(tr("Try Again"), {}, tryAgain);
-        addButton(tr("Use a Terminal"), tr("Start %1 in a terminal instead").arg(name), [this]() { emit terminalWanted(); });
     } else if (state == AgentChat::LoggedOut) {
         mNotice->addWidget(plainLabel(tr("%1 is not logged in").arg(name), "chatAsks"));
-        mNotice->addWidget(plainLabel(tr("Start it in a terminal, log in there, and then try again here."), "hint"));
-        addButton(tr("Start in a Terminal"), {}, [this]() { emit terminalWanted(); });
-        addButton(tr("Try Again"), {}, tryAgain);
+        mNotice->addWidget(plainLabel(tr("Log In opens a terminal where %1 does that. It opens a page in the browser, or shows its address, which you can open on any "
+                                         "computer. When the page gives you a code, paste that in the terminal. The chat goes on when it is done.").arg(name), "hint"));
+        addButton(tr("Log In…"), {}, [this]() { emit terminalWanted(tools::loginTask(mChat->agent())); });
+        addButton(tr("Try Again"), tr("When you logged in somewhere else"), tryAgain);
     } else if (state == AgentChat::Failed) {
         mNotice->addWidget(plainLabel(mChat->problem(), "chatFailed"));
         addButton(tr("Try Again"), tr("Start it again and go on with this conversation"), tryAgain);

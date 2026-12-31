@@ -113,6 +113,7 @@ add_library(core STATIC
     src/askdialog.cpp src/askdialog.h
     src/theme.cpp src/theme.h
     src/mainwindow.cpp src/mainwindow.h
+    src/tools.cpp src/tools.h src/toolsdialog.cpp src/toolsdialog.h
     res/repowatch.qrc
     src/version.h ${CMAKE_BINARY_DIR}/version.cpp)
 add_dependencies(core buildversion)

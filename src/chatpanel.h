@@ -70,6 +70,7 @@ public:
     bool send(ChatPage *page, const QString &text); // False when it is gone or not ready
     const Chat *find(const QString &id) const;
     void connected(); // To the other computer, also when it was before
+    void tryAgain(); // Those that miss something or have no login
     QStringList working() const; // Such as "Claude in kettle"
     bool mayRestart(); // Asks when some are working, as the program that replaces this one starts them again
 
@@ -77,7 +78,7 @@ signals:
     void changed(); // What is saved, and which chats there are
     void started(); // By the user, who wants the agent to use this window
     void fileWanted(const QString &path, int line); // 0 for no line
-    void terminalWanted(const QString &agent, const QString &repo, const QString &folder); // Instead of a chat
+    void terminalWanted(const QString &task, const QString &repo, const QString &folder); // See tools::task()
     void closed(); // The focus has to go somewhere else
     void sendWanted(const QString &chat, MessageLink::Type type, const QByteArray &bytes); // To the computer where it runs
 

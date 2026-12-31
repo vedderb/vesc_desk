@@ -61,6 +61,7 @@ signals:
     void computerRemoved(const QString &address); // From those that were used before
     void othersAllowed(bool allowed);
     void announceWanted(bool announce); // In the network
+    void toolsWanted(); // What is installed, and how to log in
 
 protected:
     void changeEvent(QEvent *event) override;

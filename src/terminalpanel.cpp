@@ -31,6 +31,7 @@
 #include "tabbar.h"
 #include "terminal.h"
 #include "theme.h"
+#include "tools.h"
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -246,6 +247,7 @@ void TerminalPanel::noticeUse(const Terminal *terminal)
     }
     Page &page = mPages[index];
     page.isUsed = true;
+    page.isTyped = true;
     if (!page.writtenBy.isEmpty()) {
         page.writtenBy.clear();
         updatePages();
@@ -510,7 +512,7 @@ QString TerminalPanel::updateSession(Page &page)
 // The names of the tabs, with the programs that run in them
 void TerminalPanel::updatePages()
 {
-    bool isDifferent = false;
+    bool isDifferent = false, hasEnded = false;
     QStringList summary;
     for (int i = 0; i < mPages.size(); i++) {
         Page &page = mPages[i];
@@ -518,6 +520,7 @@ void TerminalPanel::updatePages()
         const bool isWaiting = !page.shell->isStarted() && !page.session.agent.isEmpty();
         const QString program = agent.isEmpty() ? page.shell->running() : agent;
         isDifferent = isDifferent || program != page.program;
+        hasEnded = hasEnded || (page.isForTask && program.isEmpty() && !page.program.isEmpty());
         page.program = program;
         QString name = QFileInfo(page.folder).fileName();
         QIcon icon;
@@ -557,6 +560,9 @@ void TerminalPanel::updatePages()
     mReset->setVisible(isOpen() && !isOnePerRepo());
     if (isDifferent) {
         emit programsChanged();
+    }
+    if (hasEnded) {
+        emit taskEnded();
     }
 }
 
@@ -605,27 +611,46 @@ void TerminalPanel::showAgents()
     menu->addSeparator();
     for (const QString &agent : {u"claude"_s, u"codex"_s}) {
         menu->addAction(tr("%1 in a Terminal").arg(AgentChat::nameOf(agent)), this, [this, agent, repo = page.repo, folder]() {
-            startAgent(agent, repo, folder);
+            startTask(agent, repo, folder);
         });
     }
     popupBelow(menu, mAgent);
 }
 
-Terminal *TerminalPanel::startAgent(const QString &agent, const QString &repo, const QString &folder, const QProcessEnvironment &environment)
+Terminal *TerminalPanel::startTask(const QString &name, const QString &repo, const QString &folder, const QProcessEnvironment &environment)
 {
-    emit agentStarted();
-    int index = findUntouched(folder);
+    const tools::Task task = tools::task(name);
+    if (task.command.isEmpty() && task.about.isEmpty()) {
+        return nullptr;
+    } else if (task.isStart) {
+        emit agentStarted();
+    }
+    const bool runs = task.about.isEmpty();
+    int index = runs ? findUntouched(folder) : -1;
     if (index < 0) {
         index = int(mPages.size());
         add(repo, folder, -1, environment);
     }
     Page &page = mPages[index];
-    if (page.shell->isStarted()) {
+    page.isForTask = !task.isStart;
+    if (!runs) { // The user decides about it. What it does is above the prompt.
         page.isUsed = true;
-        page.shell->write(startCommand(agent).toUtf8() + '\r');
+        page.terminal->receive("\x1b[1m" + task.about.toUtf8() + "\x1b[0m\r\n\r\n");
+    } else if (page.shell->isStarted()) {
+        page.isUsed = true;
+        page.shell->write(task.command.toUtf8() + '\r');
     } else {
         page.shell->setEnvironment(environment);
-        page.toRun = startCommand(agent);
+        page.toRun = task.command;
+    }
+    if (!runs && !task.command.isEmpty()) {
+        whenQuiet(index, true, [this, terminal = QPointer(page.terminal), command = task.command]() {
+            if (const int now = terminal ? find(terminal) : -1; now >= 0 && !mPages[now].isTyped && mPages[now].shell->isStarted() && mPages[now].shell->isInFront()) {
+                terminal->paste(command);
+                mPages[now].writtenBy = QStringLiteral(APP_NAME);
+                updatePages();
+            }
+        });
     }
     mTabs->setCurrentIndex(index);
     setOpen(true);
@@ -827,13 +852,8 @@ void TerminalPanel::writeCommand(const QString &command, const QString &folder, 
         setOpen(true, false);
     }
 
-    // When the shell has written its prompt
-    mWriting = new QTimer(this);
-    mWriting->setSingleShot(true);
     mWritingDone = done;
-    connect(mPages[index].shell, &Shell::received, mWriting, [timer = mWriting.data()]() { timer->start(quietMs); });
-    connect(mWriting, &QTimer::timeout, this, [this, terminal, command, from, timer = mWriting.data()]() {
-        timer->deleteLater();
+    mWriting = whenQuiet(index, isNew, [this, terminal, command, from]() {
         mWriting = nullptr;
         const auto done = std::exchange(mWritingDone, {});
         const int now = find(terminal);
@@ -851,7 +871,19 @@ void TerminalPanel::writeCommand(const QString &command, const QString &folder, 
         updatePages();
         done(QString());
     });
-    mWriting->start(isNew ? shellStartMs : quietMs);
+}
+
+QTimer *TerminalPanel::whenQuiet(int index, bool isNew, const std::function<void()> &then)
+{
+    auto *timer = new QTimer(this);
+    timer->setSingleShot(true);
+    connect(mPages[index].shell, &Shell::received, timer, [timer]() { timer->start(quietMs); });
+    connect(timer, &QTimer::timeout, this, [timer, then]() {
+        timer->deleteLater();
+        then();
+    });
+    timer->start(isNew ? shellStartMs : quietMs);
+    return timer;
 }
 
 void TerminalPanel::cancelCommand()

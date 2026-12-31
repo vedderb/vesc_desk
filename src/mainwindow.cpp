@@ -37,6 +37,7 @@
 #include "symbols.h"
 #include "tabbar.h"
 #include "theme.h"
+#include "toolsdialog.h"
 #include "version.h"
 #include "workspace.h"
 #include <QAction>
@@ -190,6 +191,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     });
     connect(mStart, &StartPage::addWanted, this, &MainWindow::chooseFolder);
     connect(mStart, &StartPage::openWanted, this, &MainWindow::chooseFile);
+    connect(mStart, &StartPage::toolsWanted, this, &MainWindow::showTools);
     connect(mStart, &StartPage::chosen, this, [this](const QString &file) { openFile(file); });
 #ifdef HAS_TERMINAL
     mHost = new RemoteHost(this);
@@ -279,6 +281,30 @@ MainWindow::~MainWindow()
     qDeleteAll(mOpen);
 }
 
+void MainWindow::showTools()
+{
+    // In the terminals of a tab on this computer
+    Workspace *tab = current();
+    if (!tab || !tab->terminals()) {
+        const QList<Workspace *> all = workspaces();
+        const auto other = std::find_if(all.cbegin(), all.cend(), [](const Workspace *one) { return one->terminals() != nullptr; });
+        tab = other == all.cend() ? nullptr : *other;
+    }
+    std::function<void(const QString &task)> run;
+    if (tab) {
+        run = [this, tab = QPointer(tab)](const QString &task) {
+            if (tab) {
+                setCurrent(tab);
+                const Repo *repo = tab->model()->repos().value(0);
+                tab->startTask(task, repo ? repo->path() : QString(), repo ? repo->path() : QDir::homePath());
+            }
+        };
+    }
+    auto *dialog = new ToolsDialog(this, run);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->open();
+}
+
 void MainWindow::makeCommands()
 {
     mAddCommands.startGroup(tr("New Tab"));
@@ -320,6 +346,8 @@ void MainWindow::makeCommands()
     mMenuEntry = menu.add(u"apps"_s, QString(), QKeySequence(), [this]() { isInMenu() ? removeFromMenu() : addToMenu(); });
     updateMenuEntry();
 #endif
+    menu.add(u"plug"_s, tr("Install and Log In…"), QKeySequence(), [this]() { showTools(); })
+        ->setToolTip(tr("Claude, SSH and other programs: which are here, and the commands to install them and to log in"));
     menu.add(u"restart"_s, tr("Restart"), QKeySequence(), [this]() { restart(); });
 }
 

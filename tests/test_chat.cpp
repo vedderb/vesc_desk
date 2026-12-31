@@ -31,6 +31,7 @@
 #include "terminal.h"
 #include "terminalpanel.h"
 #include "theme.h"
+#include "tools.h"
 #include "workspace.h"
 #include <QAbstractItemView>
 #include <QCheckBox>
@@ -283,7 +284,7 @@ private slots:
         chat.start();
         QCOMPARE(chat.state(), AgentChat::Missing);
         // In the folder for them, as the archive has it
-        const QString folder = AgentChat::adapterFolder() + u"/claude-agent-acp-1.0"_s;
+        const QString folder = tools::adapterFolder() + u"/claude-agent-acp-1.0"_s;
         QVERIFY(folder.startsWith(mDir.path()));
         QVERIFY(QDir().mkpath(folder));
         QVERIFY(QFile::link(QStringLiteral(FAKE_AGENT), folder + u"/claude-agent-acp"_s));
@@ -339,7 +340,7 @@ private slots:
         QVERIFY(old.waiting().isEmpty());
         QCOMPARE(old.entries().last().kind, AgentChat::Entry::Info);
         QCOMPARE(old.entries()[old.entries().size() - 2].text, u"I start"_s);
-        QVERIFY(QDir(AgentChat::adapterFolder()).removeRecursively());
+        QVERIFY(QDir(tools::adapterFolder()).removeRecursively());
     }
 
     void page()

@@ -64,6 +64,7 @@ const QHash<QString, QByteArray> &paths()
         {u"text"_s, "M3 19L9 5l6 14M5 14.500h8M17 12h5M19.500 9.500v5"},
         {u"light"_s, "M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 2.500V5M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300L7 7M17 17l1.700 1.700M5.300 18.700L7 17M17 7l1.700-1.700"},
         {u"apps"_s, "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"},
+        {u"plug"_s, "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"},
         {u"restart"_s, "M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5"},
         {u"sliders"_s, "M4 8h8M16 8h4M4 16h4M12 16h8M12 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0M8 16a2 2 0 1 0 4 0a2 2 0 1 0-4 0"},
         {u"bold"_s, "M7 5h6a3.500 3.500 0 0 1 0 7H7zM7 12h7a3.500 3.500 0 0 1 0 7H7z"},
