@@ -121,7 +121,8 @@ network as for each download. **Look for Updates** in the ☰ menu turns it off.
 ## Start
 
 Choose **Add Folder** on the Home tab, or drop a folder on the window. It can be one repository or a folder with several.
-Click a file in the list to see its changes. Every control has a tooltip, and the ☰ menu has all shortcuts.
+Click a file in the list to see its changes. Every control has a tooltip, and the ☰ menu has all shortcuts. There are only a few, for what
+is used often, and most are as in other programs.
 
 | ![Home](doc/start.png) | ![The menu with all shortcuts](doc/menu.png) |
 |---|---|
@@ -130,10 +131,10 @@ Click a file in the list to see its changes. Every control has a tooltip, and th
 
 ### Tabs
 
-Home (Ctrl+H) is where you start, and **+** (Ctrl+T) opens another tab. Each set of repositories has its own tab, with its open
-files, the position in them, its comments and its terminals. All of it is saved all the time, so the next start goes on where you
-were. Right-click a tab to rename it, and drag it to another place. **Save a Copy** in the ☰ menu makes a file of it, which starts
-without agents and terminals when it is opened again.
+Home is where you start, and **+** (Ctrl+T) opens another tab. Each set of repositories has its own tab, with its open files, the position
+in them, its comments and its terminals. All of it is saved all the time, so the next start goes on where you were. Right-click a tab to
+rename it, and drag it to another place. **Save a Copy** in the ☰ menu makes a file of it, which starts without agents and terminals when
+it is opened again.
 
 When the program was replaced by a newer one, a button at the top right restarts it, which keeps everything too.
 
@@ -152,18 +153,17 @@ Files that did not change for a day are put away below a line such as **3 older 
 sliders has how long that is, the order, whether files that git does not track are in the list, and
 [what everything is compared with](#what-it-is-compared-with).
 
-Files that you click share one tab. Double-click or Ctrl+K keeps it open. Alt+Left goes back to where you were, also in another
-repository. The row above the text has the folder of the file: click it to open the folder, or right-click it to copy the path.
+Files that you click share one tab. Double-click to keep it open. Alt+Left goes back to where you were, also in another repository. The
+row above the text has the folder of the file: click it to open the folder, or right-click it to copy the path.
 
 Files that another program is for, such as those of KiCad, have its icon in the lists. Click the icon to open the file with it.
 **Open in** in the right-click menu does the same.
 
 ### Files
 
-**Files** (Ctrl+O) has everything in the repositories in its folders, also what did not change. It goes to the file that is
-open, so it shows what is beside a change, and **Show in Files** in the right-click menu of the other lists does the same. Click
-a folder to open it, or a file to read all of it, with marks at what changed. Folders and files with changes have the number of
-lines beside them.
+**Files** has everything in the repositories in its folders, also what did not change. It goes to the file that is open, so it shows what
+is beside a change, and **Show in Files** in the right-click menu of the other lists does the same. Click a folder to open it, or a file
+to read all of it, with marks at what changed. Folders and files with changes have the number of lines beside them.
 
 What git ignores is not there. Submodules are repositories of their own, so add the folder of one to see what is in it.
 
@@ -182,8 +182,8 @@ change to the paragraph, list item or table that it is in. Both scroll together.
 
 ![A Markdown file beside its page](doc/beside-page.png)
 
-Ctrl+Shift+D switches between one text and the style that was used last. Markdown files have a choice of their own. A file that is
-new, or that did not change, has only one side.
+**Side by Side** in the ☰ menu switches between one text and the style that was used last. Markdown files have a choice of their own. A
+file that is new, or that did not change, has only one side.
 
 The strip at the right has all of the text in it, with red for what was removed and green for what is new. Click in it to go
 there. It is there without the two sides too.
@@ -240,9 +240,9 @@ finds `mainwindow.cpp`), words can be in any order, and a mistake in a word is f
 
 ### Review
 
-Ctrl+R lists the commits of a branch in place of the files, since it left the branch that it is compared with. Click a commit to
-see its message and all that it changed, or open it in the list for its files. **All Changes** is everything together, also what
-is not committed.
+**Review** lists the commits of a branch in place of the files, since it left the branch that it is compared with. Click a commit to see
+its message and all that it changed, or open it in the list for its files. **All Changes** is everything together, also what is not
+committed.
 
 **Description** at the top is a page for the text of the pull request. It is saved while you type, one for each branch, in the
 config folder and not in the repository. **Copy** puts it in the clipboard for the website.
@@ -251,10 +251,10 @@ config folder and not in the repository. **Copy** puts it in the clipboard for t
 
 ### Log
 
-**Log** (Ctrl+G) lists all commits of a repository, with the names of branches and tags, and lines that show how branches split and
-merge. Click a commit to see its message and all that it changed, or open it in the list for its files. Above the list you choose
-the repository and the branch, which does not check it out, or all branches together. The filter finds words in the message, the
-author, the hash and the names while you type.
+**Log** lists all commits of a repository, with the names of branches and tags, and lines that show how branches split and merge. Click a
+commit to see its message and all that it changed, or open it in the list for its files. Above the list you choose the repository and the
+branch, which does not check it out, or all branches together. The filter finds words in the message, the author, the hash and the names
+while you type.
 
 **Log of This File** and **Log of This Folder** in the right-click menu of all lists show only the commits that changed it, for a
 file also those from when it had another name.
@@ -284,9 +284,9 @@ about it. The same place takes it out again. On Windows choose RepoWatch with **
 
 ### Comments and agents
 
-Select lines, or drag over the line numbers, and press Ctrl+M or **Comment**. The comments are collected at the left, from as many
-files and repositories as you want, and stay at their lines when the file changes. **Send** gives all of them to an agent, with the
-lines that they are about.
+Select lines, or drag over the line numbers, and press **Comment**. The comments are collected at the left, from as many files and
+repositories as you want, and stay at their lines when the file changes. **Send** gives all of them to an agent, with the lines that they
+are about.
 
 ![An agent shows two places, and a comment is written](doc/agents.png)
 
@@ -300,11 +300,10 @@ lines that they are about.
 
 ### Chat with an agent
 
-**Chat** at the bottom, or Shift+F12, starts a chat with Claude in the repository that you look at, and later shows and hides the
-panel with the chats. You can also right-click a repository. What Claude writes, each step that it takes and the changes that it
-makes come below each other while it works. The panel is at the right side, and the button in its corner puts it below,
-beside the terminals. Drag the line between the two to divide the width. One that is dragged to the edge is hidden until you
-click its button.
+**Chat** at the bottom starts a chat with Claude in the repository that you look at, and later shows and hides the panel with the chats.
+You can also right-click a repository. What Claude writes, each step that it takes and the changes that it makes come below each other
+while it works. The panel is at the right side, and the button in its corner puts it below, beside the terminals. Drag the line between
+the two to divide the width. One that is dragged to the edge is hidden until you click its button.
 
 ![Claude asks before it changes a file](doc/chat.png)
 

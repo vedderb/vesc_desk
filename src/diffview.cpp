@@ -122,7 +122,7 @@ DiffView::DiffView(QWidget *parent) : QPlainTextEdit(parent), mGutter(new Gutter
     updateTabWidth();
 
     mCommentButton = new QPushButton(tr("Comment"), viewport());
-    mCommentButton->setToolTip(tr("Write something about these lines for an agent (Ctrl+M)"));
+    mCommentButton->setToolTip(tr("Write something about these lines for an agent"));
     mCommentButton->setFocusPolicy(Qt::NoFocus);
     mCommentButton->setCursor(Qt::ArrowCursor);
     mCommentButton->setProperty("primary", true);
@@ -567,7 +567,7 @@ void DiffView::contextMenuEvent(QContextMenuEvent *event)
     }
     QMenu *menu = createStandardContextMenu();
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    auto *comment = new QAction(tr("Comment…\tCtrl+M"), menu);
+    auto *comment = new QAction(tr("Comment…"), menu);
     comment->setEnabled(!selection().code.isEmpty());
     connect(comment, &QAction::triggered, this, &DiffView::commentWanted);
     menu->insertAction(menu->actions().value(0), comment);

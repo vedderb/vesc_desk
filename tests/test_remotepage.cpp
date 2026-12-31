@@ -382,7 +382,7 @@ private slots:
         mTab->activateWindow();
         QTRY_VERIFY(mTab->isActiveWindow());
         answer(QMessageBox::Save);
-        QTest::keyClick(pageThere(), Qt::Key_W, Qt::ControlModifier);
+        emit tabs()->tabCloseRequested(2);
         QTRY_COMPARE(tabs()->count(), 2);
         QVERIFY(file(u"doc/other.md"_s).startsWith("Saved "));
     }

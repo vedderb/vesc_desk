@@ -285,7 +285,7 @@ void PageTab::makeBar()
     font.setBold(false);
     font.setItalic(true);
     addTool(tr("I"), tr("Italic (Ctrl+I)"), [this]() { mEdit->mark(u"*"_s); })->setFont(font);
-    addTool(u"<>"_s, tr("Code (Ctrl+`)"), [this]() { mEdit->mark(u"`"_s); });
+    addTool(u"<>"_s, tr("Code"), [this]() { mEdit->mark(u"`"_s); });
     addTool(tr("Link"), tr("Link (Ctrl+K). An address that is pasted on selected text makes a link too"), [this]() { mEdit->makeLink(); });
 
     auto *modes = new QWidget;
@@ -294,7 +294,7 @@ void PageTab::makeBar()
     modeLayout->setContentsMargins(0, 0, 0, 0);
     modeLayout->setSpacing(0);
     mModes = new QButtonGroup(this);
-    const QList<std::pair<QString, QString>> names{{tr("Read"), tr("The page (Ctrl+E changes between this and editing)")},
+    const QList<std::pair<QString, QString>> names{{tr("Read"), tr("Only the page")},
                                                    {tr("Both"), tr("The text and the page next to each other")},
                                                    {tr("Edit"), tr("Only the text")}};
     for (int i = 0; i < names.size(); i++) {
@@ -370,7 +370,7 @@ void PageTab::makeCommands()
     menu.add(u"save"_s, tr("Save"), tr("Writes the file. What is not saved is still here after a restart."),
              QKeySequence::Save, [this]() { save(); });
     menu.add(u"edit"_s, tr("Read or Edit"), tr("Switches between the finished page and the text that makes it"),
-             Qt::CTRL | Qt::Key_E, [this]() {
+             QKeySequence(), [this]() {
         setMode(mMode == Read ? Mode(mSettings.value("lastEdit"_L1, int(Both)).toInt()) : Read);
     });
     menu.add(u"find"_s, tr("Find in Text"), tr("Finds text in this page"),
@@ -383,7 +383,7 @@ void PageTab::makeCommands()
                 menu.make(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { visit(-1); }), nullptr,
                 menu.make(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { visit(1); }));
     menu.add(u"close"_s, tr("Close"), tr("Closes this page"),
-             Qt::CTRL | Qt::Key_W, [this]() { emit closeWanted(); });
+             QKeySequence(), [this]() { emit closeWanted(); });
     menu.startGroup(tr("Text"));
     auto addEdit = [this, &menu](const QString &symbol, const QString &text, const QString &help, const QKeySequence &keys, auto function) {
         menu.add(symbol, text, help, keys, [this, function]() {
@@ -398,7 +398,7 @@ void PageTab::makeCommands()
     addEdit(u"italic"_s, tr("Italic"), tr("Puts * around the word or what is selected, or takes it away"),
             Qt::CTRL | Qt::Key_I, [this]() { mEdit->mark(u"*"_s); });
     addEdit(u"code"_s, tr("Code"), tr("Puts ` around the word or what is selected, or takes it away"),
-            Qt::CTRL | Qt::Key_QuoteLeft, [this]() { mEdit->mark(u"`"_s); });
+            QKeySequence(), [this]() { mEdit->mark(u"`"_s); });
     addEdit(u"link"_s, tr("Link"), tr("Makes a link of what is selected. An address that is pasted on selected text does that too."),
             Qt::CTRL | Qt::Key_K, [this]() { mEdit->makeLink(); });
     addEdit(u"spelling"_s, tr("Check Spelling"),

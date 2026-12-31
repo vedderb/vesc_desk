@@ -54,7 +54,7 @@ ChatPanel::ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *s
     mButton->setObjectName(u"chatButton"_s);
     mButton->setCheckable(true);
     mButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    mButton->setToolTip(tr("Chat with Claude about what is in this tab. Shows or hides the chats (Shift+F12), which go on when they are hidden."));
+    mButton->setToolTip(tr("Chat with Claude about what is in this tab. Shows or hides the chats, which go on when they are hidden."));
     mTabs = new TabBar;
     mTabs->setTabsClosable(true);
     mTabs->setMovable(true);
@@ -67,7 +67,7 @@ ChatPanel::ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *s
     mAdd->setToolTip(tr("Another chat, in the folder of this one"));
     mSide = new QToolButton;
     mHide = new QToolButton;
-    mHide->setToolTip(tr("Hide the chats. They go on, and the button Chat at the bottom shows them again (Shift+F12)."));
+    mHide->setToolTip(tr("Hide the chats. They go on, and the button Chat at the bottom shows them again."));
     mStack = new QStackedWidget;
     mStack->setMinimumHeight(1); // It slides with the terminals
 

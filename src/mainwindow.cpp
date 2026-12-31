@@ -134,7 +134,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     mTabs->setMovable(true);
     mTabs->setFirstFixed();
     mTabs->addTab(symbolIcon(u"home"_s), tr("Home"));
-    mTabs->setTabToolTip(0, tr("What was opened before, and how to start (Ctrl+H)"));
+    mTabs->setTabToolTip(0, tr("What was opened before, and how to start"));
     for (const QTabBar::ButtonPosition side : {QTabBar::LeftSide, QTabBar::RightSide}) {
         if (QWidget *button = mTabs->tabButton(0, side)) {
             button->hide();
@@ -319,7 +319,7 @@ void MainWindow::makeCommands()
     Commands &menu = mCommands;
     menu.startGroup(QStringLiteral(APP_NAME));
     menu.add(u"home"_s, tr("Home"), tr("The first tab, with what you opened before, other computers and the log"),
-             Qt::CTRL | Qt::Key_H, [this]() { mTabs->setCurrentIndex(0); });
+             QKeySequence(), [this]() { mTabs->setCurrentIndex(0); });
     menu.add(u"plus"_s, tr("New Tab…"), tr("Opens repositories, a page or another computer in a tab of its own"),
              Qt::CTRL | Qt::Key_T, [this]() { showAddMenu(); });
     auto step = [this](int step) { mTabs->setCurrentIndex((mTabs->currentIndex() + step + mTabs->count()) % mTabs->count()); };

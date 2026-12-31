@@ -200,7 +200,7 @@ QLayout *Viewer::makeBar()
 
     mPlace = new PlaceLabel;
     mWholeFile = new QCheckBox(tr("Whole File"));
-    mWholeFile->setToolTip(tr("The file as it is and not only its changes, with a green line at what is new or changed (Ctrl+D)"));
+    mWholeFile->setToolTip(tr("The file as it is and not only its changes, with a green line at what is new or changed"));
     mWholeFile->setFocusPolicy(Qt::NoFocus);
     mPage = new QPushButton(tr("Page"));
     mPage->setToolTip(tr("Opens this Markdown file in a tab, to read it as a page or to edit it"));
@@ -231,8 +231,7 @@ QLayout *Viewer::makeBar()
     mSidesButton->setObjectName(u"sides"_s);
     mSidesButton->setCheckable(true); // Only to show that it is on
     mSidesButton->setAccessibleName(tr("Side by Side"));
-    mSidesButton->setToolTip(tr("Show the text as it was before beside the one that is there now, or both in one text.\n"
-                                "Ctrl+Shift+D switches between one text and side by side."));
+    mSidesButton->setToolTip(tr("Show the text as it was before beside the one that is there now, or both in one text."));
     mSidesButton->setFocusPolicy(Qt::NoFocus);
 
     auto *ask = new QPushButton(tr("Ask…"));

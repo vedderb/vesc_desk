@@ -143,7 +143,10 @@ private slots:
         QCOMPARE(mWindow->viewer()->current().repo->path(), mTree);
         next(Qt::Key_Down);
         QTRY_VERIFY(shown().startsWith(u"@@"_s));
-        next(Qt::Key_Home);
+        const QList<QPushButton *> buttons = mWindow->findChildren<QPushButton *>();
+        const auto back = std::find_if(buttons.cbegin(), buttons.cend(), [](const QPushButton *one) { return one->text() == "Back"_L1; });
+        QVERIFY(back != buttons.cend());
+        (*back)->click();
         QVERIFY(mWindow->viewer()->current().isSameFile(before));
         QVERIFY(mWindow->follow());
 

@@ -66,7 +66,6 @@
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QScrollBar>
-#include <QShortcut>
 #include <QStackedWidget>
 #include <QToolButton>
 #include <QTreeView>
@@ -188,7 +187,7 @@ QWidget *Workspace::makeLeft()
     mFollow = new QPushButton(tr("Follow"));
     mFollow->setAccessibleName(mFollow->text());
     mFollow->setCheckable(true);
-    mFollow->setToolTip(tr("Follow: go to the file that was just changed. This turns off when you select or scroll something (Ctrl+L)."));
+    mFollow->setToolTip(tr("Follow: go to the file that was just changed. This turns off when you select or scroll something."));
 
     auto *lists = new QWidget;
     lists->setObjectName(u"lists"_s);
@@ -198,9 +197,9 @@ QWidget *Workspace::makeLeft()
     mLists = new QButtonGroup(this);
     const QList<std::array<QString, 3>> names{
         {tr("Changes"), u"edit"_s, tr("The files that are different, and what changed in them")},
-        {tr("Files"), u"file"_s, tr("All files in their folders, also those that did not change (Ctrl+O)")},
-        {tr("Review"), u"commits"_s, tr("The commits of a branch and what each one changed, with a description for the pull request (Ctrl+R)")},
-        {tr("Log"), u"log"_s, tr("All commits of the repository, of any branch or of one file, with a filter (Ctrl+G)")}};
+        {tr("Files"), u"file"_s, tr("All files in their folders, also those that did not change")},
+        {tr("Review"), u"commits"_s, tr("The commits of a branch and what each one changed, with a description for the pull request")},
+        {tr("Log"), u"log"_s, tr("All commits of the repository, of any branch or of one file, with a filter")}};
     QList<ListBar::Button> listButtons;
     for (int i = 0; i < names.size(); i++) {
         const auto &[text, symbol, tip] = names[i];
@@ -550,28 +549,28 @@ void Workspace::makeCommands()
                 menu.make(tr("Next Place"), Qt::ALT | Qt::Key_Down, [this]() { mPlaces->changePlace(1); }));
     menu.add(u"leave"_s, tr("Back from the List"),
              tr("Closes the list of places from an agent or a search, and goes back to where you were before it came"),
-             Qt::ALT | Qt::Key_Home, [this]() { mPlaces->leave(); });
+             QKeySequence(), [this]() { mPlaces->leave(); });
 
     menu.startGroup(tr("This File"));
     menu.add(u"page"_s, tr("Changes or Whole File"),
              tr("Switches between only the lines around what changed, and all of the file with the changes pointed out"),
-             Qt::CTRL | Qt::Key_D, [this]() { mViewer->toggleWholeFile(); });
+             QKeySequence(), [this]() { mViewer->toggleWholeFile(); });
     QAction *sides = menu.add(u"sides-joined"_s, tr("Side by Side"),
                               tr("The text as it was before at the left and as it is now at the right, instead of both in one text"),
-                              Qt::CTRL | Qt::SHIFT | Qt::Key_D, [this]() { mViewer->toggleSides(); });
+                              QKeySequence(), [this]() { mViewer->toggleSides(); });
     sides->setCheckable(true);
     const auto updateSides = [this, sides]() { sides->setChecked(mViewer->sides() != Sides::One); };
     connect(mViewer, &Viewer::sidesChanged, sides, updateSides);
     updateSides();
     menu.add(u"comment"_s, tr("Comment on Selected Lines"),
              tr("Select lines first. Your comments are listed at the left, until you send them to an agent or remove them."),
-             Qt::CTRL | Qt::Key_M, [this]() { mViewer->startComment(); });
+             QKeySequence(), [this]() { mViewer->startComment(); });
     menu.add(u"pin"_s, tr("Keep Open"),
              tr("The next file that you click on opens in the same tab, instead of the one that is there. "
                 "This keeps the one that is shown now in a tab of its own."),
-             Qt::CTRL | Qt::Key_K, [this]() { mViewer->open(mViewer->current(), Viewer::Keep); });
+             QKeySequence(), [this]() { mViewer->open(mViewer->current(), Viewer::Keep); });
     menu.add(u"close"_s, tr("Close"), tr("Closes the tab of the file that is shown. Back opens it again."),
-             Qt::CTRL | Qt::Key_W, [this]() { mViewer->closeTab(); });
+             QKeySequence(), [this]() { mViewer->closeTab(); });
 
     menu.startGroup(tr("This Tab"));
     menu.add(u"agent"_s, tr("Ask an Agent…"),
@@ -579,25 +578,25 @@ void Workspace::makeCommands()
              Qt::CTRL | Qt::Key_Return, [this]() { ask(); });
     menu.add(u"tabs"_s, tr("All Files"),
              tr("Lists everything in the repositories at the left, not only what changed. Choose it again to go back to the changes."),
-             Qt::CTRL | Qt::Key_O, [this]() { showList(mList == Files ? Changes : Files); });
+             QKeySequence(), [this]() { showList(mList == Files ? Changes : Files); });
     menu.add(u"commits"_s, tr("Review Commits"),
              tr("Lists the commits of a branch at the left, to go through what each one changed and to write a description "
                 "for the pull request. Choose it again to go back to the changes."),
-             Qt::CTRL | Qt::Key_R, [this]() { showList(mList == Review ? Changes : Review); });
+             QKeySequence(), [this]() { showList(mList == Review ? Changes : Review); });
     menu.add(u"log"_s, tr("Log"),
              tr("Lists all commits of a repository at the left, of any branch or of one file. Choose it again to go back to the changes."),
-             Qt::CTRL | Qt::Key_G, [this]() { showList(mList == History ? Changes : History); });
+             QKeySequence(), [this]() { showList(mList == History ? Changes : History); });
 #ifdef HAS_TERMINAL
     menu.add(u"terminal"_s, tr("Terminal"), tr("Opens or closes the terminals of this tab. They go on while they are closed."),
              Qt::Key_F12, [this]() { mTerminals ? mTerminals->toggle() : emit terminalWanted(QString()); });
     menu.add(u"comment"_s, tr("Chat with an Agent"),
              tr("Opens or closes the chat with Claude, where you see what it does and answer its questions"),
-             Qt::SHIFT | Qt::Key_F12, [this]() { toggleChat(); });
+             QKeySequence(), [this]() { toggleChat(); });
 #endif
     QAction *follow = menu.add(u"eye"_s, tr("Follow Changes"),
                                tr("Goes to each file when something changes in it, such as while an agent works. "
                                   "It turns off when you select or scroll something."),
-                               Qt::CTRL | Qt::Key_L, [this]() { mFollow->toggle(); });
+                               QKeySequence(), [this]() { mFollow->toggle(); });
     follow->setCheckable(true);
     follow->setChecked(mFollow->isChecked());
     connect(mFollow, &QPushButton::toggled, follow, &QAction::setChecked);
@@ -618,16 +617,6 @@ void Workspace::makeCommands()
                  tr("Writes this tab to a file: its repositories, open files, comments and where you were. Open that file later "
                     "with New Tab to go on from there. The tab itself is always saved, also without this."),
                  QKeySequence(), [this]() { saveCopy(); });
-    }
-    for (int i = 0; i < 9; i++) {
-        auto *shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key(Qt::Key_1 + i)), this);
-        connect(shortcut, &QShortcut::activated, this, [this, i]() {
-            if (i < mModel.repos().size()) {
-                userMoved();
-                mViewer->open({mModel.repos()[i]});
-                mTree->scrollTo(mModel.index(i, 0), QAbstractItemView::PositionAtTop);
-            }
-        });
     }
 }
 

@@ -53,7 +53,7 @@ PlacesPanel::PlacesPanel(QWidget *parent) : QWidget(parent)
     buttons->setContentsMargins(4, 2, 4, 2);
     buttons->setSpacing(3);
     auto *back = new QPushButton(tr("Back"));
-    back->setToolTip(tr("To where you were before this list (Alt+Home)"));
+    back->setToolTip(tr("To where you were before this list"));
     auto *previous = new QToolButton;
     auto *next = new QToolButton;
     previous->setArrowType(Qt::UpArrow);
