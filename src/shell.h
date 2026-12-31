@@ -30,6 +30,9 @@
 // That of this program, without what it has from where it was started
 QProcessEnvironment shellEnvironment();
 
+// Waits until a program that this one started has ended, and ends it when that takes longer
+void endChild(qint64 process, int ms);
+
 class QSocketNotifier;
 struct KeptTerminal;
 
@@ -62,6 +65,7 @@ public:
     bool isInFront() const; // And no program that was started in it
     bool isIdle() const; // Nothing runs, also not in the background, and no command is half written
     QString running() const; // The name of the program that is in front instead, if any
+    QString inBackground() const; // The same for one that was put there, or that waits for fg
     qint64 programInFront() const; // Its process, which can be the shell. 0 or less when there is none
     qint64 shellProcess() const { return mShell; }
     QString folder() const; // Where the shell is now
@@ -71,6 +75,7 @@ signals:
     void ended();
 
 private:
+    bool isInLineMode() const; // What is typed waits for Enter, and is for the shell when no program reads it
     void useTerminal(int file);
     void writeMore();
     void checkEnd(); // Of a shell that was taken over

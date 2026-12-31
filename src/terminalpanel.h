@@ -95,6 +95,7 @@ public:
     // in the one that stays is told too when it is not.
     QString closeOthers(const QString &known, const std::function<bool(const Shell *shell)> &isGood = {});
     bool isIdle(const Terminal *terminal) const;
+    QString runningIn(const Terminal *terminal) const; // Also in the background
     void renew(const Terminal *terminal, const QProcessEnvironment &environment); // Empty, with a new shell in the same folder
     Terminal *sharedFor(const QString &repo, const QProcessEnvironment &environment); // Any one when it is empty
     FileLink find(const Terminal *terminal, const QString &link) const; // That the program in it wrote

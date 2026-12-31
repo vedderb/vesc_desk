@@ -21,10 +21,12 @@
 #include "agentclient.h"
 #include "version.h"
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QFileInfo>
+#include <QHash>
 #include <QProcess>
+#include <QSet>
 #include <QSysInfo>
-#include <QTimer>
 #include <cstdio>
 
 using namespace Qt::StringLiterals;
@@ -33,6 +35,7 @@ constexpr qint64 partSize = 64 * 1024;
 constexpr qint64 mostOnTheWay = 4 * partSize;
 constexpr qint64 largestProgram = 500 << 20;
 constexpr int startMs = 20000;
+constexpr int silentMs = 30000;
 
 Program Program::own()
 {
@@ -62,7 +65,30 @@ QJsonObject Program::toJson() const
 
 bool Program::canReplace(const Program &other) const
 {
-    return !system.isEmpty() && system == other.system && other.canBeReplaced && other.time > 0 && time > other.time;
+    const qint64 before = other.now().time;
+    return !system.isEmpty() && system == other.system && other.canBeReplaced && before > 0 && time > before;
+}
+
+namespace {
+struct Replaced {
+    Program program;
+    QDateTime changed;
+};
+} // namespace
+static QHash<QString, Replaced> replaced; // By the file. Something else can have changed it after that.
+static QSet<QString> written; // The files that something arrives in now
+
+Program Program::now() const
+{
+    const Replaced last = replaced.value(file);
+    const QFileInfo info(file);
+    Program program = *this;
+    if (!file.isEmpty() && last.program.time > time && info.size() == last.program.size && info.lastModified() == last.changed) {
+        program.version = last.program.version;
+        program.time = last.program.time;
+        program.size = last.program.size;
+    }
+    return program;
 }
 
 FileSender::FileSender(QIODevice *to, const QString &file) : QObject(to), mTo(to), mFile(file)
@@ -91,17 +117,28 @@ void FileSender::write()
     emit progress(int(mFile.pos() * 100 / qMax<qint64>(1, mFile.size())));
 }
 
-ProgramReceiver::ProgramReceiver(QIODevice *from, const QString &file, qint64 size, const QByteArray &hash)
-    : QObject(from), mFrom(from), mTarget(file), mFile(file + u".new"_s), mSize(size), mLeft(size), mWanted(hash), mHash(QCryptographicHash::Sha256)
+ProgramReceiver::ProgramReceiver(QIODevice *from, const Program &older, const Program &newer, const QByteArray &hash)
+    : QObject(from), mFrom(from), mOlder(older), mNewer(newer), mFile(older.file + u".new"_s), mLeft(newer.size), mWanted(hash), mHash(QCryptographicHash::Sha256)
 {
+    mSilence.setSingleShot(true);
+    mSilence.setInterval(silentMs);
+    connect(&mSilence, &QTimer::timeout, this, [this]() { end(tr("Nothing arrives any more.")); });
     connect(from, &QIODevice::readyRead, this, &ProgramReceiver::read);
     QTimer::singleShot(0, this, &ProgramReceiver::read);
 }
 
 ProgramReceiver::~ProgramReceiver()
 {
-    if (!mIsEnded) { // The connection was lost
+    release(); // The connection was lost
+}
+
+// The file of another one stays
+void ProgramReceiver::release()
+{
+    if (mFile.isOpen() || mIsTesting) {
         mFile.remove();
+        written.remove(mFile.fileName());
+        mIsTesting = false;
     }
 }
 
@@ -109,16 +146,22 @@ void ProgramReceiver::read()
 {
     if (mIsEnded || mLeft == 0) {
         return;
-    } else if (mSize <= 0 || mSize > largestProgram || mWanted.isEmpty()) {
+    } else if (mNewer.size <= 0 || mNewer.size > largestProgram || mWanted.isEmpty()) {
         end(tr("It has no size that makes sense."));
         return;
     } else if (!mFile.isOpen()) {
+        if (written.contains(mFile.fileName())) {
+            end(tr("Another one is being copied there already. Try again when that is done."));
+            return;
+        }
         mFile.remove(); // From another time
         if (!mFile.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner)) {
             end(tr("%1 can not be written: %2").arg(mFile.fileName(), mFile.errorString()));
             return;
         }
+        written.insert(mFile.fileName());
     }
+    mSilence.start();
     while (mLeft > 0 && mFrom->bytesAvailable() > 0) {
         const QByteArray part = mFrom->read(qMin(partSize, mLeft));
         if (part.isEmpty()) {
@@ -130,7 +173,7 @@ void ProgramReceiver::read()
         mHash.addData(part);
         mLeft -= part.size();
     }
-    emit progress(int((mSize - mLeft) * 100 / mSize));
+    emit progress(int((mNewer.size - mLeft) * 100 / mNewer.size));
     if (mLeft == 0) {
         test();
     }
@@ -139,20 +182,28 @@ void ProgramReceiver::read()
 // As before a restart: it must not replace one that works when it does not start here, such as on an older system
 void ProgramReceiver::test()
 {
+    mSilence.stop();
     if (!mFile.flush() || mHash.result() != mWanted) {
         end(tr("What arrived is not the same as what was sent."));
         return;
     }
-    mFile.setPermissions(QFileInfo(mTarget).permissions() | QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    mFile.setPermissions(QFileInfo(mOlder.file).permissions() | QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    mIsTesting = true;
     mFile.close();
     auto *process = new QProcess(this);
     connect(process, &QProcess::errorOccurred, this, [this, process]() { end(tr("It does not start here: %1").arg(process->errorString())); });
     connect(process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        if (status != QProcess::NormalExit || code != 0) {
+        if (mIsEnded) {
+            return;
+        } else if (status != QProcess::NormalExit || code != 0) {
             end(tr("It does not start here."));
+        } else if (!mNewer.canReplace(mOlder)) {
+            end(tr("There is a newer one already."));
+        } else if (std::rename(QFile::encodeName(mFile.fileName()).constData(), QFile::encodeName(mOlder.file).constData()) != 0) {
+            end(tr("%1 can not be replaced.").arg(mOlder.file));
         } else {
-            const bool isDone = std::rename(QFile::encodeName(mFile.fileName()).constData(), QFile::encodeName(mTarget).constData()) == 0;
-            end(isDone ? QString() : tr("%1 can not be replaced.").arg(mTarget));
+            replaced.insert(mOlder.file, {mNewer, QFileInfo(mOlder.file).lastModified()});
+            end(QString());
         }
     });
     QTimer::singleShot(startMs, process, &QProcess::kill);
@@ -162,9 +213,8 @@ void ProgramReceiver::test()
 void ProgramReceiver::end(const QString &error)
 {
     if (!std::exchange(mIsEnded, true)) {
-        if (!error.isEmpty()) {
-            mFile.remove();
-        }
+        mSilence.stop();
+        release();
         emit ended(error);
     }
 }

@@ -24,6 +24,7 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QObject>
+#include <QTimer>
 
 class QIODevice;
 
@@ -43,6 +44,7 @@ struct Program
     static Program from(const QJsonObject &object);
     QJsonObject toJson() const;
     bool canReplace(const Program &other) const; // As it is newer
+    Program now() const; // Its file can have been replaced since this program was started, which uses the new one after a restart
 };
 
 // Writes a file to a connection, not faster than that takes it
@@ -64,15 +66,17 @@ private:
     QFile mFile;
 };
 
-// Reads a program from a connection, and replaces another one with it when all of it is there and it starts
+// Reads a newer program from a connection, and replaces the older one with it when all of it is there and it starts. Only one can come
+// at a time for the same file.
 class ProgramReceiver : public QObject
 {
     Q_OBJECT
 
 public:
-    ProgramReceiver(QIODevice *from, const QString &file, qint64 size, const QByteArray &hash);
+    ProgramReceiver(QIODevice *from, const Program &older, const Program &newer, const QByteArray &hash);
     ~ProgramReceiver() override;
     void read(); // Also what is there already
+    bool hasAll() const { return mLeft == 0; }
 
 signals:
     void progress(int percent);
@@ -81,14 +85,16 @@ signals:
 private:
     void end(const QString &error);
     void test();
+    void release();
 
     QIODevice *mFrom;
-    QString mTarget;
+    Program mOlder, mNewer;
     QFile mFile; // Beside it until then
-    qint64 mSize;
     qint64 mLeft;
+    QTimer mSilence; // Nothing arrives, although the connection is still there
     QByteArray mWanted;
     QCryptographicHash mHash;
+    bool mIsTesting = false; // All of it is there, in a file that is closed
     bool mIsEnded = false;
 };
 

@@ -119,6 +119,7 @@ private:
     void setPlaces(const QList<RemotePlace> &places, const QString &front);
     void notice(const QString &text);
     Place *find(const QString &id);
+    Workspace *workspaceIn(const QString &id); // Of that place, when it has one
     void showPlace(const QString &id, bool byUser = false);
     void openPlace(Place &place); // So that it comes
     void makeWorkspace(Place &place, const QVariantMap &state);

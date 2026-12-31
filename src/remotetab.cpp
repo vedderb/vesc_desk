@@ -558,7 +558,7 @@ void RemoteTab::readStart()
 QJsonObject RemoteTab::request() const
 {
     QJsonObject request{{u"command"_s, u"link"_s}, {u"version"_s, linkVersion}, {u"name"_s, QSysInfo::machineHostName()}, {u"id"_s, mId},
-                        {u"program"_s, program.toJson()}};
+                        {u"program"_s, program.now().toJson()}};
     if (mCopy == Get) {
         request.insert("getProgram"_L1, true);
     } else if (mCopy == Put) {
@@ -571,7 +571,7 @@ QJsonObject RemoteTab::request() const
 
 void RemoteTab::offerUpdate()
 {
-    const bool canGet = mOther.canReplace(program), canPut = program.canReplace(mOther);
+    const bool canGet = mOther.canReplace(program), canPut = program.now().canReplace(mOther);
     mUpdate->setText(canGet ? tr("Update Here") : tr("Update There"));
     mUpdate->setToolTip(plainTip(canGet ? tr("RepoWatch on %1 is newer than this one. Copy it from there.").arg(mAddress)
                                         : tr("RepoWatch on %1 is older than this one. Copy this one there.").arg(mAddress)));
@@ -581,15 +581,16 @@ void RemoteTab::offerUpdate()
 void RemoteTab::updateProgram()
 {
     const bool isGet = mOther.canReplace(program);
-    if (!isGet && !program.canReplace(mOther)) {
+    const Program here = program.now();
+    if (!isGet && !here.canReplace(mOther)) {
         return;
     }
-    const QString size = QLocale().formattedDataSize(isGet ? mOther.size : program.size, 0);
+    const QString size = QLocale().formattedDataSize(isGet ? mOther.size : here.size, 0);
     const QString question = isGet ? tr("%1 has RepoWatch %2, and here is %3. Copy it from there (%4) and replace this file?\n\n%5\n\n"
                                         "It is used after a restart, which you can do when it suits you.")
-                                     .arg(mAddress, mOther.version, program.version, size, program.file)
+                                     .arg(mAddress, mOther.version, here.version, size, here.file)
                                    : tr("%1 has RepoWatch %2, and here is %3. Copy this one there (%4) and replace it?\n\nRepoWatch there is started "
-                                        "again after that. What runs in its terminals goes on.").arg(mAddress, mOther.version, program.version, size);
+                                        "again after that. What runs in its terminals goes on.").arg(mAddress, mOther.version, here.version, size);
     const Copy wanted = isGet ? Get : Put;
     if (confirm(this, tr("Update RepoWatch"), question) && mCopy == NoCopy) {
         mCopy = wanted;
@@ -609,7 +610,9 @@ void RemoteTab::copyProgram(const QJsonObject &answer)
     QProcess *process = mSsh->process();
     const auto show = [this](int percent) { showState(tr("Copying RepoWatch… %1 %").arg(percent), false); };
     if (mCopy == Get) {
-        auto *receiver = new ProgramReceiver(process, program.file, answer["size"_L1].toInteger(), QByteArray::fromHex(answer["hash"_L1].toString().toLatin1()));
+        Program newer = mOther;
+        newer.size = answer["size"_L1].toInteger();
+        auto *receiver = new ProgramReceiver(process, program, newer, QByteArray::fromHex(answer["hash"_L1].toString().toLatin1()));
         connect(receiver, &ProgramReceiver::progress, this, show);
         connect(receiver, &ProgramReceiver::ended, this, [this](const QString &error) { copyEnded(error); }, Qt::QueuedConnection);
         mCopying = receiver;
@@ -627,7 +630,6 @@ void RemoteTab::copyEnded(const QString &error, bool restarts, bool later)
         return;
     }
     if (error.isEmpty() && copy == Get) {
-        program.canBeReplaced = false; // This one runs until the restart
         mIsReplaced = true;
         emit programReplaced();
     }
@@ -744,8 +746,8 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
     } else if (type == MessageLink::Repository) {
         QString tab;
         RemoteState state;
-        if (readMessage(bytes, tab, part) && readMessage(qUncompress(part), state) && find(tab) && find(tab)->workspace) {
-            const QList<Repo *> repos = find(tab)->workspace->model()->repos();
+        if (readMessage(bytes, tab, part) && readMessage(qUncompress(part), state) && workspaceIn(tab)) {
+            const QList<Repo *> repos = workspaceIn(tab)->model()->repos();
             for (Repo *repo : repos) {
                 if (repo->path() == state.path) {
                     repo->setAbout(state.about);
@@ -755,22 +757,22 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
         }
     } else if (type == MessageLink::ChatHead || type == MessageLink::ChatEntries || type == MessageLink::ChatQuestions || type == MessageLink::ChatTaken) {
         QString tab, chat;
-        if (readMessage(bytes, tab, chat, part) && find(tab) && find(tab)->workspace) {
-            const ChatPanel::Chat *found = find(tab)->workspace->chats()->find(chat);
+        if (readMessage(bytes, tab, chat, part) && workspaceIn(tab)) {
+            const ChatPanel::Chat *found = workspaceIn(tab)->chats()->find(chat);
             if (auto *copy = found ? qobject_cast<RemoteChat *>(found->page->chat()) : nullptr) {
                 copy->take(type, part);
             }
         }
     } else if (type == MessageLink::AgentsNow) {
         QString tab;
-        if (Agents::State state; readMessage(bytes, tab, state) && find(tab) && find(tab)->workspace) {
-            find(tab)->workspace->takeAgents(state);
+        if (Agents::State state; readMessage(bytes, tab, state) && workspaceIn(tab)) {
+            workspaceIn(tab)->takeAgents(state);
         }
     } else if (type == MessageLink::AgentTold) {
         QString tab;
         quint32 number = 0;
-        if (bool isTaken = false; readMessage(bytes, tab, number, isTaken) && find(tab) && find(tab)->workspace) {
-            find(tab)->workspace->agents()->sent(number, isTaken ? Agents::Taken : Agents::NotTaken);
+        if (bool isTaken = false; readMessage(bytes, tab, number, isTaken) && workspaceIn(tab)) {
+            workspaceIn(tab)->agents()->sent(number, isTaken ? Agents::Taken : Agents::NotTaken);
         }
     } else if (type == MessageLink::Opened) {
         QString tab, error;
@@ -836,6 +838,12 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
 }
 
 // ---- The tabs ----
+
+Workspace *RemoteTab::workspaceIn(const QString &id)
+{
+    const Place *place = find(id);
+    return place ? place->workspace : nullptr;
+}
 
 RemoteTab::Place *RemoteTab::find(const QString &id)
 {
@@ -1124,7 +1132,12 @@ void RemoteTab::takeState(const QByteArray &bytes)
     quint32 taken = 0;
     QVariantMap state;
     Place *place = nullptr;
-    if (!SharedPeer::read(bytes, id, number, taken, state) || !(place = find(id)) || !place->peer.isUpToDate(taken)) {
+    if (!SharedPeer::read(bytes, id, number, taken, state) || !(place = find(id))) {
+        return;
+    } else if (place->isThere && place->shared && place->shared->isBeingUsed()) {
+        place->shared->tellNow(); // Such as a file that was just opened here, while Follow went to another one there
+    }
+    if (!place->peer.isUpToDate(taken)) {
         return; // It does not have what was changed here since then. When that is there it answers.
     }
     place->peer.wasTaken(taken);
@@ -1302,7 +1315,7 @@ void RemoteTab::fillTabs()
             bar->removeTab(bar->count() - 1);
         }
         for (int i = 0; i < entries.size(); i++) {
-            const QString text = QString(entries[i].text).replace(u'&', "&&"_L1);
+            const QString text = buttonText(entries[i].text);
             if (i >= bar->count()) {
                 bar->addTab(text);
             } else if (bar->tabText(i) != text) {
@@ -1529,7 +1542,7 @@ void RemoteTab::showWindowsHelp()
         text += u"\n\n"_s + tr("%1 on %2.").arg(problem, computer);
         needsPage = needsPage || command.isEmpty();
         if (!command.isEmpty()) {
-            const QString name = QString(computer).replace(u'&', "&&"_L1);
+            const QString name = buttonText(computer);
             QPushButton *copy = box.addButton(tr("Copy the Command for %1").arg(name), QMessageBox::ActionRole);
             copies.append({copy, name});
             disconnect(copy, &QPushButton::clicked, nullptr, nullptr); // The box stays open, as there can be two of them

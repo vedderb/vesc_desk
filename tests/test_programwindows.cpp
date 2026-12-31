@@ -381,6 +381,17 @@ private slots:
         QTRY_COMPARE(panel()->shared().size(), 1);
         QCOMPARE(here(0), stays);
         QTRY_VERIFY(!button->isVisible());
+
+        // What runs in the background would end too
+        QTest::keyClick(mTab->current(), Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(panel()->shared().size(), 2);
+        type(here(1), u"sleep 60 &"_s);
+        QTRY_VERIFY(!here(1)->text().trimmed().endsWith(u'&'));
+        QTRY_VERIFY(button->isVisible());
+        QTest::qWait(300);
+        click(QMessageBox::Cancel);
+        QTRY_VERIFY(text.contains("sleep"_L1));
+        QCOMPARE(panel()->shared().size(), 2);
     }
 
     // A click on its icon opens a file with the program of the work computer

@@ -28,7 +28,6 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <csignal>
-#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef Q_OS_LINUX
@@ -78,6 +77,17 @@ void end(QProcess *process)
     process->terminate();
     process->waitForFinished(endMs);
     delete process; // Kills it when it did not do that
+}
+
+// Xpra ends the screen that it started, but not when it was still starting itself or took too long
+void endScreen(int display, const QString &folder)
+{
+    QFile lock(u"/tmp/.X%1-lock"_s.arg(display));
+    const qint64 screen = lock.open(QIODevice::ReadOnly) ? lock.readAll().trimmed().toLongLong() : 0;
+    QFile command(u"/proc/%1/cmdline"_s.arg(screen));
+    if (screen > 0 && command.open(QIODevice::ReadOnly) && command.readAll().contains(QFile::encodeName(folder + u"/key"_s))) { // And of nobody else
+        kill(pid_t(screen), SIGTERM);
+    }
 }
 
 int freeDisplay() // The first ones are for the desktop, also of a user that logs in later
@@ -139,9 +149,11 @@ void Xpra::look()
             set(true, QString());
         }
     });
-    connect(mAsking, &QProcess::errorOccurred, mAsking, [asking = mAsking.data()](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            asking->deleteLater();
+    connect(mAsking, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) { // Such as without the interpreter that it is for
+            mAsking->deleteLater();
+            mAsking = nullptr;
+            set(false, tr("Xpra does not start"));
         }
     });
     mAsking->start(program.filePath(), {u"--version"_s});
@@ -245,18 +257,10 @@ XpraServer::~XpraServer()
         end(mProcess);
     } else if (mKept > 0) {
         kill(pid_t(mKept), SIGTERM);
-        QElapsedTimer timer;
-        timer.start();
-        while (waitpid(pid_t(mKept), nullptr, WNOHANG) == 0) {
-            if (timer.elapsed() > endMs) {
-                kill(pid_t(mKept), SIGKILL);
-                waitpid(pid_t(mKept), nullptr, 0);
-                break;
-            }
-            usleep(2000);
-        }
+        endChild(mKept, endMs);
     }
     if (!mFolder.isEmpty()) {
+        endScreen(mDisplay, mFolder);
         QDir(mFolder).removeRecursively();
     }
 }

@@ -624,7 +624,14 @@ private slots:
         shell.write("sleep 30\r");
         QTRY_COMPARE(shell.running(), u"sleep"_s);
         shell.write("\x03"); // Ctrl+C ends it
+        QTRY_VERIFY(shell.isInFront() && shell.isIdle());
+        shell.write("sleep 1\r");
+        QTRY_COMPARE(shell.running(), u"sleep"_s);
+        shell.write("echo typed ahead"); // Which is at the prompt after that
         QTRY_VERIFY(shell.isInFront());
+        QVERIFY(!shell.isIdle());
+        shell.write("\r");
+        QVERIFY(shell.isIdle());
         received.clear();
         shell.write("stty size\r");
         QTRY_VERIFY(received.contains("20 50"));

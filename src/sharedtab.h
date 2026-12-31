@@ -20,6 +20,7 @@
 #ifndef SHAREDTAB_H
 #define SHAREDTAB_H
 
+#include <QElapsedTimer>
 #include <QMap>
 #include <QObject>
 #include <QTimer>
@@ -38,7 +39,6 @@ public:
     bool isUpToDate(quint32 taken) const { return taken == mSent; } // Whether the other one had all from here
     // What both have after this one came. What the user wrote or added here, and the other one did not know, is not lost.
     QVariantMap merge(quint32 number, const QVariantMap &theirs, const QVariantMap &mine);
-    quint32 lastTaken() const { return mTaken; }
     void startAgain(); // In a new connection
     const QVariantMap &agreed() const { return mAgreed; }
 
@@ -61,6 +61,7 @@ public:
     QVariantMap state();
     void take(const QVariantMap &state); // From another window
     void tellNow(); // What changed, and not only soon
+    bool isBeingUsed() const; // The user changed something just now, which is not told yet
     bool isKnown(const Repo *repo) const; // Also in the other window
 
 signals:
@@ -74,6 +75,7 @@ private:
     QVariantMap mKnown; // By both
     bool mLeads;
     QTimer mTimer;
+    QElapsedTimer mSinceUse;
 };
 
 #endif // SHAREDTAB_H

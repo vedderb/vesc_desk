@@ -26,6 +26,7 @@
 #include "programwindows.h"
 #include "remotelink.h"
 #include "sharedtab.h"
+#include "terminalpanel.h"
 #include <QElapsedTimer>
 #include <QJsonObject>
 #include <QHash>
@@ -37,13 +38,13 @@
 #include <QTimer>
 #include <functional>
 #include <memory>
+#include <optional>
 
 class MainWindow;
 class Repo;
 class Tab;
 class Shell;
 class Terminal;
-class TerminalPanel;
 class Workspace;
 
 // Lets a RepoWatch on another computer show the tabs with repositories and pages and the terminals of this one, and work in them, see RemoteTab for
@@ -93,6 +94,7 @@ private:
         DetailsMeter details = {};
         QMap<int, Watched> watched = {}; // The ID of the terminal
         QSet<int> toMove = {}; // Terminals that open their windows there when nothing runs in them any more
+        QSet<int> moving = {}; // Those that wait for the screen of these windows
         QList<RemoteTerminal> told = {}; // The last list that it got
         QList<RemotePlace> places = {}; // The same for the tabs
         QStringList notOnePerRepo = {};
@@ -108,6 +110,7 @@ private:
         QString owner; // The client that decides the size, as the user typed there last. Otherwise this window does.
     };
 
+    void startCopy(QLocalSocket *socket); // Of the program, instead of what is usual
     void sendProgram(QLocalSocket *socket);
     void takeProgram(QLocalSocket *socket, const QJsonObject &about);
     void handle(Client *client, MessageLink::Type type, const QByteArray &bytes);
@@ -118,7 +121,9 @@ private:
     int idOf(Terminal *terminal, TerminalPanel *panel);
     void setOwner(int id, const QString &owner, QSize cells);
     void moveWindows(int id, const QString &to); // Those of the programs in it are where the user types
-    void moveTerminal(const QString &client, int id, bool always); // It gets a new shell, with its windows there
+    std::optional<TerminalPanel::Shared> shared(int id) const; // Nothing when it is closed
+    void moveTerminal(const QString &client, int id, const std::optional<QString> &agreed = {}); // It gets a new shell, with its windows there
+    void keepShell(int id, const Client *except);
     bool isGoodFor(const QString &client, const Shell *shell) const; // As its windows open there, or can not
     QStringList notOnePerRepo(const Client *client) const; // Tabs, also when windows of a terminal do not open there
     void listen(int id); // To what its shell writes
@@ -153,6 +158,8 @@ private:
     int mLastId = 0;
     QString mRun; // Another one each time that the program is started, where the terminals have other numbers
     QTimer mTimer;
+    QList<QPointer<QLocalSocket>> mCopies; // That the program is sent or received with
+    QPointer<ProgramReceiver> mReceiver;
     bool isBusy() const; // A restart would stop something
     QTimer mRestartTimer; // Waits until it is not
     QThreadPool mPool; // For the questions

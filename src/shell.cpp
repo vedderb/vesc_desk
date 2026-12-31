@@ -71,6 +71,27 @@ QProcessEnvironment shellEnvironment()
     return env;
 }
 
+void endChild(qint64 process, int ms)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (waitpid(pid_t(process), nullptr, WNOHANG) == 0) {
+        if (timer.elapsed() > ms) {
+            kill(pid_t(process), SIGKILL);
+            waitpid(pid_t(process), nullptr, 0);
+            break;
+        }
+        usleep(2000);
+    }
+}
+
+static QString programName(qint64 process)
+{
+    QFile file(u"/proc/%1/comm"_s.arg(process));
+    const QString name = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
+    return name.isEmpty() ? Shell::tr("a program") : name;
+}
+
 void Shell::close()
 {
     if (mProcess) {
@@ -93,17 +114,7 @@ Shell::~Shell()
     }
     delete mProcess; // Also ends the shell when it did not do that
     if (!mProcess && mShell > 0) {
-        const pid_t shell = pid_t(mShell);
-        QElapsedTimer timer;
-        timer.start();
-        while (waitpid(shell, nullptr, WNOHANG) == 0) {
-            if (timer.elapsed() > endMs) {
-                kill(shell, SIGKILL);
-                waitpid(shell, nullptr, 0);
-                break;
-            }
-            usleep(2000);
-        }
+        endChild(mShell, endMs);
     }
 }
 
@@ -233,8 +244,15 @@ void Shell::read()
 
 void Shell::write(const QByteArray &bytes)
 {
-    if (bytes.contains("\x1b[200~") || (!bytes.isEmpty() && !bytes.startsWith('\x1b'))) { // Text that is pasted, and no other keys or answers
-        mIsLineEmpty = QByteArray("\r\n\x03\x15").contains(bytes.back()); // Enter, Ctrl+C and Ctrl+U
+    static const QList<QByteArray> steps{"\x1b[A"_ba, "\x1b[B"_ba, "\x1bOA"_ba, "\x1bOB"_ba}; // Up and down, to an earlier command
+    const bool isForProgram = !isInFront();
+    if (isForProgram && !isInLineMode()) {
+        // Only for the program, such as an editor. In line mode it can also be typed ahead for the shell.
+    } else if (steps.contains(bytes)) {
+        mIsLineEmpty = false;
+    } else if (bytes.contains("\x1b[200~") || (!bytes.isEmpty() && !bytes.startsWith('\x1b'))) { // Text that is pasted, and no other keys or answers
+        const QByteArray ends = isForProgram ? "\r\n\x03\x15\x04\x1a\x1c"_ba : "\r\n\x03\x15"_ba; // Enter, Ctrl+C, Ctrl+U, and Ctrl+D, Ctrl+Z, Ctrl+\ end programs
+        mIsLineEmpty = ends.contains(bytes.back());
     }
     mToWrite.append(bytes);
     if (mTerminal >= 0) {
@@ -272,6 +290,12 @@ qint64 Shell::programInFront() const
     return mTerminal >= 0 && mShell > 0 ? tcgetpgrp(mTerminal) : -1;
 }
 
+bool Shell::isInLineMode() const
+{
+    termios mode{};
+    return mTerminal >= 0 && tcgetattr(mTerminal, &mode) == 0 && (mode.c_lflag & ICANON) != 0;
+}
+
 bool Shell::isInFront() const
 {
     const qint64 program = programInFront();
@@ -280,8 +304,14 @@ bool Shell::isInFront() const
 
 bool Shell::isIdle() const
 {
-    QFile children(u"/proc/%1/task/%1/children"_s.arg(mShell));
-    return isStarted() && mShell > 0 && isInFront() && mIsLineEmpty && children.open(QIODevice::ReadOnly) && children.readAll().trimmed().isEmpty();
+    return isStarted() && mShell > 0 && isInFront() && mIsLineEmpty && inBackground().isEmpty();
+}
+
+QString Shell::inBackground() const
+{
+    QFile file(u"/proc/%1/task/%1/children"_s.arg(mShell));
+    const QByteArray children = mShell > 0 && file.open(QIODevice::ReadOnly) ? file.readAll().trimmed() : QByteArray();
+    return children.isEmpty() ? QString() : programName(children.split(' ').first().toLongLong());
 }
 
 QString Shell::running() const
@@ -289,9 +319,7 @@ QString Shell::running() const
     if (isInFront()) {
         return QString();
     }
-    QFile file(u"/proc/%1/comm"_s.arg(programInFront()));
-    const QString name = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
-    return name.isEmpty() ? tr("a program") : name;
+    return programName(programInFront());
 }
 
 QString Shell::folder() const

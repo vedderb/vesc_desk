@@ -341,7 +341,10 @@ private slots:
         panel()->setOpen(true);
         const QSize there = mTab->current()->cells();
         QTRY_VERIFY(here()->isVisible() && here()->fittingCells().height() < there.height());
-        QTest::qWait(100);
+        QSize before;
+        while (std::exchange(before, here()->fittingCells()) != here()->fittingCells()) { // While it slides up
+            QTest::qWait(300);
+        }
         QCOMPARE(here()->cells(), there);
         type(here(), u"stty si''ze"_s);
         const QSize now = here()->fittingCells();

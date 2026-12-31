@@ -18,6 +18,7 @@
     */
 
 #include "terminal.h"
+#include "dialogs.h"
 #include "agentclient.h"
 #include "boxdrawing.h"
 #include "menus.h"
@@ -470,6 +471,9 @@ bool Terminal::restore(const QByteArray &saved)
         }
         line.cells.resize(size);
         stream.readRawData(reinterpret_cast<char *>(line.cells.data()), size * int(sizeof(Cell)));
+        if (std::any_of(line.cells.cbegin(), line.cells.cend(), [](const Cell &cell) { return cell.width > 2; })) {
+            return false; // The terminal counts on it, and this can be from another computer
+        }
         history.append(line);
     }
     if (stream.status() != QDataStream::Ok || columns < 2 || columns > 1000 || rows < 2 || rows > 1000 || keyModes[0].isEmpty()
@@ -1462,7 +1466,7 @@ void Terminal::contextMenuEvent(QContextMenuEvent *event)
 {
     auto *menu = makeMenu(this);
     if (const QString link = linkAt(event->pos()); !link.isEmpty()) {
-        menu->addAction(tr("Open %1").arg(link.size() > 50 ? link.left(50) + u'…' : link).replace(u'&', "&&"_L1) + tr("\tCtrl+Click"),
+        menu->addAction(buttonText(tr("Open %1").arg(link.size() > 50 ? link.left(50) + u'…' : link)) + tr("\tCtrl+Click"),
                         this, [this, link]() { emit linkClicked(link); });
         menu->addSeparator();
     }

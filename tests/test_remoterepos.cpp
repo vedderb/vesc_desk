@@ -412,6 +412,21 @@ private slots:
         QCOMPARE(merged(state({u"b"_s, u"d"_s}, u"theirs"_s), state({u"a"_s, u"b"_s, u"c"_s}, u"old"_s)), state({u"b"_s, u"d"_s, u"c"_s}, u"theirs"_s));
     }
 
+    // What the user opens in one is not lost when the other one goes somewhere by itself at the same moment, as Follow does
+    void openAtTheSameTime()
+    {
+        open(here(), u"readme.md"_s);
+        QTRY_COMPARE(shown(there()), shown(here()));
+        open(there(), u"src/other.cpp"_s);
+        here()->viewer()->open({here()->model()->repos()[0], u"src/long.cpp"_s}, Viewer::Follow);
+        here()->findChild<SharedTab *>()->tellNow(); // Before the one there says anything
+        QTRY_COMPARE(shown(here()), u"first/src/other.cpp"_s);
+        QTest::qWait(500);
+        QCOMPARE(shown(here()), u"first/src/other.cpp"_s);
+        QCOMPARE(shown(there()), u"first/src/other.cpp"_s);
+        act(here());
+    }
+
     // Following goes to the same place in both
     void follow()
     {

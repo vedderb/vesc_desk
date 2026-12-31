@@ -54,9 +54,18 @@ bool SharedTab::eventFilter(QObject *object, QEvent *event)
         while (widget && widget != mTab->window()) { // Also from a menu or another window that belongs to it
             widget = widget->parentWidget();
         }
-        mLeads = mLeads || (widget && mTab->isVisible());
+        if (widget && mTab->isVisible()) {
+            mLeads = true;
+            mSinceUse.start();
+        }
     }
     return QObject::eventFilter(object, event);
+}
+
+bool SharedTab::isBeingUsed() const
+{
+    constexpr int soonMs = 500;
+    return mTimer.isActive() && mSinceUse.isValid() && mSinceUse.elapsed() < soonMs;
 }
 
 bool SharedTab::isKnown(const Repo *repo) const

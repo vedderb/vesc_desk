@@ -39,7 +39,6 @@
 #include <QMenu>
 #include <QSettings>
 #include <QShortcut>
-#include <QSplitter>
 #include <QStackedWidget>
 #include <QToolButton>
 #include <QThread>
@@ -193,6 +192,13 @@ bool TerminalPanel::isIdle(const Terminal *terminal) const
     const int index = find(terminal);
     return index >= 0 && mPages[index].shell->isIdle() && mPages[index].writtenBy.isEmpty() && mPages[index].toRun.isEmpty()
            && (mPages[index].session.agent.isEmpty() || mPages[index].resuming.hasExpired());
+}
+
+QString TerminalPanel::runningIn(const Terminal *terminal) const
+{
+    const int index = find(terminal);
+    const QString inFront = index < 0 ? QString() : programIn(mPages[index]);
+    return index < 0 || !inFront.isEmpty() ? inFront : mPages[index].shell->inBackground();
 }
 
 void TerminalPanel::renew(const Terminal *terminal, const QProcessEnvironment &environment)
@@ -414,10 +420,8 @@ QString TerminalPanel::closeOthers(const QString &known, const std::function<boo
         if (!isKept) {
             others.append(page.terminal);
         }
-        if (!isKept || (isGood && !isGood(page.shell))) {
-            if (const QString program = programIn(page); !program.isEmpty()) {
-                running.append(program);
-            }
+        if (const QString program = runningIn(page.terminal); !program.isEmpty() && (!isKept || (isGood && !isGood(page.shell)))) {
+            running.append(program);
         }
     }
     if (const QString now = running.join(u", "_s); !now.isEmpty() && now != known) {
@@ -525,7 +529,7 @@ void TerminalPanel::updatePages()
         }
         const QString shown = isWaiting ? page.session.agent : program;
         name += page.writtenBy.isEmpty() ? QString() : u" · "_s + tr("from %1").arg(page.writtenBy);
-        const QString text = (shown.isEmpty() ? name : name + u" · "_s + shown).replace(u'&', "&&"_L1);
+        const QString text = buttonText(shown.isEmpty() ? name : name + u" · "_s + shown);
         if (mTabs->tabText(i) != text) {
             mTabs->setTabText(i, text);
             mTabs->setTabIcon(i, icon);

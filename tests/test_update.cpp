@@ -20,6 +20,7 @@
 #include "twowindows.h"
 #include "temprepo.h"
 #include <QDialog>
+#include <QBuffer>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -170,6 +171,26 @@ private slots:
         QCOMPARE(restart.count(), 0);
         asks.close();
         QTRY_COMPARE_WITH_TIMEOUT(restart.count(), 1, 7000);
+    }
+
+    // Two at the same time would write to the same file
+    void twice()
+    {
+        const Program newer = make(u"newer"_s, 200), older = make(u"older"_s, 100);
+        QFile from(newer.file);
+        QVERIFY(from.open(QIODevice::ReadOnly));
+        QBuffer nothing;
+        QVERIFY(nothing.open(QIODevice::ReadOnly));
+        ProgramReceiver first(&nothing, older, newer, FileSender::hashOf(newer.file));
+        ProgramReceiver second(&from, older, newer, FileSender::hashOf(newer.file));
+        const QSignalSpy ended(&second, &ProgramReceiver::ended);
+        const QByteArray before = content(older);
+        first.read();
+        second.read();
+        QTRY_COMPARE(ended.count(), 1);
+        QVERIFY(!ended[0][0].toString().isEmpty());
+        QCOMPARE(content(older), before);
+        QVERIFY(QFile::exists(older.file + u".new"_s)); // Of the first one
     }
 
     // The one that works stays when the new one does not start or does not arrive

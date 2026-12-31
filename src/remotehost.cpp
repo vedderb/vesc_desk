@@ -53,6 +53,7 @@ namespace {
 
 constexpr int updateMs = 300;
 constexpr int restartMs = 5000;
+constexpr int answerMs = 300; // Until the answer is on its way
 constexpr int screenMs = 500; // It takes some time with much history, which the programs here should not wait for
 constexpr int goneMs = 25000; // Without a sign of life
 constexpr int comeBackMs = 15000;
@@ -116,9 +117,10 @@ RemoteHost::RemoteHost(MainWindow *window) : QObject(window), mWindow(window), m
     mPool.setMaxThreadCount(3); // As one tab would use
     mTimer.setInterval(updateMs);
     connect(&mTimer, &QTimer::timeout, this, &RemoteHost::update);
-    mRestartTimer.setInterval(restartMs);
     connect(&mRestartTimer, &QTimer::timeout, this, [this]() {
-        if (!isBusy()) {
+        if (isBusy()) {
+            mRestartTimer.start(restartMs);
+        } else {
             mRestartTimer.stop();
             emit restartWanted();
         }
@@ -183,6 +185,10 @@ void RemoteHost::disconnectAll()
     while (!mClients.isEmpty()) {
         remove(mClients.last().get(), false);
     }
+    const auto copies = std::exchange(mCopies, {});
+    for (const QPointer<QLocalSocket> &socket : copies) {
+        delete socket; // With what sends or receives the program
+    }
 }
 
 void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
@@ -206,7 +212,7 @@ void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
         return;
     } else if (request["version"_L1].toInt() != linkVersion) {
         answer({{u"ok"_s, false}, {u"text"_s, tr("The two computers have different versions of RepoWatch. Use the latest one on both.")},
-                {u"program"_s, program.toJson()}});
+                {u"program"_s, program.now().toJson()}});
         socket->disconnectFromServer();
         return;
     }
@@ -233,7 +239,7 @@ void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
     };
     connect(client->link, &MessageLink::broken, this, end, Qt::QueuedConnection);
     connect(socket, &QLocalSocket::disconnected, this, end, Qt::QueuedConnection);
-    answer({{u"ok"_s, true}, {u"run"_s, mRun}, {u"program"_s, program.toJson()}});
+    answer({{u"ok"_s, true}, {u"run"_s, mRun}, {u"program"_s, program.now().toJson()}});
     mTimer.start();
     update();
     tell(client.get());
@@ -243,10 +249,17 @@ void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
 }
 
 // The user asked for these two on the other computer, see RemoteTab
-void RemoteHost::sendProgram(QLocalSocket *socket)
+void RemoteHost::startCopy(QLocalSocket *socket)
 {
     socket->disconnect();
     connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+    mCopies.removeAll(nullptr);
+    mCopies.append(socket);
+}
+
+void RemoteHost::sendProgram(QLocalSocket *socket)
+{
+    startCopy(socket);
     const QByteArray hash = program.system.isEmpty() ? QByteArray() : FileSender::hashOf(program.file);
     const QJsonObject object{{u"ok"_s, !hash.isEmpty()}, {u"text"_s, tr("RepoWatch there can not be read.")},
                              {u"size"_s, QFileInfo(program.file).size()}, {u"hash"_s, QString::fromLatin1(hash.toHex())}};
@@ -261,38 +274,39 @@ void RemoteHost::sendProgram(QLocalSocket *socket)
 bool RemoteHost::isBusy() const
 {
     const QList<Workspace *> tabs = mWindow->workspaces();
-    return QApplication::activeModalWidget() || std::any_of(tabs.cbegin(), tabs.cend(), [](const Workspace *tab) { return !tab->chats()->working().isEmpty(); });
+    return mReceiver || QApplication::activeModalWidget() || std::any_of(tabs.cbegin(), tabs.cend(), [](const Workspace *tab) { return !tab->chats()->working().isEmpty(); });
 }
 
 void RemoteHost::takeProgram(QLocalSocket *socket, const QJsonObject &request)
 {
-    socket->disconnect();
-    connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+    startCopy(socket);
     auto answer = [socket](bool ok, const QString &text, bool restarts) {
         const QJsonObject object{{u"ok"_s, ok}, {u"text"_s, text}, {u"restarts"_s, restarts}, {u"later"_s, ok && !restarts}};
         socket->write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
     };
-    const Program newer = Program::from(request["program"_L1].toObject());
-    if (!newer.canReplace(program)) {
-        answer(false, tr("RepoWatch there is not older, or it can not be replaced."), false);
+    auto refuse = [&](const QString &text) {
+        answer(false, text, false);
         socket->disconnectFromServer();
+    };
+    const QJsonObject about = request["putProgram"_L1].toObject();
+    Program newer = Program::from(request["program"_L1].toObject());
+    newer.size = about["size"_L1].toInteger();
+    if (!newer.canReplace(program)) {
+        refuse(tr("RepoWatch there is not older, or it can not be replaced."));
+        return;
+    } else if (mReceiver) {
+        refuse(tr("Another one is being copied there already. Try again when that is done."));
         return;
     }
-    const QJsonObject about = request["putProgram"_L1].toObject();
-    auto *receiver = new ProgramReceiver(socket, program.file, about["size"_L1].toInteger(), QByteArray::fromHex(about["hash"_L1].toString().toLatin1()));
-    connect(receiver, &ProgramReceiver::ended, this, [this, answer, socket, newer](const QString &error) {
+    mReceiver = new ProgramReceiver(socket, program, newer, QByteArray::fromHex(about["hash"_L1].toString().toLatin1()));
+    connect(mReceiver, &ProgramReceiver::ended, this, [this, answer, socket](const QString &error) {
+        mReceiver = nullptr;
         const bool waits = isBusy();
         answer(error.isEmpty(), error, !waits);
         socket->disconnectFromServer();
         if (error.isEmpty()) {
-            program.version = newer.version; // The file, which only one that is newer than that can replace again
-            program.time = newer.time;
             emit programReplaced();
-            if (waits) {
-                mRestartTimer.start();
-            } else {
-                QTimer::singleShot(300, this, &RemoteHost::restartWanted); // When the answer is on its way
-            }
+            mRestartTimer.start(waits ? restartMs : answerMs);
         }
     });
     answer(true, QString(), false); // It can come
@@ -355,9 +369,7 @@ int RemoteHost::idOf(Terminal *terminal, TerminalPanel *panel)
     connect(terminal, &Terminal::used, this, [this, id]() {
         setOwner(id, QString(), QSize());
         moveWindows(id, QString());
-        for (const auto &client : std::as_const(mClients)) {
-            client->toMove.remove(id);
-        }
+        keepShell(id, nullptr);
     });
     connect(terminal, &Terminal::cellsChanged, this, [this, id](QSize cells) {
         for (const auto &client : std::as_const(mClients)) {
@@ -430,7 +442,7 @@ void RemoteHost::update()
         }
         const QSet<int> toMove = client->toMove;
         for (const int id : toMove) {
-            moveTerminal(client->id, id, false);
+            moveTerminal(client->id, id);
         }
         const auto isClosed = [&](const QString &id) {
             return std::none_of(mPlaces.cbegin(), mPlaces.cend(), [&](const RemotePlace &place) { return place.id == id; });
@@ -491,24 +503,48 @@ QStringList RemoteHost::notOnePerRepo(const Client *client) const
     return list;
 }
 
-void RemoteHost::moveTerminal(const QString &client, int id, bool always)
+std::optional<TerminalPanel::Shared> RemoteHost::shared(int id) const
 {
     const Known known = mKnown.value(id);
-    const QList<TerminalPanel::Shared> all = known.panel ? known.panel->shared() : QList<TerminalPanel::Shared>();
+    const QList<TerminalPanel::Shared> all = known.panel && known.terminal ? known.panel->shared() : QList<TerminalPanel::Shared>();
     const auto found = std::find_if(all.cbegin(), all.cend(), [&](const TerminalPanel::Shared &one) { return one.terminal == known.terminal; });
-    if (found != all.cend() && !isGoodFor(client, found->shell) && !always && !known.panel->isIdle(known.terminal)) {
+    return found == all.cend() ? std::nullopt : std::optional(*found);
+}
+
+// The user goes on in it somewhere else
+void RemoteHost::keepShell(int id, const Client *except)
+{
+    for (const auto &client : std::as_const(mClients)) {
+        if (client.get() != except) {
+            client->toMove.remove(id);
+            client->moving.remove(id);
+        }
+    }
+}
+
+// With what the user agreed to end in it. Otherwise it waits until nothing runs.
+void RemoteHost::moveTerminal(const QString &client, int id, const std::optional<QString> &agreed)
+{
+    const auto isReady = [this, id, agreed]() {
+        const Known known = mKnown.value(id);
+        return known.panel->isIdle(known.terminal) || (agreed && known.panel->runningIn(known.terminal) == *agreed);
+    };
+    const auto terminal = shared(id);
+    const bool isGood = !terminal || isGoodFor(client, terminal->shell);
+    if (!isGood && !isReady()) {
         return; // Later
     }
     find(client)->toMove.remove(id);
-    if (found == all.cend() || isGoodFor(client, found->shell)) {
+    if (isGood) {
         return;
     }
-    mWindows.prepare(client, [this, client, id, always](const QProcessEnvironment &environment) {
+    find(client)->moving.insert(id);
+    mWindows.prepare(client, [this, client, id, isReady](const QProcessEnvironment &environment) { // It can take some seconds
         const Known known = mKnown.value(id);
         Client *there = find(client);
-        if (environment.isEmpty() || !known.terminal || !known.panel || !there) {
+        if (!there || !there->moving.remove(id) || environment.isEmpty() || !known.terminal || !known.panel) {
             return;
-        } else if (!always && !known.panel->isIdle(known.terminal)) {
+        } else if (!isReady()) {
             there->toMove.insert(id); // Something was started meanwhile
             return;
         }
@@ -517,18 +553,17 @@ void RemoteHost::moveTerminal(const QString &client, int id, bool always)
         if (there->watched.contains(id)) {
             setOwner(id, client, there->watched[id].cells);
         }
+        if (std::any_of(mClients.cbegin(), mClients.cend(), [id](const auto &one) { return one->watched.contains(id); })) {
+            known.panel->noticeShown(known.terminal); // No agent writes where the user can be about to type
+        }
     });
 }
 
 void RemoteHost::listen(int id)
 {
-    const Known known = mKnown.value(id);
-    const QList<TerminalPanel::Shared> all = known.panel ? known.panel->shared() : QList<TerminalPanel::Shared>();
-    for (const TerminalPanel::Shared &one : all) {
-        if (one.terminal == known.terminal) {
-            one.shell->disconnect(this);
-            connect(one.shell, &Shell::received, this, [this, id](const QByteArray &output) { sendOutput(id, output); });
-        }
+    if (const auto terminal = shared(id)) {
+        terminal->shell->disconnect(this);
+        connect(terminal->shell, &Shell::received, this, [this, id](const QByteArray &output) { sendOutput(id, output); });
     }
 }
 
@@ -584,16 +619,16 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
         return;
     }
     qint32 id = 0;
-    if (mWindows.handle(client->id, type, bytes) || handleTab(client, type, bytes) || handleChat(client, type, bytes) || handlePage(client, type, bytes) || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
-        return; // It can have been closed meanwhile
-    }
-    Terminal *terminal = mKnown[id].terminal;
-    TerminalPanel *panel = mKnown[id].panel;
-    const QList<TerminalPanel::Shared> all = panel->shared();
-    const auto found = std::find_if(all.cbegin(), all.cend(), [&](const TerminalPanel::Shared &one) { return one.terminal == terminal; });
-    if (found == all.cend()) {
+    if (mWindows.handle(client->id, type, bytes) || handleTab(client, type, bytes) || handleChat(client, type, bytes)
+        || handlePage(client, type, bytes) || !readMessage(bytes, id)) {
         return;
     }
+    const auto found = shared(id);
+    if (!found) {
+        return; // It can have been closed meanwhile
+    }
+    Terminal *terminal = found->terminal;
+    TerminalPanel *panel = mKnown[id].panel;
     Shell *shell = found->shell;
     QSize cells;
     if (type == MessageLink::Watch && readMessage(bytes, id, cells)) {
@@ -622,6 +657,7 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
             if (isUse) {
                 setOwner(id, client->id, cells);
                 moveWindows(id, client->id);
+                keepShell(id, client);
                 panel->noticeUse(terminal);
             }
             shell->write(typed);
@@ -715,7 +751,7 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
                 return true;
             }
             for (const TerminalPanel::Shared &one : tab->terminals()->shared()) {
-                moveTerminal(client->id, idOf(one.terminal, tab->terminals()), true);
+                moveTerminal(client->id, idOf(one.terminal, tab->terminals()), tab->terminals()->runningIn(one.terminal));
             }
             update();
         }
