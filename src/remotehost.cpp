@@ -52,6 +52,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr int updateMs = 300;
+constexpr int restartMs = 5000;
 constexpr int screenMs = 500; // It takes some time with much history, which the programs here should not wait for
 constexpr int goneMs = 25000; // Without a sign of life
 constexpr int comeBackMs = 15000;
@@ -115,6 +116,13 @@ RemoteHost::RemoteHost(MainWindow *window) : QObject(window), mWindow(window), m
     mPool.setMaxThreadCount(3); // As one tab would use
     mTimer.setInterval(updateMs);
     connect(&mTimer, &QTimer::timeout, this, &RemoteHost::update);
+    mRestartTimer.setInterval(restartMs);
+    connect(&mRestartTimer, &QTimer::timeout, this, [this]() {
+        if (!isBusy()) {
+            mRestartTimer.stop();
+            emit restartWanted();
+        }
+    });
     if (isPossible() && settings().value("otherComputers"_L1, false).toBool()) {
         setAllowed(true); // The program can be at another place now
     }
@@ -250,30 +258,39 @@ void RemoteHost::sendProgram(QLocalSocket *socket)
     }
 }
 
+bool RemoteHost::isBusy() const
+{
+    const QList<Workspace *> tabs = mWindow->workspaces();
+    return QApplication::activeModalWidget() || std::any_of(tabs.cbegin(), tabs.cend(), [](const Workspace *tab) { return !tab->chats()->working().isEmpty(); });
+}
+
 void RemoteHost::takeProgram(QLocalSocket *socket, const QJsonObject &request)
 {
     socket->disconnect();
     connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
     auto answer = [socket](bool ok, const QString &text, bool restarts) {
-        const QJsonObject object{{u"ok"_s, ok}, {u"text"_s, text}, {u"restarts"_s, restarts}};
+        const QJsonObject object{{u"ok"_s, ok}, {u"text"_s, text}, {u"restarts"_s, restarts}, {u"later"_s, ok && !restarts}};
         socket->write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
     };
-    if (!Program::from(request["program"_L1].toObject()).canReplace(program)) {
+    const Program newer = Program::from(request["program"_L1].toObject());
+    if (!newer.canReplace(program)) {
         answer(false, tr("RepoWatch there is not older, or it can not be replaced."), false);
         socket->disconnectFromServer();
         return;
     }
     const QJsonObject about = request["putProgram"_L1].toObject();
     auto *receiver = new ProgramReceiver(socket, program.file, about["size"_L1].toInteger(), QByteArray::fromHex(about["hash"_L1].toString().toLatin1()));
-    connect(receiver, &ProgramReceiver::ended, this, [this, answer, socket](const QString &error) {
-        const QList<Workspace *> tabs = mWindow->workspaces();
-        const bool isBusy = QApplication::activeModalWidget() || std::any_of(tabs.cbegin(), tabs.cend(), [](const Workspace *tab) { return !tab->chats()->working().isEmpty(); });
-        answer(error.isEmpty(), error, !isBusy);
+    connect(receiver, &ProgramReceiver::ended, this, [this, answer, socket, newer](const QString &error) {
+        const bool waits = isBusy();
+        answer(error.isEmpty(), error, !waits);
         socket->disconnectFromServer();
         if (error.isEmpty()) {
-            program.canBeReplaced = false; // This one runs until the restart
+            program.version = newer.version; // The file, which only one that is newer than that can replace again
+            program.time = newer.time;
             emit programReplaced();
-            if (!isBusy) {
+            if (waits) {
+                mRestartTimer.start();
+            } else {
                 QTimer::singleShot(300, this, &RemoteHost::restartWanted); // When the answer is on its way
             }
         }

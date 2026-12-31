@@ -307,8 +307,8 @@ nothing asks you for a password. Remove one with a right-click.
 - **It is the same terminal in both windows**, and everything runs on the work computer. A terminal can only have one size, which is
   that of the window you typed in last. In the other one there is empty space beside it, or a part of it can not be seen.
 - **Updating one is enough.** When one of the two is newer, the tab has the button **Update Here** or **Update There**. After a question
-  the newer AppImage is copied over SSH and replaces the other one when it starts. RepoWatch on the work computer then starts again when
-  no chat is working, and what runs in its terminals goes on. Here you restart it yourself. This is only for AppImages on Linux.
+  the newer AppImage is copied over SSH and replaces the other one when it starts. RepoWatch on the work computer then starts again as soon
+  as no chat is working, and what runs in its terminals goes on. Here you restart it yourself. This is only for AppImages on Linux.
 - **When the connection is lost** the programs go on. All of it is gray until it is back, and then shows what is open on the work
   computer and what was written meanwhile. What you sent to an agent just before arrives then, and only once.
 - **Agents are kept out.** Only a RepoWatch that the SSH server of the computer started is let in, so that nothing but you presses

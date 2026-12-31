@@ -19,6 +19,7 @@
 
 #include "twowindows.h"
 #include "temprepo.h"
+#include <QDialog>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -144,6 +145,31 @@ private slots:
         QTRY_VERIFY(mTab->isConnected());
         QCOMPARE(mShown.size(), 1);
         QVERIFY(!button());
+    }
+
+    // It does not start again while something is asked or a chat works, but after that. Until then an even newer one can come.
+    void later()
+    {
+        const Program newest = make(u"newest"_s, 300), newer = make(u"newer"_s, 200), older = make(u"older"_s, 100);
+        QDialog asks(mMain.get());
+        QSignalSpy restart(mMain->host(), &RemoteHost::restartWanted);
+        for (const Program &next : {newer, newest}) {
+            mShown.clear();
+            const bool isFirst = next.time == newer.time;
+            connectWith(isFirst ? older : mMain->host()->program, next);
+            QTRY_VERIFY(button());
+            asks.open();
+            button()->click();
+            QTRY_COMPARE(content(older), content(next));
+            QTRY_COMPARE(mShown.size(), 2);
+            QVERIFY(mShown[1].contains(u"starts again"_s));
+            QTRY_VERIFY(mTab->isConnected());
+            QTest::qWait(200);
+            QVERIFY(!button()); // It has the same
+        }
+        QCOMPARE(restart.count(), 0);
+        asks.close();
+        QTRY_COMPARE_WITH_TIMEOUT(restart.count(), 1, 7000);
     }
 
     // The one that works stays when the new one does not start or does not arrive

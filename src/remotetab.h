@@ -111,7 +111,7 @@ private:
     void readStart(); // Until the program at the other end answers
     QJsonObject request() const;
     void copyProgram(const QJsonObject &answer);
-    void copyEnded(const QString &error, bool restarts = false);
+    void copyEnded(const QString &error, bool restarts = false, bool later = false); // Whether the other one does that now, or when it can
     void offerUpdate();
     void handle(MessageLink::Type type, const QByteArray &bytes);
     void ended();

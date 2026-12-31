@@ -603,7 +603,7 @@ void RemoteTab::copyProgram(const QJsonObject &answer)
 {
     const bool isGood = answer["ok"_L1].toBool();
     if (!isGood || mCopying) { // The last answer
-        copyEnded(isGood ? QString() : answer["text"_L1].toString(tr("RepoWatch there does not know how to do that.")), answer["restarts"_L1].toBool());
+        copyEnded(isGood ? QString() : answer["text"_L1].toString(tr("RepoWatch there does not know how to do that.")), answer["restarts"_L1].toBool(), answer["later"_L1].toBool());
         return;
     }
     QProcess *process = mSsh->process();
@@ -620,7 +620,7 @@ void RemoteTab::copyProgram(const QJsonObject &answer)
     }
 }
 
-void RemoteTab::copyEnded(const QString &error, bool restarts)
+void RemoteTab::copyEnded(const QString &error, bool restarts, bool later)
 {
     const Copy copy = std::exchange(mCopy, NoCopy);
     if (copy == NoCopy) {
@@ -631,13 +631,14 @@ void RemoteTab::copyEnded(const QString &error, bool restarts)
         mIsReplaced = true;
         emit programReplaced();
     }
-    QTimer::singleShot(0, this, [this, copy, error, restarts]() { // It can come from the connection, which is ended now
+    QTimer::singleShot(0, this, [this, copy, error, restarts, later]() { // It can come from the connection, which is ended now
         connectNow(false);
         if (!error.isEmpty()) {
             showMessage(this, QMessageBox::Warning, tr("Update RepoWatch"), tr("RepoWatch is not updated. %1").arg(error));
         } else if (copy == Put && !restarts) {
             showMessage(this, QMessageBox::Information, tr("Update RepoWatch"),
-                        tr("RepoWatch on %1 is updated. It is used after a restart there, which was not done now as a chat is working or something is asked.").arg(mAddress));
+                        (later ? tr("RepoWatch on %1 is updated. A chat is working there or something is asked, so it starts again when that is done.")
+                               : tr("RepoWatch on %1 is updated. It is used after a restart there, which was not done now as a chat is working or something is asked.")).arg(mAddress));
         }
     });
 }

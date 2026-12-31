@@ -153,6 +153,8 @@ private:
     int mLastId = 0;
     QString mRun; // Another one each time that the program is started, where the terminals have other numbers
     QTimer mTimer;
+    bool isBusy() const; // A restart would stop something
+    QTimer mRestartTimer; // Waits until it is not
     QThreadPool mPool; // For the questions
     WindowHost mWindows;
 };
