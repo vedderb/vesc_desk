@@ -152,6 +152,7 @@ void PageView::setPage(const QString &text, const QString &folder)
     mPlaces.clear();
     mAnchors.clear();
     mPicturePositions = QList<int>(mPage.pictures.size(), -1);
+    qsizetype next = 0; // Of the lines
     for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const QTextCharFormat format = it.fragment().charFormat();
@@ -163,7 +164,13 @@ void PageView::setPage(const QString &text, const QString &folder)
             const QStringList names = format.anchorNames();
             for (const QString &name : names) {
                 if (name.startsWith("line:"_L1)) {
-                    const int line = QStringView(name).sliced(5).toInt();
+                    // A block without text has no anchor, so this can be a later one
+                    const qsizetype behind = QStringView(name).sliced(5).toInt() - next % MarkdownPage::differentAnchors;
+                    next += behind < 0 ? behind + MarkdownPage::differentAnchors : behind;
+                    if (next >= mPage.blockLines.size()) {
+                        continue;
+                    }
+                    const int line = mPage.blockLines[next++];
                     if (mPlaces.isEmpty() || line > mPlaces.last().line) {
                         mPlaces.append({line, block.position()});
                     }

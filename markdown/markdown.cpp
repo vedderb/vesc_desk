@@ -119,7 +119,8 @@ private:
         }
         if (mWantsLine) {
             mWantsLine = false;
-            add(u"<a name=\"line:%1\"></a>"_s.arg(mLine));
+            add(u"<a name=\"line:%1\"></a>"_s.arg(mPage.blockLines.size() % MarkdownPage::differentAnchors));
+            mPage.blockLines.append(mLine);
         }
     }
 

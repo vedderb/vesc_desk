@@ -50,8 +50,11 @@ struct MarkdownPage {
         QString alt;
         int width = 0; // When the page says it
     };
-    // Each block starts with an anchor that has the name line:N, for its line in the text
+    // Each block starts with an anchor for its line in the text. Qt needs very long for a page where many names are different, so
+    // they are used again: the name is line:N, where N is the index in blockLines modulo differentAnchors.
     QString html;
+    QList<int> blockLines;
+    static constexpr int differentAnchors = 64;
     QList<Heading> headings;
     QList<Picture> pictures;
 };

@@ -29,6 +29,7 @@
 #include "temprepo.h"
 #include "theme.h"
 #include "workspace.h"
+#include <QAbstractTextDocumentLayout>
 #include <QElapsedTimer>
 #include <QDir>
 #include <QMenu>
@@ -191,6 +192,32 @@ private slots:
         QVERIFY(qAbs(view.topLine() - before) < 2);
         QCOMPARE(view.horizontalScrollBar()->maximum(), 0);
         QVERIFY(!view.showAnchor(u"nowhere"_s));
+    }
+
+    // The places of the lines stay right in long pages, also where blocks have no text, and making them does not get slower and slower
+    void longPage()
+    {
+        TempHome home;
+        QString text;
+        QList<int> lines;
+        for (int i = 0; i < 1500; i++) {
+            text += u"-\n\n| | |\n|---|---|\n| | |\n\n![](none.png)\n\n"_s;
+            lines.append(int(text.count(u'\n')) + 1);
+            text += u"Paragraph %1 with **some** `code`.\n\n"_s.arg(i);
+        }
+        PageView view;
+        view.resize(500, 300);
+        view.show();
+        view.setPage(text, QString());
+        const QList<QTextFormat> all = view.document()->allFormats();
+        const auto formats = std::count_if(all.cbegin(), all.cend(), [](const QTextFormat &one) { return one.hasProperty(QTextFormat::AnchorName); });
+        // Qt compares each new one with all of these
+        QVERIFY2(formats < 1000, qPrintable(QString::number(formats)));
+        for (const int i : {0, 1, 63, 64, 65, 700, 1499}) {
+            const QTextCursor found = view.document()->find(u"Paragraph %1 "_s.arg(i));
+            const double top = view.document()->documentLayout()->blockBoundingRect(found.block()).top();
+            QVERIFY2(qAbs(view.yAt(lines[i]) - top) < 1, qPrintable(u"%1: %2 and %3"_s.arg(i).arg(view.yAt(lines[i])).arg(top)));
+        }
     }
 
     void opens()
