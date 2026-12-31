@@ -89,6 +89,8 @@ private:
     static Picture read(const QString &name, const FileNow &file);
     const Picture &picture(const QString &address);
     void askFor(const QString &path);
+    int pageRoom() const;
+    void shareRoom();
     QSize sizeOf(int index); // As it is shown
     QImage drawn(int index);
     void placeText(); // In the middle when there is a lot of room
@@ -102,6 +104,7 @@ private:
     int mLineCount = 0;
     QHash<QString, int> mAnchors;
     QList<int> mPicturePositions;
+    QHash<int, int> mPictureRoom; // The largest width of those in tables that would be too wide
     QHash<QString, Picture> mPictures;
     std::shared_ptr<RepoSource> mSource = RepoSource::local();
     QSet<QString> mAsked; // The pictures

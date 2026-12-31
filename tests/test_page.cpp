@@ -220,6 +220,48 @@ private slots:
         }
     }
 
+    // Pictures beside each other in a table share the width of the page
+    void picturesInTables()
+    {
+        TempHome home;
+        const QTemporaryDir dir;
+        for (const int width : {40, 600, 1200}) {
+            QImage image(width, width / 2, QImage::Format_RGB32);
+            image.fill(Qt::red);
+            QVERIFY(image.save(dir.path() + u"/%1.png"_s.arg(width)));
+        }
+        PageView view;
+        view.resize(700, 400);
+        view.show();
+        const auto widths = [&view]() {
+            QList<int> list;
+            for (QTextBlock block = view.document()->begin(); block.isValid(); block = block.next()) {
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    if (it.fragment().charFormat().isImageFormat()) {
+                        list.append(qRound(it.fragment().charFormat().toImageFormat().width()));
+                    }
+                }
+            }
+            return list;
+        };
+        const QString two = u"| ![](1200.png) | ![](600.png) |\n|---|---|\n| One | Two |\n"_s;
+        view.setPage(two, dir.path());
+        QCOMPARE(view.horizontalScrollBar()->maximum(), 0);
+        const QList<int> before = widths();
+        QVERIFY(before[0] > 280 && before[1] > 280);
+        view.resize(400, 400);
+        QCOMPARE(view.horizontalScrollBar()->maximum(), 0);
+        QVERIFY(widths()[0] < 200);
+        view.resize(700, 400);
+        QCOMPARE(widths(), before);
+
+        view.setPage(u"| Name | Picture |\n|---|---|\n| Some text about it | ![](600.png) |\n\n> ![](1200.png)\n"_s, dir.path());
+        QCOMPARE(view.horizontalScrollBar()->maximum(), 0);
+        QVERIFY2(widths()[0] > 450 && widths()[1] > 600, qPrintable(u"%1 %2"_s.arg(widths()[0]).arg(widths()[1])));
+        view.setPage(u"| ![](40.png) | ![](40.png) |\n|---|---|\n| One | Two |\n"_s, dir.path());
+        QCOMPARE(widths(), QList<int>({40, 40}));
+    }
+
     void opens()
     {
         TempHome home;

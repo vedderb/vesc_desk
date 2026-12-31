@@ -48,6 +48,8 @@ namespace {
 constexpr double textSize = 10.5;
 constexpr int widest = 840; // Longer lines are hard to read
 constexpr int margin = 16;
+constexpr int besidePicture = 28; // In a table or a quote, for the lines and the space around it
+constexpr int textColumn = 110; // Room that is left for each column without pictures
 constexpr double tallest = 10000; // Of pictures, as those that are only a line would take all memory at full width
 constexpr int phoneHeight = 640; // Of pictures from phones, which have many pixels
 const QString codeFont = u"Roboto Mono"_s;
@@ -144,6 +146,7 @@ void PageView::setPage(const QString &text, const QString &folder)
     mPage.html.clear();
 
     mPicturePositions.clear();
+    mPictureRoom.clear();
     const bool blocked = blockSignals(true); // Not every step of it is a place that somebody scrolled to
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn); // Tables do not get narrower when it comes later
     setHtml(html);
@@ -356,6 +359,50 @@ void PageView::askFor(const QString &path)
     });
 }
 
+int PageView::pageRoom() const
+{
+    return qMax(50, viewport()->width() - 2 * margin);
+}
+
+// A table gets as wide as the pictures in it, also when that is wider than the page
+void PageView::shareRoom()
+{
+    struct InTable {
+        int picture;
+        const QTextTable *table;
+        int column;
+    };
+    QList<InTable> pictures;
+    QHash<const QTextTable *, QMap<int, int>> largest; // Width of the pictures in each column
+    mPictureRoom.clear(); // So that they have their full size now
+    QTextCursor cursor(document());
+    for (int i = 0; i < mPicturePositions.size(); i++) {
+        if (mPicturePositions[i] < 0) {
+            continue;
+        }
+        cursor.setPosition(mPicturePositions[i]);
+        const QTextTable *table = cursor.currentTable();
+        if (table) {
+            const int column = table->cellAt(cursor).column();
+            pictures.append({i, table, column});
+            largest[table][column] = qMax(largest[table][column], sizeOf(i).width());
+        }
+    }
+    for (const InTable &one : std::as_const(pictures)) {
+        const QMap<int, int> &columns = largest[one.table];
+        int wanted = 0;
+        for (const int width : columns) {
+            wanted += width;
+        }
+        const int texts = one.table->columns() - int(columns.size());
+        const int room = pageRoom() - one.table->columns() * besidePicture - texts * qRound(textColumn * textZoom());
+        if (wanted > room) {
+            constexpr int least = 20;
+            mPictureRoom[one.picture] = qMax(least, int(double(columns[one.column]) * room / wanted));
+        }
+    }
+}
+
 QSize PageView::sizeOf(int index)
 {
     const MarkdownPage::Picture &wanted = mPage.pictures[index];
@@ -369,7 +416,7 @@ QSize PageView::sizeOf(int index)
     if (wanted.width == 0 && file.svg.isEmpty() && shape > 1.5 && shape < 2.5) {
         width = qMin(width, qRound(phoneHeight / shape));
     }
-    width = qBound(1, qRound(qMin(double(width), tallest / shape)), qMax(50, viewport()->width() - 2 * margin));
+    width = qBound(1, qRound(qMin(double(width), tallest / shape)), mPictureRoom.value(index, pageRoom()));
     return QSize(width, qMax(1, qRound(qMin(width * shape, tallest))));
 }
 
@@ -413,6 +460,7 @@ void PageView::placeText()
 
 void PageView::placePictures()
 {
+    shareRoom();
     QTextCursor cursor(document());
     cursor.beginEditBlock();
     for (int i = 0; i < mPicturePositions.size(); i++) {
