@@ -705,7 +705,7 @@ opens a page for the user to read.
 
 ## Build it
 
-It needs Qt 6.8 or later, CMake 3.21 or later, a compiler for C++20 and git.
+It needs Qt 6.8 or later, CMake 3.21 or later (3.25 for Qt 6.12), a compiler for C++20 and git.
 
 ```
 QT_DIR=/opt/Qt/6.12.0/gcc_64 scripts/build.sh --test
