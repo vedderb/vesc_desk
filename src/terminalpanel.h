@@ -151,6 +151,7 @@ private:
     TabBar *mTabs;
     QToolButton *mAdd;
     QToolButton *mAgent;
+    QToolButton *mHelp;
     QToolButton *mReset;
     QString mTab;
     QMap<QString, QString> mInBackground; // Sessions of Claude Code from here that go on by themselves, and the names of their tabs

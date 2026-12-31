@@ -38,6 +38,9 @@
 #include "tools.h"
 #include "toolsdialog.h"
 #include "terminalpanel.h"
+#ifdef HAS_TERMINAL
+#include "terminalhelp.h"
+#endif
 #include "theme.h"
 #include <QComboBox>
 #include <QCursor>
@@ -301,6 +304,17 @@ int main(int argc, char *argv[])
             QTest::qWait(400);
         }
         main.grab().save(to + u"terminal.png"_s);
+#ifdef HAS_TERMINAL
+        for (QToolButton *help : window.findChildren<QToolButton *>()) {
+            if (help->text() == "?"_L1) {
+                help->click();
+                window.findChild<TerminalHelp *>()->resize(660, 1500); // All of it
+                QTest::qWait(300);
+                window.findChild<TerminalHelp *>()->grab().save(to + u"terminal-help.png"_s);
+                window.findChild<TerminalHelp *>()->close();
+            }
+        }
+#endif
         window.viewer()->view()->setFocus();
         window.writeCommand(u"make test"_s, window.model()->repos()[0]->path(), u"Claude"_s, [](const QString &) {});
         QTest::qWait(1500);

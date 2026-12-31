@@ -55,6 +55,7 @@ if(WITH_TERMINAL)
         src/lowerpanel.cpp src/lowerpanel.h
         src/programwindows.cpp src/programwindows.h src/xpra.cpp src/xpra.h
         src/sharedtab.cpp src/sharedtab.h
+        src/terminalhelp.cpp src/terminalhelp.h
         src/terminalpanel.cpp src/terminalpanel.h)
 endif()
 

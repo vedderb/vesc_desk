@@ -24,6 +24,8 @@
 #include "tabbar.h"
 #include "temprepo.h"
 #include "terminal.h"
+#include "terminalhelp.h"
+#include "pageview.h"
 #include "terminalpanel.h"
 #include "agentclient.h"
 #include "tools.h"
@@ -1076,7 +1078,19 @@ private slots:
             QTRY_COMPARE(panel->height(), height);
             panel->reset();
             QCOMPARE(tabs->count(), 2);
+
+            QToolButton *help = nullptr;
+            for (QToolButton *button : panel->findChildren<QToolButton *>()) {
+                help = button->text() == "?"_L1 ? button : help;
+            }
+            QVERIFY(help && help->isVisible());
+            help->click();
+            help->click(); // It is there already
+            QCOMPARE(panel->findChildren<TerminalHelp *>().size(), 1);
+            QVERIFY(panel->findChild<PageView *>()->toPlainText().contains(u"Ctrl+Shift+C"_s));
+            panel->findChild<TerminalHelp *>()->close();
             panel->setOpen(false);
+            QVERIFY(!help->isVisible());
             QTRY_VERIFY(panel->height() < 60);
             panel->removeRepo(&second);
             model.removeRepo(&second);

@@ -171,6 +171,7 @@ private:
     QToolButton *mOnePerRepo;
     QStringList mNotOnePerRepo; // Tabs where a repository has no terminal or several
     QSet<QString> mBrought; // The tabs where that was done. Not again when a connection was lost, as the user can be at the other one then.
+    QToolButton *mHelp;
     QToolButton *mWindowsHelp; // When something is missing
     Commands mProgramCommands{this}; // For programs that have their windows here
     QAction *mProgramText;

@@ -349,7 +349,8 @@ hidden. Each repository has one, **+** or Ctrl+Shift+T adds more, and **One per 
 | Ctrl+Page Up, Ctrl+Page Down | The terminal before or after |
 | Shift with the mouse | Select, when the program uses the mouse itself |
 
-All other keys go to the program, so shortcuts such as Ctrl+P only work outside of the terminal.
+All other keys go to the program, so shortcuts such as Ctrl+P only work outside of the terminal. The **?** beside the terminals has the
+keys, what goes on after a restart, and how terminals and programs with windows work from another computer.
 
 ### Another computer
 
@@ -441,9 +442,12 @@ that can be reached from the network. RepoWatch does not need it, so the command
 - **The programs go on** when the connection is lost and when RepoWatch is restarted, and their windows come back after that. When
   RepoWatch is closed on the work computer they are closed with it, after a question with the titles of the windows.
 - **Some programs only run once**, such as Nautilus and most browsers. When one is open on the work computer already, the new window
-  opens there. `dbus-run-session nautilus` starts one of its own.
+  opens there. `nautilus -q; nautilus` ends that one first, with its windows. To look at files, the Nautilus on the computer where
+  you sit is simpler: press Ctrl+L there and write `sftp://name@computer/`, as for SSH.
 - **Graphics are drawn by the processor** of the work computer. That is fine for VESC Tool and for a small board in KiCad,
-  where the 3D viewer is slower, but not for games or large 3D models.
+  where the 3D viewer is slower, but not for games or large 3D models. For those you can install [VirtualGL](https://virtualgl.org) on
+  the work computer and start the program with `vglrun -d egl0 <program>`, which uses its graphics card. RepoWatch has nothing to do
+  with that. VESC Tool was slower with it in a large window, large models were not measured, and a Flatpak or a Snap may not work with it.
 - **Memory:** about 350 MB on the work computer and 250 MB on the other one while it is used. Within a minute after the last
   program and terminal that use it are closed, that is given back.
 

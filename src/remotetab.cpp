@@ -36,6 +36,7 @@
 #include "symbols.h"
 #include "tabbar.h"
 #include "terminal.h"
+#include "terminalhelp.h"
 #include "theme.h"
 #include "workspace.h"
 #include <QApplication>
@@ -147,6 +148,7 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     mAdd = new QToolButton;
     mAdd->setText(u"+"_s);
     mAdd->setToolTip(tr("Another terminal in the folder of this one (Ctrl+Shift+T)"));
+    mHelp = TerminalHelp::makeButton();
     mWindowsHelp = new QToolButton;
     mWindowsHelp->setIcon(symbolIcon(u"window"_s));
     mWindowsHelp->setAccessibleName(tr("Windows of Programs"));
@@ -157,6 +159,7 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     mSummary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     mLower->bar()->addWidget(mTabs);
     mLower->bar()->addWidget(mAdd);
+    mLower->bar()->addWidget(mHelp);
     mLower->bar()->addWidget(mWindowsHelp);
     mLower->bar()->addWidget(mSummary, 1);
     mLower->bar()->addStretch();
@@ -427,6 +430,7 @@ void RemoteTab::showState(const QString &text, bool canConnect)
     mState->setToolTip(plainTip(text));
     mConnect->setVisible(canConnect);
     mAdd->setVisible(mLower->isOpen());
+    mHelp->setVisible(mLower->isOpen());
     mAdd->setEnabled(mLink);
     mAddPlace->setEnabled(mLink);
 }
@@ -1311,6 +1315,7 @@ void RemoteTab::showTerminals(bool shown, bool byUser)
     const bool wasOpen = mLower->isOpen(), hadFocus = hasKeyboard();
     mLower->showTerminals(shown);
     mAdd->setVisible(shown);
+    mHelp->setVisible(shown);
     fillTabs();
     bringWindows();
     showHint();

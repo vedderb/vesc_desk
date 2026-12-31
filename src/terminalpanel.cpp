@@ -30,6 +30,7 @@
 #include "symbols.h"
 #include "tabbar.h"
 #include "terminal.h"
+#include "terminalhelp.h"
 #include "theme.h"
 #include "tools.h"
 #include <QDesktopServices>
@@ -94,6 +95,7 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : LowerPan
     mAgent->setIcon(symbolIcon(u"agent"_s));
     mAgent->setAccessibleName(tr("Start an Agent"));
     mAgent->setToolTip(tr("Start Claude or Codex in the folder of this terminal, here or in a chat. It knows how to show you things in this window, and Agents is turned on for it."));
+    mHelp = TerminalHelp::makeButton();
     mReset = new QToolButton;
     mReset->setText(tr("One per Repository"));
     mReset->setToolTip(tr("Close the other terminals, so that each repository has one. Chats stay as they are."));
@@ -101,6 +103,7 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : LowerPan
     bar()->addWidget(mTabs);
     bar()->addWidget(mAdd);
     bar()->addWidget(mAgent);
+    bar()->addWidget(mHelp);
     bar()->addWidget(mSummary, 1);
     bar()->addStretch();
     bar()->addWidget(keepWidth(mReset));
@@ -563,6 +566,7 @@ void TerminalPanel::updatePages()
     mTabs->setVisible(isOpen());
     mAdd->setVisible(isOpen());
     mAgent->setVisible(isOpen());
+    mHelp->setVisible(isOpen());
     mReset->setVisible(isOpen() && !isOnePerRepo());
     if (isDifferent) {
         emit programsChanged();
