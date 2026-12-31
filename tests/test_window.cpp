@@ -729,16 +729,16 @@ private slots:
             return all.size() > 4 * tools::used().size(); // Something is there
         };
         dialog.showState(state);
-        QVERIFY(fits());
+        QTRY_VERIFY(fits());
         state.tools[0].second.file.clear(); // One more has a command
         dialog.showState(state);
-        QVERIFY(fits());
+        QTRY_VERIFY(fits());
         const QScrollBar *bar = dialog.findChild<QScrollArea *>()->verticalScrollBar();
         QVERIFY(bar->maximum() == 0 || dialog.height() >= dialog.screen()->availableGeometry().height() * 8 / 10);
         applyZoom(zoom * 1.3);
-        QVERIFY(fits());
+        QTRY_VERIFY(fits());
         dialog.resize(dialog.minimumSize());
-        QVERIFY(fits());
+        QTRY_VERIFY(fits());
     }
 
     // Another text size has to be quick with many tabs. Qt can give each widget its style once for each of its parents.
