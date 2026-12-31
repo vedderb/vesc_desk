@@ -23,6 +23,7 @@
 #include "config.h"
 #include "markdownedit.h"
 #include "dialogs.h"
+#include "findbar.h"
 #include "menus.h"
 #include "pageview.h"
 #include "placelabel.h"
@@ -40,13 +41,11 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
 #include <QMimeDatabase>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QScrollBar>
-#include <QShortcut>
 #include <QTextBlock>
 #include <QTextDocumentFragment>
 #include <QToolButton>
@@ -140,7 +139,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent, const std::shared_pt
     makeBar();
     layout->addWidget(mChangedBar);
     layout->addWidget(mSplitter, 1);
-    layout->addWidget(mFindBar);
+    layout->addWidget(mFind);
     makeCommands();
 
     connect(mView, &PageView::linkClicked, this, &PageTab::follow);
@@ -352,29 +351,11 @@ void PageTab::makeBar()
     connect(mLoadIt, &QPushButton::clicked, this, [this]() { act(Load); });
     connect(mKeepMine, &QPushButton::clicked, this, [this]() { act(KeepMine); });
 
-    mFindBar = new QWidget;
-    auto *findLayout = new QHBoxLayout(mFindBar);
-    findLayout->setContentsMargins(4, 2, 4, 2);
-    mFindText = new QLineEdit;
-    mFindText->setPlaceholderText(tr("Find"));
-    mFindText->setClearButtonEnabled(true);
-    auto *previous = makeArrow(Qt::UpArrow, tr("Previous (Shift+Enter)"));
-    auto *next = makeArrow(Qt::DownArrow, tr("Next (Enter)"));
-    findLayout->addWidget(mFindText);
-    findLayout->addWidget(previous);
-    findLayout->addWidget(next);
-    mFindBar->hide();
-    connect(previous, &QToolButton::clicked, this, [this]() { find(true); });
-    connect(next, &QToolButton::clicked, this, [this]() { find(false); });
-    connect(mFindText, &QLineEdit::returnPressed, this, [this]() {
-        find(QApplication::keyboardModifiers() & Qt::ShiftModifier);
+    mFind = new FindBar;
+    connect(mFind, &FindBar::wanted, this, [this](const QString &text, bool backward) {
+        mFind->setFound(mMode == Read ? findAround(mView, text, backward) : findAround(mEdit, text, backward));
     });
-    auto *escape = new QShortcut(Qt::Key_Escape, mFindBar);
-    escape->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(escape, &QShortcut::activated, this, [this]() {
-        mFindBar->hide();
-        (mMode == Read ? static_cast<QWidget *>(mView) : mEdit)->setFocus();
-    });
+    connect(mFind, &FindBar::closed, this, [this]() { (mMode == Read ? static_cast<QWidget *>(mView) : mEdit)->setFocus(); });
 }
 
 void PageTab::makeCommands()
@@ -1120,35 +1101,5 @@ void PageTab::visit(int step)
 
 void PageTab::startFind()
 {
-    const QString selected = (mMode == Read ? mView->textCursor() : mEdit->textCursor()).selectedText();
-    if (!selected.isEmpty() && !selected.contains(QChar::ParagraphSeparator)) {
-        mFindText->setText(selected);
-    }
-    mFindBar->show();
-    mFindText->setFocus();
-    mFindText->selectAll();
-}
-
-void PageTab::find(bool backward)
-{
-    const QString text = mFindText->text();
-    if (text.isEmpty()) {
-        return;
-    }
-    const QTextDocument::FindFlags flags = backward ? QTextDocument::FindBackward : QTextDocument::FindFlags();
-    auto findIn = [&](auto *where) {
-        if (where->find(text, flags)) {
-            return true;
-        }
-        // Go on from the other end
-        const QTextCursor before = where->textCursor();
-        where->moveCursor(backward ? QTextCursor::End : QTextCursor::Start);
-        if (where->find(text, flags)) {
-            return true;
-        }
-        where->setTextCursor(before);
-        return false;
-    };
-    const bool found = mMode == Read ? findIn(mView) : findIn(mEdit);
-    setStyleProperty(mFindText, "missing", !found);
+    mFind->open((mMode == Read ? mView->textCursor() : mEdit->textCursor()).selectedText());
 }

@@ -32,9 +32,9 @@
 class CommentBox;
 class DiffPanes;
 class DiffView;
+class FindBar;
 class QMenu;
 class QCheckBox;
-class QLineEdit;
 class QPushButton;
 class QTabBar;
 class PlaceLabel;
@@ -90,8 +90,8 @@ public:
     void startComment(); // On the selected lines
     void editComment(int index);
 
-    void goBack();
-    void goForward();
+    void goBack() { goInHistory(-1); }
+    void goForward() { goInHistory(1); }
     bool canGoBack() const { return findHistory(-1) >= 0; }
     bool canGoForward() const { return findHistory(1) >= 0; }
     void changeTab(int step);
@@ -121,7 +121,10 @@ signals:
     void sessionChanged(); // Something in it that the others do not tell
 
 private:
+    void makeTabBar();
+    QLayout *makeBar(); // With the place and the buttons for it
     int findHistory(int step) const;
+    void goInHistory(int step);
     void addToHistory(const Location &location, bool follow);
     void saveTop();
     void load(); // Another location is shown
@@ -133,7 +136,6 @@ private:
     void updateSymbols();
     void reloadHere(); // Another way to show the same, at the same line
     void showSides(); // How they can be shown
-    void find(bool backward);
     void startDiff();
     void showMore(const ShownLines &lines); // Around the changes
     void diffDone(int target, const Diff &diff);
@@ -152,8 +154,7 @@ private:
     Sides mMarkdownSides = Sides::One;
     DiffPanes *mPanes;
     DiffView *mView; // Of the panes
-    QWidget *mFindBar;
-    QLineEdit *mFindText;
+    FindBar *mFind;
 
     QList<Tab> mTabs; // As in the tab bar
     int mCurrent = -1;

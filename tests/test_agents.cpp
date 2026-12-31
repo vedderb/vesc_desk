@@ -216,9 +216,9 @@ private slots:
         QVERIFY(shell(program(u"type touch made"_s)).err.contains(u"one argument"_s));
         const Output wrong = shell(program(u"type \"$(printf 'touch made\\nls')\""_s));
         QCOMPARE(wrong.code, 1);
-        QVERIFY(wrong.err.contains(u"U+000A"_s));
         const Output output = shell(program(u"type 'touch made'"_s));
 #ifdef HAS_TERMINAL
+        QVERIFY(wrong.err.contains(u"U+000A"_s));
         QCOMPARE(output.err, QString());
         QCOMPARE(output.code, 0);
         QVERIFY(output.out.contains(u"only the user can run it"_s));

@@ -23,6 +23,7 @@
 #include "config.h"
 #include "dialogs.h"
 #include "diffpanes.h"
+#include "findbar.h"
 #include "menus.h"
 #include "pageview.h"
 #include "symbols.h"
@@ -42,7 +43,6 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QScrollBar>
-#include <QShortcut>
 #include <QTabBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -60,6 +60,71 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     setObjectName(u"page"_s);
     setAttribute(Qt::WA_StyledBackground);
 
+    makeTabBar();
+    mPanes = new DiffPanes;
+    mView = mPanes->now();
+    connect(mPanes, &DiffPanes::linkClicked, this, &Viewer::openLink);
+
+    mCommentBox = new CommentBox(this);
+
+    mFind = new FindBar;
+
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(mTabBar);
+    layout->addLayout(makeBar());
+    layout->addWidget(mPanes, 1);
+    layout->addWidget(mFind);
+
+    connect(mView->verticalScrollBar(), &QScrollBar::valueChanged, this, &Viewer::sessionChanged);
+    connect(mFind, &FindBar::textChanged, this, &Viewer::sessionChanged);
+
+    connect(mPanes, &DiffPanes::backPressed, this, &Viewer::goBack);
+    connect(mPanes, &DiffPanes::forwardPressed, this, &Viewer::goForward);
+    connect(mPanes, &DiffPanes::userMoved, this, &Viewer::userMoved);
+    connect(mPanes, &DiffPanes::moreWanted, this, &Viewer::showMore);
+    connect(mPanes, &DiffPanes::commentWanted, this, &Viewer::startComment);
+    connect(mPanes, &DiffPanes::viewMoved, this, [this]() {
+        if (mCommentBox->isVisible() && mEdited < 0) {
+            const DiffView *view = selectedView();
+            mCommentBox->place(view->selection().rect.translated(view->mapTo(this, QPoint())));
+        }
+    });
+    connect(mCommentBox, &CommentBox::done, this, [this]() {
+        if (mEdited >= 0 && mEdited < mComments.size()) {
+            mComments[mEdited] = mCommentBox->comment();
+        } else {
+            mComments.append(mCommentBox->comment());
+            ActionLog::add(u"comment"_s, {{u"file"_s, mComments.last().location.path}, {u"line"_s, mComments.last().location.firstLine}});
+        }
+        mEdited = -1;
+        setComments(mComments);
+        mView->setFocus();
+    });
+    connect(mCommentBox, &CommentBox::closed, this, [this]() {
+        mEdited = -1;
+        mView->setFocus();
+    });
+
+    connect(mFind, &FindBar::wanted, this, [this](const QString &text, bool backward) {
+        emit userMoved();
+        mFind->setFound(mPanes->find(text, backward));
+    });
+    connect(mFind, &FindBar::closed, mView, qOverload<>(&QWidget::setFocus));
+
+    mSlow.setSingleShot(true);
+    mSlow.setInterval(300);
+    connect(&mSlow, &QTimer::timeout, this, [this]() {
+        mPanes->clearDiff(tr("Reading…"));
+        mTargetInView = -1;
+    });
+    updateSymbols();
+    updateHeader();
+}
+
+void Viewer::makeTabBar()
+{
     mTabBar = new TabBar;
     mTabBar->setDocumentMode(true);
     mTabBar->setExpanding(false);
@@ -71,99 +136,6 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     mTabBar->setContextMenuPolicy(Qt::CustomContextMenu);
     mTabBar->setIconSize(QSize(10, 10));
     mTabBar->hide();
-
-    auto makeArrow = [this](Qt::ArrowType arrow, const QString &tip) {
-        auto *button = new QToolButton;
-        button->setArrowType(arrow);
-        button->setAutoRaise(true);
-        button->setToolTip(tip);
-        connect(button, &QToolButton::clicked, this, [tip]() { ActionLog::add(u"command"_s, {{u"name"_s, tip}}); });
-        return button;
-    };
-    mBack = makeArrow(Qt::LeftArrow, tr("Back (Alt+Left)"));
-    mForward = makeArrow(Qt::RightArrow, tr("Forward (Alt+Right)"));
-
-    mPlace = new PlaceLabel;
-    mWholeFile = new QCheckBox(tr("Whole File"));
-    mWholeFile->setToolTip(tr("The file as it is and not only its changes, with a green line at what is new or changed (Ctrl+D)"));
-    mWholeFile->setFocusPolicy(Qt::NoFocus);
-    mPage = new QPushButton(tr("Page"));
-    mPage->setToolTip(tr("Opens this Markdown file in a tab, to read it as a page or to edit it"));
-    mPage->setFocusPolicy(Qt::NoFocus);
-    mPicture = new QCheckBox(tr("Picture"));
-    mPicture->setToolTip(tr("Show this drawing as a picture, or else as its text"));
-    mPicture->setFocusPolicy(Qt::NoFocus);
-    connect(mPicture, &QCheckBox::clicked, this, [this](bool on) {
-        settings().setValue("drawings"_L1, on);
-        Location &location = mTabs[mCurrent].location;
-        if (on) { // Not at a line of it any more
-            location.firstLine = location.lastLine = 0;
-        }
-        load();
-    });
-    connect(mPage, &QPushButton::clicked, this, [this]() { emit pageWanted(current().repo->path() + u'/' + current().path); });
-    mFolder = new QPushButton;
-    mFolder->setObjectName(u"folder"_s);
-    mFolder->setToolTip(tr("Click to see only one folder of the repository. The lists and all changes then only have what is in it.\n"
-                           "For a folder further down, right-click a file that is in it."));
-    mFolder->setFocusPolicy(Qt::NoFocus);
-    connect(mFolder, &QPushButton::clicked, this, [this]() {
-        auto *menu = makeMenu(this);
-        addFolders(menu, current().repo);
-        popupBelow(menu, mFolder);
-    });
-    mSidesButton = new QPushButton;
-    mSidesButton->setObjectName(u"sides"_s);
-    mSidesButton->setCheckable(true); // Only to show that it is on
-    mSidesButton->setAccessibleName(tr("Side by Side"));
-    mSidesButton->setToolTip(tr("Show the text as it was before beside the one that is there now, or both in one text.\n"
-                                "Ctrl+Shift+D switches between one text and side by side."));
-    mSidesButton->setFocusPolicy(Qt::NoFocus);
-    mPanes = new DiffPanes;
-    mView = mPanes->now();
-    connect(mPanes, &DiffPanes::linkClicked, this, &Viewer::openLink);
-
-    mCommentBox = new CommentBox(this);
-
-    mFindBar = new QWidget;
-    auto *findLayout = new QHBoxLayout(mFindBar);
-    findLayout->setContentsMargins(4, 2, 4, 2);
-    mFindText = new QLineEdit;
-    mFindText->setPlaceholderText(tr("Find"));
-    mFindText->setClearButtonEnabled(true);
-    auto *previous = makeArrow(Qt::UpArrow, tr("Previous (Shift+Enter)"));
-    auto *next = makeArrow(Qt::DownArrow, tr("Next (Enter)"));
-    findLayout->addWidget(mFindText);
-    findLayout->addWidget(previous);
-    findLayout->addWidget(next);
-    mFindBar->hide();
-
-    auto *ask = new QPushButton(tr("Ask…"));
-    ask->setToolTip(tr("Write to an agent what you want, and send it with what is open or selected (Ctrl+Return)"));
-    ask->setFocusPolicy(Qt::NoFocus);
-    connect(ask, &QPushButton::clicked, this, &Viewer::askClicked);
-    auto *bar = new QHBoxLayout;
-    bar->setContentsMargins(3, 2, 4, 2);
-    bar->setSpacing(3);
-    bar->addWidget(mBack);
-    bar->addWidget(mForward);
-    bar->addSpacing(3);
-    bar->addWidget(mPlace, 1);
-    bar->addWidget(mPage);
-    bar->addWidget(mPicture);
-    bar->addSpacing(3);
-    bar->addWidget(mWholeFile);
-    bar->addSpacing(3);
-    bar->addWidget(mSidesButton);
-    bar->addWidget(mFolder);
-    bar->addWidget(ask);
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
-    layout->addWidget(mTabBar);
-    layout->addLayout(bar);
-    layout->addWidget(mPanes, 1);
-    layout->addWidget(mFindBar);
 
     connect(mTabBar, &QTabBar::currentChanged, this, [this](int index) {
         if (!mUpdatingTabs && index >= 0) {
@@ -211,62 +183,82 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
         });
         menu->popup(mTabBar->mapToGlobal(pos));
     });
+}
 
-    connect(mView->verticalScrollBar(), &QScrollBar::valueChanged, this, &Viewer::sessionChanged);
-    connect(mFindText, &QLineEdit::textChanged, this, &Viewer::sessionChanged);
+QLayout *Viewer::makeBar()
+{
+    auto makeArrow = [this](Qt::ArrowType arrow, const QString &tip) {
+        auto *button = new QToolButton;
+        button->setArrowType(arrow);
+        button->setAutoRaise(true);
+        button->setToolTip(tip);
+        connect(button, &QToolButton::clicked, this, [tip]() { ActionLog::add(u"command"_s, {{u"name"_s, tip}}); });
+        return button;
+    };
+    mBack = makeArrow(Qt::LeftArrow, tr("Back (Alt+Left)"));
+    mForward = makeArrow(Qt::RightArrow, tr("Forward (Alt+Right)"));
 
+    mPlace = new PlaceLabel;
+    mWholeFile = new QCheckBox(tr("Whole File"));
+    mWholeFile->setToolTip(tr("The file as it is and not only its changes, with a green line at what is new or changed (Ctrl+D)"));
+    mWholeFile->setFocusPolicy(Qt::NoFocus);
+    mPage = new QPushButton(tr("Page"));
+    mPage->setToolTip(tr("Opens this Markdown file in a tab, to read it as a page or to edit it"));
+    mPage->setFocusPolicy(Qt::NoFocus);
+    mPicture = new QCheckBox(tr("Picture"));
+    mPicture->setToolTip(tr("Show this drawing as a picture, or else as its text"));
+    mPicture->setFocusPolicy(Qt::NoFocus);
+    connect(mPicture, &QCheckBox::clicked, this, [this](bool on) {
+        settings().setValue("drawings"_L1, on);
+        Location &location = mTabs[mCurrent].location;
+        if (on) { // Not at a line of it any more
+            location.firstLine = location.lastLine = 0;
+        }
+        load();
+    });
+    connect(mPage, &QPushButton::clicked, this, [this]() { emit pageWanted(current().repo->path() + u'/' + current().path); });
+    mFolder = new QPushButton;
+    mFolder->setObjectName(u"folder"_s);
+    mFolder->setToolTip(tr("Click to see only one folder of the repository. The lists and all changes then only have what is in it.\n"
+                           "For a folder further down, right-click a file that is in it."));
+    mFolder->setFocusPolicy(Qt::NoFocus);
+    connect(mFolder, &QPushButton::clicked, this, [this]() {
+        auto *menu = makeMenu(this);
+        addFolders(menu, current().repo);
+        popupBelow(menu, mFolder);
+    });
+    mSidesButton = new QPushButton;
+    mSidesButton->setObjectName(u"sides"_s);
+    mSidesButton->setCheckable(true); // Only to show that it is on
+    mSidesButton->setAccessibleName(tr("Side by Side"));
+    mSidesButton->setToolTip(tr("Show the text as it was before beside the one that is there now, or both in one text.\n"
+                                "Ctrl+Shift+D switches between one text and side by side."));
+    mSidesButton->setFocusPolicy(Qt::NoFocus);
+
+    auto *ask = new QPushButton(tr("Ask…"));
+    ask->setToolTip(tr("Write to an agent what you want, and send it with what is open or selected (Ctrl+Return)"));
+    ask->setFocusPolicy(Qt::NoFocus);
+    connect(ask, &QPushButton::clicked, this, &Viewer::askClicked);
+    auto *bar = new QHBoxLayout;
+    bar->setContentsMargins(3, 2, 4, 2);
+    bar->setSpacing(3);
+    bar->addWidget(mBack);
+    bar->addWidget(mForward);
+    bar->addSpacing(3);
+    bar->addWidget(mPlace, 1);
+    bar->addWidget(mPage);
+    bar->addWidget(mPicture);
+    bar->addSpacing(3);
+    bar->addWidget(mWholeFile);
+    bar->addSpacing(3);
+    bar->addWidget(mSidesButton);
+    bar->addWidget(mFolder);
+    bar->addWidget(ask);
     connect(mBack, &QToolButton::clicked, this, &Viewer::goBack);
     connect(mForward, &QToolButton::clicked, this, &Viewer::goForward);
-    connect(mPanes, &DiffPanes::backPressed, this, &Viewer::goBack);
-    connect(mPanes, &DiffPanes::forwardPressed, this, &Viewer::goForward);
-    connect(mPanes, &DiffPanes::userMoved, this, &Viewer::userMoved);
     connect(mWholeFile, &QCheckBox::clicked, this, &Viewer::toggleWholeFile);
     connect(mSidesButton, &QPushButton::clicked, this, &Viewer::showSides);
-
-    connect(mPanes, &DiffPanes::moreWanted, this, &Viewer::showMore);
-    connect(mPanes, &DiffPanes::commentWanted, this, &Viewer::startComment);
-    connect(mPanes, &DiffPanes::viewMoved, this, [this]() {
-        if (mCommentBox->isVisible() && mEdited < 0) {
-            const DiffView *view = selectedView();
-            mCommentBox->place(view->selection().rect.translated(view->mapTo(this, QPoint())));
-        }
-    });
-    connect(mCommentBox, &CommentBox::done, this, [this]() {
-        if (mEdited >= 0 && mEdited < mComments.size()) {
-            mComments[mEdited] = mCommentBox->comment();
-        } else {
-            mComments.append(mCommentBox->comment());
-            ActionLog::add(u"comment"_s, {{u"file"_s, mComments.last().location.path}, {u"line"_s, mComments.last().location.firstLine}});
-        }
-        mEdited = -1;
-        setComments(mComments);
-        mView->setFocus();
-    });
-    connect(mCommentBox, &CommentBox::closed, this, [this]() {
-        mEdited = -1;
-        mView->setFocus();
-    });
-
-    connect(mFindText, &QLineEdit::returnPressed, this, [this]() {
-        find(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier);
-    });
-    connect(previous, &QToolButton::clicked, this, [this]() { find(true); });
-    connect(next, &QToolButton::clicked, this, [this]() { find(false); });
-    auto *escape = new QShortcut(Qt::Key_Escape, mFindText);
-    escape->setContext(Qt::WidgetShortcut);
-    connect(escape, &QShortcut::activated, this, [this]() {
-        mFindBar->hide();
-        mView->setFocus();
-    });
-
-    mSlow.setSingleShot(true);
-    mSlow.setInterval(300);
-    connect(&mSlow, &QTimer::timeout, this, [this]() {
-        mPanes->clearDiff(tr("Reading…"));
-        mTargetInView = -1;
-    });
-    updateSymbols();
-    updateHeader();
+    return bar;
 }
 
 Viewer::~Viewer()
@@ -308,7 +300,7 @@ QList<Location> Viewer::keptTabs() const
 
 Viewer::Session Viewer::session() const
 {
-    Session session{mTabs, mCurrent, mHistory, mHistoryIndex, mFindText->text(), !mFindBar->isHidden()};
+    Session session{mTabs, mCurrent, mHistory, mHistoryIndex, mFind->text(), !mFind->isHidden()};
     if (mCurrent >= 0) {
         session.tabs[mCurrent].location = current();
         if (mHistoryIndex >= 0 && mHistory[mHistoryIndex].isSamePlace(mTabs[mCurrent].location)) {
@@ -333,8 +325,8 @@ void Viewer::takeOver(const Session &session)
     mHistory = session.history;
     mHistoryIndex = std::clamp(session.historyIndex, -1, int(mHistory.size()) - 1);
     mLastWasFollow = false;
-    mFindText->setText(session.findText);
-    mFindBar->setVisible(session.findOpen);
+    mFind->setText(session.findText);
+    mFind->setVisible(session.findOpen);
     updateTabs();
     const Location now = mCurrent >= 0 ? mTabs[mCurrent].location : Location();
     if (!now.repo || !now.isSamePlace(before)) {
@@ -429,28 +421,16 @@ int Viewer::findHistory(int step) const
     return index >= 0 && index < mHistory.size() ? index : -1;
 }
 
-void Viewer::goBack()
+void Viewer::goInHistory(int step)
 {
     emit userMoved();
-    const int index = findHistory(-1);
+    const int index = findHistory(step);
     if (index >= 0) {
         saveTop();
         mHistoryIndex = index;
         mLastWasFollow = false;
         open(mHistory[index]);
-        }
-}
-
-void Viewer::goForward()
-{
-    emit userMoved();
-    const int index = findHistory(1);
-    if (index >= 0) {
-        saveTop();
-        mHistoryIndex = index;
-        mLastWasFollow = false;
-        open(mHistory[index]);
-        }
+    }
 }
 
 void Viewer::changeTab(int step)
@@ -532,7 +512,7 @@ void Viewer::updateTabs()
         for (int j = 0; j < mTabs.size(); j++) {
             for (; i != j && level < 2 && name(mTabs[j].location, level) == name(location, level); level++) {}
         }
-        mTabBar->setTabText(i, name(location, level).replace(u'&', "&&"_L1));
+        mTabBar->setTabText(i, buttonText(name(location, level)));
         mTabBar->setTabIcon(i, colorIcon(location.repo->color()));
         mTabBar->setTabTextColor(i, mTabs[i].kept || i == mCurrent ? QColor() : colors().muted);
         mTabBar->setTabToolTip(i, plainTip((location.path.isEmpty() ? tr("All changes") : location.path) + u'\n'
@@ -584,7 +564,7 @@ void Viewer::updateHeader()
 
     constexpr int maxWidth = 160;
     const QString shown = mFolder->fontMetrics().elidedText(repo->compare().folder, Qt::ElideMiddle, qRound(maxWidth * textZoom()));
-    mFolder->setText(shown.isEmpty() ? tr("All Folders") : QString(shown).replace(u'&', "&&"_L1));
+    mFolder->setText(shown.isEmpty() ? tr("All Folders") : buttonText(shown));
 }
 
 void Viewer::toggleWholeFile()
@@ -689,23 +669,7 @@ void Viewer::updateSymbols()
 
 void Viewer::startFind()
 {
-    const QString selected = selectedView()->selectedText();
-    if (!selected.isEmpty() && !selected.contains(QChar::ParagraphSeparator)) {
-        mFindText->setText(selected);
-    }
-    mFindBar->show();
-    mFindText->setFocus();
-    mFindText->selectAll();
-}
-
-void Viewer::find(bool backward)
-{
-    const QString text = mFindText->text();
-    if (text.isEmpty()) {
-        return;
-    }
-    emit userMoved();
-    setStyleProperty(mFindText, "missing", !mPanes->find(text, backward));
+    mFind->open(selectedView()->selectedText());
 }
 
 void Viewer::scrollToChange(const QString &path)
@@ -1048,7 +1012,7 @@ void Viewer::addFolders(QMenu *menu, Repo *repo)
     add(tr("All Folders"), QString());
     for (const QString &folder : std::as_const(folders)) {
         const int count = counts.value(folder);
-        add(QString(folder).replace(u'&', "&&"_L1) + (count > 0 ? u'\t' + QString::number(count) : QString()), folder);
+        add(buttonText(folder) + (count > 0 ? u'\t' + QString::number(count) : QString()), folder);
     }
     menu->addActions(choices->actions());
 }
@@ -1071,7 +1035,7 @@ void Viewer::addBases(QMenu *menu, Repo *shown, const QList<Branch> &branches)
     const auto showOther = [others, repo = QPointer<Repo>(shown)]() { // Which one it is can be seen without opening it
         const QString base = repo && repo->compare().wholeBranch ? repo->compare().base : QString();
         others->setTitle(base.isEmpty() ? tr("Another Branch")
-                                        : tr("Another Branch: %1").arg(base.size() > 30 ? base.left(30) + u'…' : base).replace(u'&', "&&"_L1));
+                                        : buttonText(tr("Another Branch: %1").arg(base.size() > 30 ? base.left(30) + u'…' : base)));
     };
     showOther();
     auto *direct = new QAction(tr("Also What Is New in the Other One"), menu);
@@ -1095,7 +1059,7 @@ void Viewer::addBases(QMenu *menu, Repo *shown, const QList<Branch> &branches)
     int count = 0;
     for (const Branch &other : branches) {
         if (other.name != branch && count++ < maxBranches) {
-            add(others, QString(other.name).replace(u'&', "&&"_L1) + u'\t' + ageText(other.changed), true, other.name, QString());
+            add(others, buttonText(other.name) + u'\t' + ageText(other.changed), true, other.name, QString());
         }
     }
     others->addSeparator();

@@ -20,6 +20,7 @@
 #include "diff.h"
 #include "search.h"
 #include "temprepo.h"
+#include <QElapsedTimer>
 #include <QDirIterator>
 #include <QRegularExpression>
 
@@ -398,6 +399,37 @@ private slots:
         Diff all = readDiff({repo.path, state.against, state.files, true});
         QVERIFY(all.lines.size() < 20);
         QVERIFY(text(all).contains(u"+b"_s)); // The small one is still there
+
+        // Nothing says that more is hidden after a file that is cut
+        repo.write(u"generated.txt"_s, numbered(1, 100000));
+        repo.commit();
+        repo.write(u"generated.txt"_s, "new\n" + numbered(2, 99999) + "new\n");
+        state = read(repo, false);
+        QVERIFY(diff(repo, state, u"generated.txt"_s).lines.last().kind != DiffLine::Info);
+        repo.write(u"generated.txt"_s, numbered(100001, 160000) + numbered(1, 100000));
+        state = read(repo, false);
+        one = diff(repo, state, u"generated.txt"_s);
+        QCOMPARE(one.lines.last().kind, DiffLine::Info);
+
+        // Two long texts that have nothing in common are quick too
+        QElapsedTimer timer;
+        timer.start();
+        one = diffOf(QString::fromUtf8(numbered(1, 20000)), QString::fromUtf8(numbered(20001, 40000)), u"a.txt"_s, 0);
+        QCOMPARE(one.added + one.removed, 40000);
+        QVERIFY2(timer.elapsed() < 3000, qPrintable(QString::number(timer.elapsed())));
+    }
+
+    // The name is one line in all of the lists
+    void nameWithLines()
+    {
+        TempRepo repo;
+        repo.commit("Start");
+        const QString name = u"one\ntwo.txt"_s;
+        repo.write(name, "a\n");
+        const RepoState state = read(repo, false);
+        const Diff all = readDiff({repo.path, state.against, state.files, true});
+        QVERIFY(std::none_of(all.lines.cbegin(), all.lines.cend(), [](const DiffLine &line) { return line.text.contains(u'\n'); }));
+        QCOMPARE(std::count_if(all.lines.cbegin(), all.lines.cend(), [&](const DiffLine &line) { return line.kind == DiffLine::File && line.text == inOneLine(name); }), 1);
     }
 
     void manyFiles()

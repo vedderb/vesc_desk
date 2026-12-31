@@ -53,6 +53,11 @@ QString plainTip(const QString &text)
     return Qt::mightBeRichText(text) ? "<span style='white-space: pre-wrap'>"_L1 + text.toHtmlEscaped() + "</span>"_L1 : text;
 }
 
+QString buttonText(QString text)
+{
+    return text.replace(u'&', "&&"_L1);
+}
+
 // Or something that changes how the rest looks
 bool isInvisible(uint character)
 {

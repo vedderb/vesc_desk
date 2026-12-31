@@ -42,6 +42,7 @@ constexpr int maxLinesWholeFile = 200000;
 constexpr qint64 maxBytes = 32 << 20;
 constexpr qint64 maxPageBytes = 2 << 20; // Making a page takes longer than showing its text
 constexpr qint64 maxPictureBytes = 50 << 20;
+constexpr qsizetype maxWrapped = 1000 * 1000; // Characters. Where the lines of a longer text break would take too long.
 constexpr int maxPictureSide = 4000; // As more is not seen on a screen
 constexpr int drawingSide = 2000; // So that a drawing is sharp when it has all of the window
 constexpr qsizetype longestCommand = 20000; // Of the names in one, in characters
@@ -420,7 +421,8 @@ QList<DiffLine> closeLines(const QList<DiffLine> &lines, const QList<ShownLines>
         lastNumber = std::max(lastNumber, line.oldNumber);
         result.append(line);
     }
-    if (isApart && !result.isEmpty() && lines.last().kind != DiffLine::Hunk && lastNumber > 0) {
+    const bool isCut = !lines.isEmpty() && lines.last().kind == DiffLine::Info && lines.last().text != noLineEnd; // It says that itself
+    if (isApart && !isCut && !result.isEmpty() && lines.last().kind != DiffLine::Hunk && lastNumber > 0) {
         const auto last = std::find_if(lines.crbegin(), lines.crend(), [](const DiffLine &line) { return line.oldNumber > 0; });
         DiffLine end;
         end.kind = DiffLine::Hunk;
@@ -438,7 +440,7 @@ void addFile(Diff &diff, const QString &path, QList<DiffLine> lines, bool withHe
     if (withHeader) {
         DiffLine header;
         header.kind = DiffLine::File;
-        header.text = path;
+        header.text = inOneLine(path);
         diff.lines.append(header);
     }
     setLanguage(lines, path);
@@ -566,6 +568,19 @@ void markChanges(QList<DiffLine> &lines, const QList<DiffLine> &changes)
     }
 }
 
+GitResult fileIn(const QString &commit, const QString &file, const DiffRequest &request, qint64 most, const CancelFlag &cancel)
+{
+    return runGit(request.path, {u"show"_s, u"--no-textconv"_s, u"--end-of-options"_s, commit + u':' + file}, cancel, most);
+}
+
+// As it is now. Nothing when it is gone, larger than that or not a normal file.
+std::optional<QByteArray> fileNow(const DiffRequest &request, qint64 most)
+{
+    QFile file(request.path + u'/' + request.file);
+    const QFileInfo info(file);
+    return info.isFile() && !info.isSymLink() && info.size() <= most && file.open(QIODevice::ReadOnly) ? std::optional(file.readAll()) : std::nullopt;
+}
+
 Diff readWholeFile(const DiffRequest &request, const CancelFlag &cancel)
 {
     Diff diff;
@@ -574,8 +589,7 @@ Diff readWholeFile(const DiffRequest &request, const CancelFlag &cancel)
         if (request.commit.isEmpty()) {
             lines = readFile(request.path + u'/' + request.file, DiffLine::Context, maxLinesWholeFile);
         } else {
-            const GitResult result = runGit(request.path, {u"show"_s, u"--no-textconv"_s, u"--end-of-options"_s,
-                                                           request.commit + u':' + request.file}, cancel, maxBytes);
+            const GitResult result = fileIn(request.commit, request.file, request, maxBytes, cancel);
             if (!result.ok) {
                 diff.error = result.error;
                 return diff;
@@ -634,7 +648,7 @@ Picture readPicture(const QByteArray &data, bool drawing)
 void readPictures(Diff &diff, const DiffRequest &request, const CancelFlag &cancel)
 {
     const auto fromGit = [&](const QString &commit, const QString &path) {
-        const GitResult result = runGit(request.path, {u"show"_s, u"--no-textconv"_s, u"--end-of-options"_s, commit + u':' + path}, cancel, maxPictureBytes);
+        const GitResult result = fileIn(commit, path, request, maxPictureBytes, cancel);
         return result.ok && !result.truncated ? readPicture(result.out, isDrawing(path)) : Picture();
     };
     if (!request.commit.isEmpty()) {
@@ -648,10 +662,8 @@ void readPictures(Diff &diff, const DiffRequest &request, const CancelFlag &canc
         if (diff.isPictureChanged && change.status != '?' && !request.against.isEmpty()) {
             diff.pictureBefore = fromGit(request.against, change.oldPath.isEmpty() ? request.file : change.oldPath);
         }
-        QFile file(request.path + u'/' + request.file);
-        const QFileInfo info(file);
-        if (info.isFile() && !info.isSymLink() && info.size() <= maxPictureBytes && file.open(QIODevice::ReadOnly)) {
-            diff.pictureNow = readPicture(file.readAll(), isDrawing(request.file));
+        if (const auto now = fileNow(request, maxPictureBytes)) {
+            diff.pictureNow = readPicture(*now, isDrawing(request.file));
         }
     }
     if (diff.pictureBefore.image.isNull() && diff.pictureNow.image.isNull()) { // The lines say what it is
@@ -662,15 +674,13 @@ void readPictures(Diff &diff, const DiffRequest &request, const CancelFlag &canc
 // Empty when the file is gone or can not be read. The lines beside it say why.
 QString readPage(const DiffRequest &request, const CancelFlag &cancel)
 {
-    if (!request.commit.isEmpty()) {
-        const GitResult result = runGit(request.path, {u"show"_s, u"--no-textconv"_s, u"--end-of-options"_s, request.commit + u':' + request.file},
-                                        cancel, maxPageBytes);
-        return result.ok && !result.truncated ? QString::fromUtf8(result.out) : QString();
+    QByteArray text;
+    if (request.commit.isEmpty()) {
+        text = fileNow(request, maxPageBytes).value_or(QByteArray());
+    } else if (const GitResult result = fileIn(request.commit, request.file, request, maxPageBytes, cancel); result.ok && !result.truncated) {
+        text = result.out;
     }
-    QFile file(request.path + u'/' + request.file);
-    const QFileInfo info(file);
-    const bool isPage = info.isFile() && !info.isSymLink() && info.size() <= maxPageBytes && file.open(QIODevice::ReadOnly);
-    return isPage ? QString::fromUtf8(file.readAll()) : QString();
+    return QString::fromUtf8(text.replace("\r\n", "\n"));
 }
 
 Diff readChanges(const DiffRequest &request, const CancelFlag &cancel);
@@ -877,7 +887,7 @@ QHash<QString, QList<DiffLine>> parseDiff(const QByteArray &data, int maxLines)
             oldName = QString::fromUtf8(unquote(row.mid(row.indexOf(" from ") + 6)));
         } else if (row.startsWith("rename to ") || row.startsWith("copy to ")) {
             name = QString::fromUtf8(unquote(row.mid(row.indexOf(" to ") + 4)));
-            lines.append(infoLine((row.startsWith('r') ? u"Renamed from %1"_s : u"Copied from %1"_s).arg(oldName)));
+            lines.append(infoLine((row.startsWith('r') ? u"Renamed from %1"_s : u"Copied from %1"_s).arg(inOneLine(oldName))));
         } else if (row.startsWith("old mode ")) {
             oldMode = QString::fromUtf8(row.mid(9));
         } else if (row.startsWith("new mode ")) {
@@ -903,6 +913,12 @@ QHash<QString, QList<DiffLine>> parseDiff(const QByteArray &data, int maxLines)
     }
     finish();
     return files;
+}
+
+QString inOneLine(const QString &path)
+{
+    static const QRegularExpression breaks(u"[\\n\\r\\x{2028}\\x{2029}]"_s);
+    return QString(path).replace(breaks, u"␤"_s);
 }
 
 bool isPicture(const QString &path)
@@ -940,7 +956,10 @@ Diff readDiff(const DiffRequest &request, const CancelFlag &cancel)
         }
         const auto isCode = [](const DiffLine &line) { return line.kind <= DiffLine::Removed; };
         const auto isOther = [&isCode](const DiffLine &line) { return isCode(line) && line.language != Language::Markdown; };
-        diff.wrap = std::any_of(diff.lines.cbegin(), diff.lines.cend(), isCode) && std::none_of(diff.lines.cbegin(), diff.lines.cend(), isOther);
+        const qsizetype length = std::accumulate(diff.lines.cbegin(), diff.lines.cend(), qsizetype(0), [](qsizetype sum, const DiffLine &line) {
+            return sum + line.text.size() + 1;
+        });
+        diff.wrap = length <= maxWrapped && std::any_of(diff.lines.cbegin(), diff.lines.cend(), isCode) && std::none_of(diff.lines.cbegin(), diff.lines.cend(), isOther);
     }
     return diff;
 }
@@ -1048,9 +1067,12 @@ Diff diffOf(const QString &before, const QString &now, const QString &name, int 
         all.append(line);
     };
     int old = 0;
+    qsizetype next = -1; // The next line that was there before
     for (int i = 0; i <= newLines.size(); i++) {
         if (i < newLines.size() && same[i] < 0) {
-            const qsizetype next = std::find_if(same.cbegin() + i, same.cbegin() + newLines.size(), [](int line) { return line >= 0; }) - same.cbegin();
+            if (next < i) {
+                next = std::find_if(same.cbegin() + i, same.cbegin() + newLines.size(), [](int line) { return line >= 0; }) - same.cbegin();
+            }
             for (const int end = next < newLines.size() ? same[next] : int(oldLines.size()); old < end; old++) { // Before what replaces them
                 add(DiffLine::Removed, oldLines[old], old, 0);
             }
@@ -1066,20 +1088,22 @@ Diff diffOf(const QString &before, const QString &now, const QString &name, int 
     }
 
     // Only what is near a change
+    Diff diff;
     QList<bool> isNear(all.size(), false);
     for (qsizetype i = 0; i < all.size(); i++) {
         if (all[i].kind != DiffLine::Context) {
+            (all[i].kind == DiffLine::Added ? diff.added : diff.removed)++;
             std::fill(isNear.begin() + qMax(0, i - linesAround), isNear.begin() + qMin(all.size(), i + linesAround + 1), true);
         }
     }
-    Diff diff;
+    const qsizetype lastNear = isNear.lastIndexOf(true);
     for (qsizetype i = 0; i < all.size(); i++) {
         if (diff.lines.size() >= most) {
             diff.lines.append(infoLine(u"The rest is not shown, as it is very long"_s));
             break;
         } else if (isNear[i]) {
             diff.lines.append(all[i]);
-        } else if (i > 0 && isNear[i - 1] && std::find(isNear.cbegin() + i, isNear.cend(), true) != isNear.cend()) {
+        } else if (i > 0 && isNear[i - 1] && i < lastNear) {
             DiffLine hunk;
             hunk.kind = DiffLine::Hunk;
             hunk.text = u"…"_s;

@@ -18,6 +18,7 @@
     */
 
 #include "diffpanes.h"
+#include "findbar.h"
 #include "pageview.h"
 #include "pictureview.h"
 #include "theme.h"
@@ -297,22 +298,8 @@ int DiffPanes::show(const Diff &diff, bool isNew)
 
 bool DiffPanes::find(const QString &text, bool backward)
 {
-    const QTextDocument::FindFlags flags = backward ? QTextDocument::FindBackward : QTextDocument::FindFlags();
-    DiffView *first = active();
-    for (DiffView *view : {first, first == mNow ? mBefore : mNow}) {
-        if (view->isHidden()) {
-            continue;
-        } else if (view->find(text, flags)) {
-            return true;
-        }
-        const QTextCursor before = view->textCursor();
-        view->moveCursor(backward ? QTextCursor::End : QTextCursor::Start);
-        if (view->find(text, flags)) {
-            return true;
-        }
-        view->setTextCursor(before);
-    }
-    return false;
+    DiffView *first = active(), *second = first == mNow ? mBefore : mNow;
+    return (!first->isHidden() && findAround(first, text, backward)) || (!second->isHidden() && findAround(second, text, backward));
 }
 
 void DiffPanes::colorsChanged()

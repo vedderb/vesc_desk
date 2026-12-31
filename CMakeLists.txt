@@ -26,7 +26,8 @@ target_link_libraries(spelling PRIVATE Qt6::Widgets)
 target_compile_definitions(spelling PRIVATE APP_NAME="${PROJECT_NAME}")
 
 # Pseudo terminals are something else on Windows
-if(UNIX)
+option(WITH_TERMINAL "Terminals, chats with agents and other computers" ${UNIX})
+if(WITH_TERMINAL)
     file(GLOB vterm terminal/libvterm/src/*.c)
     add_library(vterm OBJECT ${vterm})
     target_include_directories(vterm PUBLIC terminal/libvterm/include)
@@ -42,7 +43,7 @@ if(UNIX)
         src/chatentries.cpp src/chatentries.h
         src/chatpage.cpp src/chatpage.h
         src/chatpanel.cpp src/chatpanel.h
-        src/remotechat.cpp src/remotechat.h src/browsedialog.cpp src/browsedialog.h
+        src/remotechat.cpp src/remotechat.h
         src/filelink.cpp src/filelink.h
         src/computerload.cpp src/computerload.h src/loadpanel.cpp src/loadpanel.h
         src/nearby.cpp src/nearby.h src/computers.cpp src/computers.h
@@ -88,6 +89,7 @@ add_library(core STATIC
     src/repomodel.cpp src/repomodel.h
     src/filesmodel.cpp src/filesmodel.h
     src/filespanel.cpp src/filespanel.h
+    src/findbar.cpp src/findbar.h
     src/reviewpanel.cpp src/reviewpanel.h
     src/textchanges.cpp src/textchanges.h
     src/diffview.cpp src/diffview.h
@@ -99,6 +101,7 @@ add_library(core STATIC
     src/logpanel.cpp src/logpanel.h
     src/repobox.cpp src/repobox.h
     src/offerdialog.cpp src/offerdialog.h
+    src/browsedialog.cpp src/browsedialog.h
     src/commitdialog.cpp src/commitdialog.h
     src/placespanel.cpp src/placespanel.h
     src/comments.cpp src/comments.h
@@ -116,7 +119,7 @@ add_dependencies(core buildversion)
 set_source_files_properties(${CMAKE_BINARY_DIR}/version.cpp PROPERTIES SKIP_AUTOMOC ON)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Network Qt6::Svg Qt6::Widgets)
-if(UNIX)
+if(WITH_TERMINAL)
     target_include_directories(core PUBLIC terminal/libvterm/include)
     target_compile_definitions(core PUBLIC HAS_TERMINAL)
 endif()
@@ -136,14 +139,19 @@ if(APPLE)
         MACOSX_BUNDLE_GUI_IDENTIFIER com.vesc-project.repowatch MACOSX_BUNDLE_ICON_FILE repowatch.icns)
 endif()
 install(TARGETS ${PROGRAM} BUNDLE DESTINATION . RUNTIME DESTINATION bin)
+set(licenses licenses)
+if(UNIX AND NOT APPLE)
+    set(licenses share/doc/repowatch)
+endif()
+install(FILES LICENSE DESTINATION ${licenses} COMPONENT licenses)
+install(FILES markdown/md4c/LICENSE.md DESTINATION ${licenses} RENAME LICENSE-md4c.md COMPONENT licenses)
+install(FILES terminal/libvterm/LICENSE DESTINATION ${licenses} RENAME LICENSE-libvterm COMPONENT licenses)
+install(FILES spelling/COPYRIGHT DESTINATION ${licenses} RENAME LICENSE-words COMPONENT licenses)
+install(FILES res/fonts/LICENSE.txt DESTINATION ${licenses} RENAME LICENSE-fonts.txt COMPONENT licenses)
 if(UNIX AND NOT APPLE)
     # The package has the libraries in lib. The older kind of path is also used for the libraries that those need.
     set_target_properties(${PROGRAM} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
     target_link_options(${PROGRAM} PRIVATE -Wl,--disable-new-dtags)
-    install(FILES LICENSE DESTINATION share/doc/repowatch)
-    install(FILES markdown/md4c/LICENSE.md DESTINATION share/doc/repowatch RENAME LICENSE-md4c.md)
-    install(FILES terminal/libvterm/LICENSE DESTINATION share/doc/repowatch RENAME LICENSE-libvterm)
-    install(FILES spelling/COPYRIGHT DESTINATION share/doc/repowatch RENAME LICENSE-words)
     install(FILES res/repowatch.desktop DESTINATION share/applications)
     install(FILES res/repowatch.png DESTINATION share/icons/hicolor/256x256/apps)
 endif()
@@ -154,7 +162,7 @@ if(BUILD_TESTING)
     file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/run) # The windows of the tests are not those of the user
     find_package(Qt6 REQUIRED COMPONENTS Test)
     set(tests git log highlight actionlog search reposet live window page agents)
-    if(UNIX)
+    if(WITH_TERMINAL)
         list(APPEND tests terminal chat remote remoterepos remotechat remotepage remotetabs update programwindows)
     endif()
     foreach(test ${tests})
@@ -181,7 +189,7 @@ if(BUILD_TESTING)
     add_dependencies(test_agents ${PROGRAM})
     add_executable(picture tests/picture.cpp tests/temprepo.h) # Makes the pictures in doc
     target_link_libraries(picture PRIVATE core Qt6::Test)
-    if(UNIX)
+    if(WITH_TERMINAL)
         add_executable(xpra tests/fakexpra.cpp) # Instead of the real one
         target_link_libraries(xpra PRIVATE Qt6::Network)
         set_target_properties(xpra PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fake)

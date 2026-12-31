@@ -31,12 +31,12 @@
 #include <optional>
 
 class AskDialog;
+class FindBar;
 class MarkdownEdit;
 class PageView;
 class PlaceLabel;
 class QButtonGroup;
 class QLabel;
-class QLineEdit;
 class QListWidget;
 class QPushButton;
 class SideSplitter;
@@ -133,7 +133,6 @@ private:
     void showBar(const QString &text, const QString &load = QString(), const QString &keep = QString());
     void showMissing();
     void startFind();
-    void find(bool backward);
     void showChanges(); // What another program changed
 
     QSettings mSettings;
@@ -175,8 +174,7 @@ private:
     QListWidget *mOutline;
     MarkdownEdit *mEdit;
     PageView *mView;
-    QWidget *mFindBar;
-    QLineEdit *mFindText;
+    FindBar *mFind;
 
     QFileSystemWatcher mWatcher;
     QTimer mCheckTimer;

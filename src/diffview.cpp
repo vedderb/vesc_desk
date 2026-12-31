@@ -318,7 +318,7 @@ void DiffView::highlightVisible()
     int first = -1, end = 0;
     QTextBlock block = firstVisibleBlock();
     const int rows = viewport()->height() / std::max(1, fontMetrics().height()) + 2;
-    for (int i = 0; i < rows && block.isValid(); i++, block = block.next()) {
+    for (int i = 0; i < rows && block.isValid() && block.blockNumber() < mLines.size(); i++, block = block.next()) {
         const DiffLine &line = mLines[block.blockNumber()];
         const bool bold = line.kind == DiffLine::File || line.kind == DiffLine::Note;
         // What the formats were made for is remembered in the block
@@ -666,8 +666,9 @@ void DiffView::showLine(int line)
 
 int DiffView::findFile(const QString &path) const
 {
+    const QString text = inOneLine(path);
     for (qsizetype i = 0; i < mLines.size(); i++) {
-        if (mLines[i].kind == DiffLine::File && document()->findBlockByNumber(int(i)).text() == path) {
+        if (mLines[i].kind == DiffLine::File && document()->findBlockByNumber(int(i)).text() == text) {
             return int(i);
         }
     }

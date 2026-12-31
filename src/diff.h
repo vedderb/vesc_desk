@@ -76,6 +76,7 @@ struct Picture {
     bool isDrawing = false; // SVG, which has no pixels
 };
 
+QString inOneLine(const QString &path); // As it is in the line with the name of a file, as a name can have line breaks
 bool isPicture(const QString &path); // From its name
 bool isDrawing(const QString &path); // A picture that is also text
 
@@ -87,6 +88,7 @@ struct Diff {
     QList<DiffBlock> blocks; // Only when they are joined
     QString page; // The whole Markdown text as it is now, to show it as a page
     bool wrap = false; // Long lines go on below, as in Markdown a paragraph is often one line
+    int added = 0, removed = 0; // Only from diffOf
     QString error;
 };
 
@@ -98,7 +100,7 @@ struct DiffRequest {
 
     QList<ShownLines> more = {};
     QString folder = {}; // Only what is in it, for a commit
-    QString file = {}; // Only this one, needed for the next two
+    QString file = {}; // Only this one, for what is about one file: all of it, its page or the picture
     bool wholeFile = false; // The file as it is and not its changes
     Sides sides = Sides::One; // The others only when there is something on both sides
     bool withPage = false; // Also the text for the page
