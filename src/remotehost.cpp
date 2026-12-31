@@ -185,7 +185,8 @@ void RemoteHost::disconnectAll()
     while (!mClients.isEmpty()) {
         remove(mClients.last().get(), false);
     }
-    const auto copies = std::exchange(mCopies, {});
+    const auto copies = mCopies;
+    mCopies = {};
     for (const QPointer<QLocalSocket> &socket : copies) {
         delete socket; // With what sends or receives the program
     }
@@ -677,7 +678,8 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
         }
     } else if (type == MessageLink::Add) {
         mWindows.prepare(client->id, [this, id = client->id, panel = QPointer(panel), terminal = QPointer(terminal)](const QProcessEnvironment &environment) {
-            if (Terminal *added = panel && terminal ? panel->addShared(terminal, environment) : nullptr) {
+            Terminal *added = panel && terminal ? panel->addShared(terminal, environment) : nullptr;
+            if (added) {
                 const int newId = idOf(added, panel);
                 update();
                 if (const Client *client = find(id)) {
@@ -688,7 +690,8 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
     } else if (type == MessageLink::Reset) {
         terminal->reset();
     } else if (type == MessageLink::Close) {
-        if (QString running; readMessage(bytes, id, running)) {
+        QString running;
+        if (readMessage(bytes, id, running)) {
             panel->closeShared(terminal, running);
             update();
         }
@@ -738,7 +741,8 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
         }
     } else if (type == MessageLink::Open) {
         bool asPage = false;
-        if (QString path; readMessage(bytes, path, asPage)) {
+        QString path;
+        if (readMessage(bytes, path, asPage)) {
             open(client, path, asPage);
         }
     } else if (type == MessageLink::OnePerRepo) {
@@ -756,7 +760,8 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
             update();
         }
     } else if (type == MessageLink::WindowsHere) {
-        if (const Workspace *tab = readMessage(bytes, id) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr) {
+        const Workspace *tab = readMessage(bytes, id) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr;
+        if (tab) {
             for (const TerminalPanel::Shared &one : tab->terminals()->shared()) {
                 client->toMove.insert(idOf(one.terminal, tab->terminals()));
             }
@@ -764,8 +769,10 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
         }
     } else if (type == MessageLink::CloseTab) {
         QString agreed;
-        if (auto *tab = readMessage(bytes, id, agreed) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr) {
-            if (const QString question = tab->endQuestion(); question != agreed && !question.isEmpty()) {
+        auto *tab = readMessage(bytes, id, agreed) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr;
+        if (tab) {
+            const QString question = tab->endQuestion();
+            if (question != agreed && !question.isEmpty()) {
                 client->link->send(MessageLink::CloseAsked, id, question);
             } else {
                 mWindow->closeTab(int(mWindow->tabs().indexOf(tab)) + 1, false);
@@ -774,13 +781,15 @@ bool RemoteHost::handleTab(Client *client, MessageLink::Type type, const QByteAr
         }
     } else if (type == MessageLink::MoveTab) {
         QString before;
-        if (Tab *tab = readMessage(bytes, id, before) ? mWindow->tabFor(id) : nullptr) {
+        Tab *tab = readMessage(bytes, id, before) ? mWindow->tabFor(id) : nullptr;
+        if (tab) {
             mWindow->moveTab(tab, mWindow->tabFor(before));
             update();
         }
     } else if (type == MessageLink::RenameTab) {
         QString name;
-        if (auto *tab = readMessage(bytes, id, name) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr) {
+        auto *tab = readMessage(bytes, id, name) ? qobject_cast<Workspace *>(mWindow->tabFor(id)) : nullptr;
+        if (tab) {
             tab->rename(name);
             update();
         }
@@ -855,7 +864,8 @@ void RemoteHost::openInProgram(Client *client, const QString &path)
         opener.setStandardOutputFile(QProcess::nullDevice());
         opener.setStandardErrorFile(QProcess::nullDevice());
         ActionLog::add(u"program"_s, {{u"file"_s, path}});
-        if (const Client *client = find(id); client && (environment.isEmpty() || !opener.startDetached())) { // Not on the desktop here
+        const Client *client = find(id);
+        if (client && (environment.isEmpty() || !opener.startDetached())) { // Not on the desktop here
             client->link->send(MessageLink::Opened, QString(), tr("The program for %1 could not be started.").arg(path));
         }
     });
@@ -908,7 +918,8 @@ void RemoteHost::shareChats(Client *client, Workspace *tab)
                                   quint64(idOf(running.terminal, tab->terminals())), true});
         }
     }
-    if (const QByteArray bytes = packMessage(id, state); client->agents.value(id) != bytes) {
+    const QByteArray bytes = packMessage(id, state);
+    if (client->agents.value(id) != bytes) {
         client->agents.insert(id, bytes);
         client->link->sendLarge(MessageLink::AgentsNow, bytes, id + u" agents"_s);
     }
@@ -945,7 +956,8 @@ bool RemoteHost::handleChat(Client *client, MessageLink::Type type, const QByteA
     if (const ChatPanel::Chat *found = tab->chats()->find(chatId)) {
         const ChatPanel::Chat chat = *found;
         const QString link = SharedChat::of(chat.page->chat())->act(client->link, values);
-        if (const FileLink file = link.isEmpty() ? FileLink() : FileLink::find(QUrl::fromPercentEncoding(link.toUtf8()), {chat.folder, chat.repo}); !file.path.isEmpty()) {
+        const FileLink file = link.isEmpty() ? FileLink() : FileLink::find(QUrl::fromPercentEncoding(link.toUtf8()), {chat.folder, chat.repo});
+        if (!file.path.isEmpty()) {
             client->link->send(MessageLink::File, file.path, qint32(file.line));
         }
     }
@@ -1007,7 +1019,11 @@ bool RemoteHost::handlePage(Client *client, MessageLink::Type type, const QByteA
             client->link->send(MessageLink::AskNow, id, workspace ? tabIdFor(workspace->file()) : QString());
         }
     } else if (action == PageTab::Close) {
-        page->isChanged() ? opened(client, page) : emit page->closeWanted(); // The user did not see yet that it is not saved
+        if (page->isChanged()) { // The user did not see yet that it is not saved
+            opened(client, page);
+        } else {
+            emit page->closeWanted();
+        }
         update();
     } else {
         page->act(action);

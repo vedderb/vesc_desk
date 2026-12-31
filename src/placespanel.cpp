@@ -189,7 +189,8 @@ void PlacesPanel::load(QSettings &settings, const QList<Repo *> &repos)
     const int count = settings.beginReadArray("places"_L1);
     for (int i = 0; i < count; i++) {
         settings.setArrayIndex(i);
-        if (const Location place = readLocation(settings, repos); place.repo) {
+        const Location place = readLocation(settings, repos);
+        if (place.repo) {
             places.append(place);
         }
         if (i == wanted) {

@@ -84,7 +84,11 @@ QList<int> partners(const QList<QStringView> &a, const QList<QStringView> &b)
         if (a[start + row] == b[start + column]) {
             result[start + column++] = int(start + row++);
         } else {
-            at(row + 1, column) >= at(row, column + 1) ? row++ : column++;
+            if (at(row + 1, column) >= at(row, column + 1)) {
+                row++;
+            } else {
+                column++;
+            }
         }
     }
     return result;

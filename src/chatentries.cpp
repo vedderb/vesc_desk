@@ -185,7 +185,8 @@ QWidget *makeDetails(const AgentChat::Entry &step, bool isQuestion)
     for (const AgentChat::Thumbnail &picture : step.pictures) {
         layout->addWidget(makePicture(picture));
     }
-    if (const QString arguments = isQuestion || layout->isEmpty() ? otherArguments(step) : QString(); !arguments.isEmpty()) {
+    const QString arguments = isQuestion || layout->isEmpty() ? otherArguments(step) : QString();
+    if (!arguments.isEmpty()) {
         addText(fencedCode(arguments, QString()), "arguments");
     }
     if (layout->isEmpty() && !isQuestion) {
@@ -265,7 +266,8 @@ void ChatText::mousePressEvent(QMouseEvent *event)
 void ChatText::mouseReleaseEvent(QMouseEvent *event)
 {
     QTextBrowser::mouseReleaseEvent(event);
-    const QString link = std::exchange(mPressed, QString());
+    const QString link = mPressed;
+    mPressed = QString();
     const bool isClick = (event->position().toPoint() - mPressedAt).manhattanLength() < QApplication::startDragDistance(); // Or it selects
     if (event->button() == Qt::LeftButton && isClick && !link.isEmpty()) {
         emit linkClicked(link);
@@ -286,7 +288,11 @@ bool ChatText::event(QEvent *event)
     if (event->type() == QEvent::ToolTip) { // The text of a link can say something else than where it goes
         const auto *help = static_cast<QHelpEvent *>(event);
         const QString link = anchorAt(viewport()->mapFrom(this, help->pos()));
-        link.isEmpty() ? QToolTip::hideText() : QToolTip::showText(help->globalPos(), plainTip(visibleText(link)), this);
+        if (link.isEmpty()) {
+            QToolTip::hideText();
+        } else {
+            QToolTip::showText(help->globalPos(), plainTip(visibleText(link)), this);
+        }
         return true;
     }
     return QTextBrowser::event(event);
@@ -338,7 +344,8 @@ ChatEntryView::ChatEntryView(const AgentChat::Entry &entry, QWidget *parent) : Q
 
 void ChatEntryView::setEntry(const AgentChat::Entry &entry)
 {
-    const AgentChat::Entry before = std::exchange(mEntry, entry);
+    const AgentChat::Entry before = mEntry;
+    mEntry = entry;
     if (mText) {
         mText->setMarkdown(entry.text);
         updateAttached();
@@ -364,9 +371,10 @@ void ChatEntryView::setEntry(const AgentChat::Entry &entry)
 void ChatEntryView::updateAttached()
 {
     const qsizetype count = mEntry.pictures.size() + mEntry.files.size();
-    if (count == std::exchange(mAttachedCount, count)) {
+    if (count == mAttachedCount) {
         return;
     }
+    mAttachedCount = count;
     if (mAttached) {
         removeWidget(mAttached);
     }
@@ -425,7 +433,8 @@ void ChatEntryView::updateStep()
 void ChatEntryView::setOpen(bool open)
 {
     if (mMore) {
-        removeWidget(std::exchange(mMore, nullptr));
+        removeWidget(mMore);
+        mMore = nullptr;
     }
     if (open) {
         if (mEntry.kind == AgentChat::Entry::Thought) {
@@ -507,7 +516,11 @@ ChatQuestion::ChatQuestion(const AgentChat::Question &question, const AgentChat:
         }
         layout->addWidget(makeDetails(*step, true));
     }
-    question.isPermission ? addChoices(question, layout) : addForm(question, layout);
+    if (question.isPermission) {
+        addChoices(question, layout);
+    } else {
+        addForm(question, layout);
+    }
 }
 
 void ChatQuestion::addChoices(const AgentChat::Question &question, QBoxLayout *layout)

@@ -145,9 +145,10 @@ ToolsDialog::State ToolsDialog::read(State state)
 
 void ToolsDialog::readAgain()
 {
-    if (std::exchange(mIsReading, true)) {
+    if (mIsReading) {
         return;
     }
+    mIsReading = true;
     QThreadPool::globalInstance()->start([guard = QPointer(this), before = mState]() {
         const State state = read(before);
         QMetaObject::invokeMethod(qApp, [guard, state]() {

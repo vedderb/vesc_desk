@@ -70,7 +70,8 @@ FilesPanel::FilesPanel(const RepoModel *repos, const std::shared_ptr<RepoSource>
         }
     });
     connect(mTree, &QTreeView::customContextMenuRequested, this, [this](const QPoint &pos) {
-        if (const QModelIndex index = mTree->indexAt(pos); index.isValid()) {
+        const QModelIndex index = mTree->indexAt(pos);
+        if (index.isValid()) {
             emit menuWanted(mModel.repo(index), mModel.path(index), mModel.node(index)->isFolder, mTree->viewport()->mapToGlobal(pos));
         }
     });
@@ -154,7 +155,8 @@ void FilesPanel::fill(Repo *repo, FileNode &files)
         mModel.setFiles(repo, files);
         const QStringList open = mOpen.take(repo->path());
         for (const QString &path : open) {
-            if (const QModelIndex index = mModel.find(repo, path); index.isValid()) {
+            const QModelIndex index = mModel.find(repo, path);
+            if (index.isValid()) {
                 mTree->setExpanded(index, true);
             }
         }
@@ -209,7 +211,8 @@ void FilesPanel::load(QSettings &settings)
     settings.endArray();
     const QScopedValueRollback updating(mUpdating, true);
     for (Repo *repo : mRepos->repos()) { // Those that were read already
-        if (const QModelIndex top = mModel.find(repo); mOpen.contains(repo->path()) && mModel.rowCount(top) > 0) {
+        const QModelIndex top = mModel.find(repo);
+        if (mOpen.contains(repo->path()) && mModel.rowCount(top) > 0) {
             openFolders(top, mOpen.take(repo->path()));
         }
     }
@@ -223,6 +226,17 @@ void FilesPanel::openFolders(const QModelIndex &index, const QStringList &open)
     }
 }
 
+void FilesPanel::addOpenFolders(const QModelIndex &index, QStringList &open) const
+{
+    if (!mTree->isExpanded(index)) {
+        return;
+    }
+    open.append(mModel.path(index));
+    for (int row = 0; row < mModel.rowCount(index) && mModel.node(mModel.index(row, 0, index))->isFolder; row++) {
+        addOpenFolders(mModel.index(row, 0, index), open);
+    }
+}
+
 void FilesPanel::save(QSettings &settings) const
 {
     settings.remove("folders"_L1);
@@ -230,15 +244,7 @@ void FilesPanel::save(QSettings &settings) const
     int count = 0;
     for (Repo *repo : mRepos->repos()) {
         QStringList open = mOpen.value(repo->path()); // When it was not read yet
-        const auto add = [&](const auto &self, const QModelIndex &index) -> void {
-            if (mTree->isExpanded(index)) {
-                open.append(mModel.path(index));
-                for (int row = 0; row < mModel.rowCount(index) && mModel.node(mModel.index(row, 0, index))->isFolder; row++) {
-                    self(self, mModel.index(row, 0, index));
-                }
-            }
-        };
-        add(add, mModel.find(repo));
+        addOpenFolders(mModel.find(repo), open);
         settings.setArrayIndex(count++);
         settings.setValue("repository"_L1, repo->path());
         settings.setValue("open"_L1, open);

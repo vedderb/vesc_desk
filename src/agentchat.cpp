@@ -153,10 +153,13 @@ AgentChat::AgentChat(const QString &agent, const QString &folder, const QString 
         mQuestions.clear();
         emit questionsChanged();
         endTurn();
-        if (std::exchange(mLoading, false)) {
+        if (mLoading) {
+            mLoading = false;
             emit replaced(); // What was read until then
         }
-        if (std::exchange(mIsReady, false) || mState != Failed) { // Or it is known what was wrong
+        const bool wasReady = mIsReady;
+        mIsReady = false;
+        if (wasReady || mState != Failed) { // Or it is known what was wrong
             setState(Failed, tr("%1 ended: %2").arg(name(), reason));
         }
     });
@@ -216,7 +219,8 @@ void AgentChat::start()
     setState(Starting);
     QProcessEnvironment environment = shellEnvironment();
     environment.insert(u"REPOWATCH_TAB"_s, mTab); // See runAgentCommand()
-    if (const QString program = tools::programFile(agent); !program.isEmpty() && !environment.contains(agent.variable)) {
+    const QString program = tools::programFile(agent);
+    if (!program.isEmpty() && !environment.contains(agent.variable)) {
         environment.insert(agent.variable, program); // Instead of one that comes with the adapter
     }
     mRpc.start(adapter, environment, mFolder);
@@ -268,7 +272,8 @@ void AgentChat::openSession()
 
 void AgentChat::opened(const QJsonObject &result, const QJsonObject &error)
 {
-    const bool wasLoading = std::exchange(mLoading, false);
+    const bool wasLoading = mLoading;
+    mLoading = false;
     if (!error.isEmpty()) {
         const bool login = error.value("code"_L1).toInt() == notLoggedIn;
         const QString text = errorText(error);
@@ -373,7 +378,8 @@ void AgentChat::sendNow(const ChatMessage &message)
     setState(Working);
     mRpc.call(u"session/prompt"_s, {{u"sessionId"_s, mSession}, {u"prompt"_s, prompt}}, [this, message, before](const QJsonObject &result, const QJsonObject &error) {
         const QString reason = result.value("stopReason"_L1).toString();
-        const bool isStopped = std::exchange(mStopping, false);
+        const bool isStopped = mStopping;
+        mStopping = false;
         endTurn();
         if (error.value("code"_L1).toInt() == notLoggedIn) {
             mWanted = mSession; // Which has the message, also when it is the only one and this program is closed before there is a login
@@ -429,7 +435,8 @@ void AgentChat::stop()
         return;
     }
     mStopping = true;
-    const QList<Question> open = std::exchange(mQuestions, {});
+    const QList<Question> open = mQuestions;
+    mQuestions = {};
     for (const Question &question : open) {
         cancel(question);
     }
@@ -618,7 +625,8 @@ void AgentChat::addText(Entry::Kind kind, const QJsonObject &update)
     // How Claude Code keeps an attached file
     static const QRegularExpression attached(u"^\\[@[^\\]]*\\]\\((file://\\S+)\\)\\s*$"_s);
     const QString text = type == "text"_L1 ? block.value("text"_L1).toString() : QString();
-    if (const auto match = attached.match(text); kind == Entry::User && match.hasMatch()) {
+    const auto match = attached.match(text);
+    if (kind == Entry::User && match.hasMatch()) {
         entry.files.append(QUrl(match.captured(1)).toLocalFile());
     } else if (type == "text"_L1) {
         entry.text += text;
@@ -660,11 +668,13 @@ void AgentChat::updateStep(const QJsonObject &update)
     entry.text = visibleText(entry.text);
     take("kind"_L1, entry.type);
     take("status"_L1, entry.status);
-    if (const QJsonObject input = update.value("rawInput"_L1).toObject(); !input.isEmpty()) {
+    const QJsonObject input = update.value("rawInput"_L1).toObject();
+    if (!input.isEmpty()) {
         entry.arguments = input;
         entry.command = visibleText(input.value("command"_L1).toString());
     }
-    if (const QJsonArray places = update.value("locations"_L1).toArray(); !places.isEmpty()) {
+    const QJsonArray places = update.value("locations"_L1).toArray();
+    if (!places.isEmpty()) {
         entry.path = places[0]["path"_L1].toString();
         entry.line = places[0]["line"_L1].toInt();
     }
@@ -674,11 +684,12 @@ void AgentChat::updateStep(const QJsonObject &update)
         entry.pictures.clear();
         for (const QJsonValue &part : update.value("content"_L1).toArray()) {
             const QJsonObject block = part["content"_L1].toObject();
+            const QString text = block.value("text"_L1).toString();
             if (part["type"_L1].toString() == "diff"_L1) {
                 entry.changes.append({part["path"_L1].toString(), part["oldText"_L1].toString(), part["newText"_L1].toString()});
             } else if (block.value("type"_L1).toString() == "image"_L1) {
                 entry.pictures.append(pictureIn(block));
-            } else if (const QString text = block.value("text"_L1).toString(); !text.isEmpty()) {
+            } else if (!text.isEmpty()) {
                 entry.output += (entry.output.isEmpty() ? QString() : u"\n\n"_s) + text;
             }
         }

@@ -90,7 +90,6 @@ MessageLink::MessageLink(QIODevice *device, qsizetype largest, QObject *parent) 
     connect(device, &QIODevice::readyRead, this, &MessageLink::read);
 }
 
-// Its size, its type and the values
 void MessageLink::write(Type type, const QByteArray &bytes)
 {
     char start[5];
@@ -138,7 +137,9 @@ bool MessageLink::takePart(const QByteArray &bytes)
     send(PartTaken, qint64(part.size()));
     mParts += part;
     if (isLast) {
-        emit received(Type(type), std::exchange(mParts, {}));
+        const QByteArray whole = mParts;
+        mParts.clear(); // First, as another message can be read before this one is done
+        emit received(Type(type), whole);
     }
     return true;
 }

@@ -267,7 +267,8 @@ void MarkdownEdit::indent(bool more)
         cursor.setPosition(block.position());
         if (more) {
             cursor.insertText(u"  "_s);
-        } else if (const int spaces = block.text().startsWith("  "_L1) ? 2 : block.text().startsWith(u' ') ? 1 : 0; spaces > 0) {
+        } else if (block.text().startsWith(u' ')) {
+            const int spaces = block.text().startsWith("  "_L1) ? 2 : 1;
             cursor.setPosition(block.position() + spaces, QTextCursor::KeepAnchor);
             cursor.removeSelectedText();
         }

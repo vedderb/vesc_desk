@@ -352,30 +352,33 @@ quint8 highlightXml(const Line &line, quint8 state)
     return state;
 }
 
+QHash<QString, Language> makeLanguages()
+{
+    QHash<QString, Language> map;
+    const auto add = [&](const QString &names, Language language) {
+        const auto list = names.split(u' ');
+        for (const QString &name : list) {
+            map.insert(name, language);
+        }
+    };
+    add(u"c cc cpp cxx h hh hpp hxx ino inl ipp m mm java cs go rs glsl vert frag c++ csharp java rust"_s, Language::Cpp);
+    add(u"js mjs cjs ts tsx jsx qml javascript typescript"_s, Language::JavaScript);
+    add(u"py pyw pyi python"_s, Language::Python);
+    add(u"sh bash zsh bashrc profile dockerfile containerfile shell console"_s, Language::Shell);
+    add(u"cmake cmakelists.txt pro pri prf qrc.in yml yaml toml ini cfg conf desktop makefile mk mak gitignore "
+        u"gitattributes ld service properties"_s, Language::Config);
+    add(u"json jsonc"_s, Language::Json);
+    add(u"lisp lbm lsp el scm clj clojure scheme lispbm"_s, Language::Lisp);
+    add(u"md markdown"_s, Language::Markdown);
+    add(u"xml html htm xhtml svg ui qrc ts.xml xsd xsl plist"_s, Language::Xml);
+    return map;
+}
+
 } // namespace
 
 Language languageOf(const QString &path)
 {
-    static const QHash<QString, Language> languages = [] {
-        QHash<QString, Language> map;
-        auto add = [&](const QString &names, Language language) {
-            const auto list = names.split(u' ');
-            for (const QString &name : list) {
-                map.insert(name, language);
-            }
-        };
-        add(u"c cc cpp cxx h hh hpp hxx ino inl ipp m mm java cs go rs glsl vert frag c++ csharp java rust"_s, Language::Cpp);
-        add(u"js mjs cjs ts tsx jsx qml javascript typescript"_s, Language::JavaScript);
-        add(u"py pyw pyi python"_s, Language::Python);
-        add(u"sh bash zsh bashrc profile dockerfile containerfile shell console"_s, Language::Shell);
-        add(u"cmake cmakelists.txt pro pri prf qrc.in yml yaml toml ini cfg conf desktop makefile mk mak gitignore "
-            u"gitattributes ld service properties"_s, Language::Config);
-        add(u"json jsonc"_s, Language::Json);
-        add(u"lisp lbm lsp el scm clj clojure scheme lispbm"_s, Language::Lisp);
-        add(u"md markdown"_s, Language::Markdown);
-        add(u"xml html htm xhtml svg ui qrc ts.xml xsd xsl plist"_s, Language::Xml);
-        return map;
-    }();
+    static const QHash<QString, Language> languages = makeLanguages();
     const QString name = path.section(u'/', -1).toLower();
     const Language byName = languages.value(name);
     return byName != Language::None ? byName : languages.value(name.section(u'.', -1));

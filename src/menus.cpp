@@ -64,7 +64,12 @@ protected:
             mPressed = action;
             return false;
         }
-        return action && action == std::exchange(mPressed, nullptr) && change(action);
+        if (!action) {
+            return false;
+        }
+        const bool isSame = action == mPressed; // It was pressed there too, and not moved there
+        mPressed = nullptr;
+        return isSame && change(action);
     }
 
 private:

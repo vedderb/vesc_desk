@@ -114,6 +114,8 @@ private:
     void copyEnded(const QString &error, bool restarts = false, bool later = false); // Whether the other one does that now, or when it can
     void offerUpdate();
     void handle(MessageLink::Type type, const QByteArray &bytes);
+    void removeLink();
+    void removeSsh();
     void ended();
     void showState(const QString &text, bool canConnect);
     void setPlaces(const QList<RemotePlace> &places, const QString &front);

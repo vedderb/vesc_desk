@@ -62,7 +62,8 @@ int percentSince(const LoadTimes &before, const LoadTimes &now)
 qint64 memoryIn(const QByteArray &meminfo, const QByteArray &name)
 {
     for (const QByteArray &line : meminfo.split('\n')) {
-        if (const QList<QByteArray> words = line.simplified().split(' '); words[0] == name + ':' && words.size() > 1) {
+        const QList<QByteArray> words = line.simplified().split(' ');
+        if (words[0] == name + ':' && words.size() > 1) {
             return words[1].toLongLong() * 1024;
         }
     }
@@ -80,7 +81,8 @@ ComputerLoad LoadMeter::take(const QByteArray &stat, const QByteArray &meminfo)
 {
     const LoadTimes now = timesIn(stat.left(stat.indexOf('\n'))); // Of all cores
     ComputerLoad load;
-    load.processor = percentSince(std::exchange(mBefore, now), now);
+    load.processor = percentSince(mBefore, now);
+    mBefore = now;
     load.allMemory = memoryIn(meminfo, "MemTotal");
     load.memory = qMax<qint64>(0, load.allMemory - memoryIn(meminfo, "MemAvailable")); // What is only kept to be faster is available too
     return load;
@@ -91,7 +93,8 @@ std::optional<LoadDetails> DetailsMeter::read()
     constexpr int longestMs = 10000;
     QHash<int, QByteArray> processes;
     for (const QString &name : QDir(u"/proc"_s).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::NoSort)) {
-        if (const int id = name.toInt(); id > 0) {
+        const int id = name.toInt();
+        if (id > 0) {
             processes.insert(id, contents(u"/proc/%1/stat"_s.arg(id)));
         }
     }

@@ -194,7 +194,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     mComputers->connected = [this]() {
         QStringList addresses;
         for (const Tab *tab : std::as_const(mOpen)) {
-            if (const auto *computer = qobject_cast<const RemoteTab *>(tab); computer && computer->isConnected()) {
+            const auto *computer = qobject_cast<const RemoteTab *>(tab);
+            if (computer && computer->isConnected()) {
                 addresses.append(computer->title());
             }
         }
@@ -530,7 +531,8 @@ void MainWindow::updateTab(Tab *tab)
     }
     const bool marked = mMarked.contains(tab);
     mTabs->setTabText(index, (marked ? u"● "_s : QString()) + buttonText(tab->title()));
-    if (const QIcon icon = tab->icon(); icon.isNull() || tab->iconHelp().isEmpty()) {
+    const QIcon icon = tab->icon();
+    if (icon.isNull() || tab->iconHelp().isEmpty()) {
         mTabs->removeIconButton(index);
         mTabs->setTabIcon(index, icon);
     } else {
@@ -721,7 +723,8 @@ void MainWindow::showComputers()
         known.append({address, address, mComputers->state(address)});
     }
     for (const Nearby::Computer &computer : mNearby->computers()) {
-        if (const qsizetype i = before.indexOf(computer.address); i >= 0) {
+        const qsizetype i = before.indexOf(computer.address);
+        if (i >= 0) {
             known[i].state = Computers::Open;
         } else {
             others.append({computer.address, computer.name, Computers::Open});
@@ -763,7 +766,8 @@ void MainWindow::openComputer(const QString &address)
 #ifdef HAS_TERMINAL
     mComputers->add(address);
     for (Tab *tab : std::as_const(mOpen)) {
-        if (auto *computer = qobject_cast<RemoteTab *>(tab); computer && computer->title() == address) {
+        auto *computer = qobject_cast<RemoteTab *>(tab);
+        if (computer && computer->title() == address) {
             setCurrent(tab);
             return;
         }
@@ -813,7 +817,8 @@ PageTab *MainWindow::openLink(PageTab *from, const QString &file, const QString 
 
 void MainWindow::chooseFolder()
 {
-    if (const QString folder = askForFolder(this, tr("Add Folder")); !folder.isEmpty()) {
+    const QString folder = askForFolder(this, tr("Add Folder"));
+    if (!folder.isEmpty()) {
         openFolders({folder});
     }
 }
@@ -1093,6 +1098,10 @@ void MainWindow::dropEvent(QDropEvent *event)
         }
     }
     if (!folders.isEmpty()) {
-        workspace ? workspace->addFolders(folders) : openFolders(folders);
+        if (workspace) {
+            workspace->addFolders(folders);
+        } else {
+            openFolders(folders);
+        }
     }
 }

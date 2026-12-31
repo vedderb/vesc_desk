@@ -414,7 +414,11 @@ void SearchDialog::update()
     // The repository that is shown now comes first
     QList<int> order;
     for (int i = 0; i < mSources.size(); i++) {
-        i == mCurrentRepo ? order.prepend(i) : order.append(i);
+        if (i == mCurrentRepo) {
+            order.prepend(i);
+        } else {
+            order.append(i);
+        }
     }
     const int only = mTabs->currentIndex() - 1;
     QList<Row> rows;
@@ -541,8 +545,7 @@ bool SearchDialog::eventFilter(QObject *object, QEvent *event)
         mList->setCurrentRow(std::clamp(index + step, 0, mList->count() - 1));
         return true;
     } else if ((key->modifiers() & Qt::AltModifier) && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
-        // The same thing in another repository
-        if (index >= 0 && index < mRows.size()) {
+            if (index >= 0 && index < mRows.size()) {
             Row &row = mRows[index];
             row.chosen = int((row.chosen + (key->key() == Qt::Key_Right ? 1 : row.places.size() - 1)) % row.places.size());
             mList->viewport()->update();
@@ -554,7 +557,11 @@ bool SearchDialog::eventFilter(QObject *object, QEvent *event)
         mTabs->setCurrentIndex((mTabs->currentIndex() + (key->key() == Qt::Key_Tab ? 1 : count - 1)) % count);
         return true;
     } else if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
-        (key->modifiers() & Qt::ShiftModifier) ? list() : choose(key->modifiers() & Qt::ControlModifier);
+        if (key->modifiers() & Qt::ShiftModifier) {
+            list();
+        } else {
+            choose(key->modifiers() & Qt::ControlModifier);
+        }
         return true;
     }
     return QDialog::eventFilter(object, event);

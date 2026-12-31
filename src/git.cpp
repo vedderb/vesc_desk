@@ -150,7 +150,6 @@ void readTimes(const QString &path, FileChange &file)
     }
 }
 
-// What git status tells
 struct Status {
     QString head, branch;
     QSet<QString> conflicts, uncommitted;
@@ -504,7 +503,8 @@ bool StateReader::read(const QString &path, const Compare &compare, RepoState &s
     QSet<QString> maybeSame;
     for (qsizetype pos = 0; pos < diff.out.size();) {
         const QByteArray field = takeField(diff.out, pos);
-        if (const FileChange *file = takeChange(diff.out, field, pos, files); file && file->status == 'M'
+        const FileChange *file = takeChange(diff.out, field, pos, files);
+        if (file && file->status == 'M'
             && field.startsWith(':') && field.mid(1, 6) == field.mid(8, 6) && !now.uncommitted.contains(file->path)) {
             maybeSame.insert(file->path);
         }
@@ -621,9 +621,11 @@ static void readEntries(const QByteArray &out, const std::function<void(const QS
     QHash<QString, FileChange> files;
     bool isFirst = true;
     const auto finish = [&]() {
-        if (!std::exchange(isFirst, false)) {
-            end(sortedFiles(std::exchange(files, {})));
+        if (!isFirst) {
+            end(sortedFiles(files));
+            files.clear();
         }
+        isFirst = false;
     };
     for (qsizetype pos = 0; pos < out.size();) {
         QByteArray field = takeField(out, pos);

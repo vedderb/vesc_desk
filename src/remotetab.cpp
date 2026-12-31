@@ -266,9 +266,8 @@ RemoteTab::~RemoteTab()
         mSsh->process()->closeWriteChannel();
         mSsh->process()->waitForFinished(longestMs);
     }
-    delete std::exchange(mWindows, nullptr);
-    delete std::exchange(mLink, nullptr);
-    delete std::exchange(mSsh, nullptr); // Nothing comes from it while the terminals are removed
+    removeLink();
+    removeSsh(); // Nothing comes from it while the terminals are removed
     for (const Place &place : std::as_const(mPlaces)) {
         if (place.workspace) {
             place.workspace->chats()->setLower(nullptr);
@@ -435,7 +434,11 @@ void RemoteTab::showState(const QString &text, bool canConnect)
 void RemoteTab::notice(const QString &text)
 {
     mNotice = text;
-    text.isEmpty() ? mNoticeTimer.stop() : mNoticeTimer.start();
+    if (text.isEmpty()) {
+        mNoticeTimer.stop();
+    } else {
+        mNoticeTimer.start();
+    }
     showHint();
 }
 
@@ -445,8 +448,10 @@ void RemoteTab::connectNow(bool canAsk)
         ended();
     }
     mRetryTimer.stop();
-    delete std::exchange(mSsh, nullptr);
-    delete std::exchange(mQuestions, nullptr);
+    removeSsh();
+    Terminal *questions = mQuestions;
+    mQuestions = nullptr;
+    delete questions;
     mSaid.clear();
     mStart.clear();
     mError.clear();
@@ -528,7 +533,8 @@ void RemoteTab::readStart()
     mWindows = new WindowClient(mLink, mAddress.section(u'@', -1), mXpra, programTextSize(), this);
     connect(mWindows, &WindowClient::changed, this, &RemoteTab::updateWindows);
     updateWindows();
-    if (const QString run = answer["run"_L1].toString(); run != mRun) {
+    const QString run = answer["run"_L1].toString();
+    if (run != mRun) {
         removeTerminals();
         mRun = run;
     }
@@ -627,7 +633,8 @@ void RemoteTab::copyProgram(const QJsonObject &answer)
 
 void RemoteTab::copyEnded(const QString &error, bool restarts, bool later)
 {
-    const Copy copy = std::exchange(mCopy, NoCopy);
+    const Copy copy = mCopy;
+    mCopy = NoCopy;
     if (copy == NoCopy) {
         return;
     }
@@ -647,12 +654,29 @@ void RemoteTab::copyEnded(const QString &error, bool restarts, bool later)
     });
 }
 
+// These can still send signals while they are deleted, and what gets them looks at the pointers. So those are empty first.
+void RemoteTab::removeLink()
+{
+    WindowClient *windows = mWindows;
+    mWindows = nullptr;
+    delete windows;
+    MessageLink *link = mLink;
+    mLink = nullptr;
+    delete link;
+}
+
+void RemoteTab::removeSsh()
+{
+    auto *ssh = mSsh;
+    mSsh = nullptr;
+    delete ssh;
+}
+
 void RemoteTab::ended()
 {
     const bool wasConnected = mLink, wasInTerminals = mIsInTerminals;
     mSource->setLink(nullptr);
-    delete std::exchange(mWindows, nullptr);
-    delete std::exchange(mLink, nullptr);
+    removeLink();
     updateWindows();
     mAliveTimer.stop();
     mLoad = {};
@@ -724,25 +748,29 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
             emit titleChanged();
         }
     } else if (type == MessageLink::Details) {
-        if (LoadDetails details; mLoadPanel && readMessage(bytes, details)) {
+        LoadDetails details;
+        if (mLoadPanel && readMessage(bytes, details)) {
             mLoadPanel->setDetails(details);
         }
     } else if (type == MessageLink::Program) {
         mSource->programTold(bytes);
     } else if (type == MessageLink::Terminals) {
-        if (QList<RemoteTerminal> terminals; readMessage(bytes, terminals)) {
+        QList<RemoteTerminal> terminals;
+        if (readMessage(bytes, terminals)) {
             setTerminals(terminals);
         }
     } else if (type == MessageLink::Tabs) {
         QList<RemotePlace> places;
-        if (QString front; readMessage(bytes, places, front, mBefore)) {
+        QString front;
+        if (readMessage(bytes, places, front, mBefore)) {
             setPlaces(places, front);
         }
     } else if (type == MessageLink::State) {
         takeState(bytes);
     } else if (type == MessageLink::StateTaken) {
         quint32 number = 0;
-        if (QString tab; readMessage(bytes, tab, number) && find(tab)) {
+        QString tab;
+        if (readMessage(bytes, tab, number) && find(tab)) {
             find(tab)->peer.wasTaken(number);
         }
     } else if (type == MessageLink::Repository) {
@@ -761,19 +789,22 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
         QString tab, chat;
         if (readMessage(bytes, tab, chat, part) && workspaceIn(tab)) {
             const ChatPanel::Chat *found = workspaceIn(tab)->chats()->find(chat);
-            if (auto *copy = found ? qobject_cast<RemoteChat *>(found->page->chat()) : nullptr) {
+            auto *copy = found ? qobject_cast<RemoteChat *>(found->page->chat()) : nullptr;
+            if (copy) {
                 copy->take(type, part);
             }
         }
     } else if (type == MessageLink::AgentsNow) {
         QString tab;
-        if (Agents::State state; readMessage(bytes, tab, state) && workspaceIn(tab)) {
+        Agents::State state;
+        if (readMessage(bytes, tab, state) && workspaceIn(tab)) {
             workspaceIn(tab)->takeAgents(state);
         }
     } else if (type == MessageLink::AgentTold) {
         QString tab;
         quint32 number = 0;
-        if (bool isTaken = false; readMessage(bytes, tab, number, isTaken) && workspaceIn(tab)) {
+        bool isTaken = false;
+        if (readMessage(bytes, tab, number, isTaken) && workspaceIn(tab)) {
             workspaceIn(tab)->agents()->sent(number, isTaken ? Agents::Taken : Agents::NotTaken);
         }
     } else if (type == MessageLink::Opened) {
@@ -826,7 +857,8 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
     } else if (type == MessageLink::Added && readMessage(bytes, id)) {
         select(id, false);
     } else if (type == MessageLink::Size) {
-        if (QSize cells; readMessage(bytes, id, cells) && mShown.contains(id)) {
+        QSize cells;
+        if (readMessage(bytes, id, cells) && mShown.contains(id)) {
             mShown[id]->setFixedCells(cells);
         }
     } else if ((type == MessageLink::Output || type == MessageLink::Screen) && readMessage(bytes, id, part) && mShown.contains(id)) {
@@ -880,7 +912,8 @@ void RemoteTab::setPlaces(const QList<RemotePlace> &places, const QString &front
     for (const Place &place : std::as_const(mPlaces)) {
         order.insert(place.id, order.size());
     }
-    QList<Place> before = std::exchange(mPlaces, {});
+    QList<Place> before = mPlaces;
+    mPlaces = {};
     const auto last = std::find_if(before.cbegin(), before.cend(), [this](const Place &place) { return place.id == mPlace; });
     const qsizetype lastIndex = last == before.cend() ? -1 : last - before.cbegin();
     for (const RemotePlace &place : places) {
@@ -960,8 +993,10 @@ void RemoteTab::closePlace(const QString &id)
 
 void RemoteTab::movePlaces()
 {
-    const QString id = std::exchange(mMoved, QString());
-    if (const Place *place = id.isEmpty() ? nullptr : find(id); place && mLink) {
+    const QString id = mMoved;
+    mMoved = QString();
+    const Place *place = id.isEmpty() ? nullptr : find(id);
+    if (place && mLink) {
         const qsizetype next = place - mPlaces.constData() + 1;
         mLink->send(MessageLink::MoveTab, id, next < mPlaces.size() ? mPlaces[next].id : QString());
     }
@@ -1023,8 +1058,10 @@ void RemoteTab::open(const QString &path)
 
 void RemoteTab::addFolder()
 {
-    if (const Place *place = find(mFolderTab); place && place->isThere) {
-        const QString folder = std::exchange(mFolderToAdd, QString());
+    const Place *place = find(mFolderTab);
+    if (place && place->isThere) {
+        const QString folder = mFolderToAdd;
+        mFolderToAdd = QString();
         mFolderTab.clear();
         if (place->workspace && !folder.isEmpty() && place->workspace->model()->repos().isEmpty()) {
             place->workspace->addFolders({folder});
@@ -1037,7 +1074,8 @@ void RemoteTab::share(Place &place)
     place.shared = new SharedTab(place.tab(), false);
     mWork->addWidget(place.tab());
     connect(place.shared, &SharedTab::changed, this, [this, id = place.id](const QVariantMap &state) {
-        if (Place *place = find(id); place && mLink && place->isThere) {
+        Place *place = find(id);
+        if (place && mLink && place->isThere) {
             mLink->sendLarge(MessageLink::State, place->peer.pack(id, state), id);
         }
     });
@@ -1051,7 +1089,8 @@ void RemoteTab::makePage(Place &place, const QVariantMap &state)
     place.page->setShared(state);
     share(place);
     const auto act = [this, id = place.id](PageTab::Action action, const QUrl &link, bool newTab) {
-        if (Place *place = find(id); place && mLink && place->isThere) {
+        Place *place = find(id);
+        if (place && mLink && place->isThere) {
             place->shared->tellNow(); // What was written until now comes first
             mLink->sendLarge(MessageLink::PageAction, packMessage(id, quint8(action), link, newTab));
         }
@@ -1111,7 +1150,8 @@ void RemoteTab::makeWorkspace(Place &place, const QVariantMap &state)
     mLower->addButton(workspace->chats()->button());
     workspace->chats()->button()->hide(); // Until it is in front
     connect(workspace->chats(), &ChatPanel::sendWanted, this, [this, id = place.id](const QString &chat, MessageLink::Type type, const QByteArray &bytes) {
-        if (Place *place = find(id); place && mLink && place->isThere) { // Or else it is sent when it is there again
+        Place *place = find(id);
+        if (place && mLink && place->isThere) { // Or else it is sent when it is there again
             mLink->sendLarge(type, packMessage(id, chat, bytes));
         }
     });
@@ -1157,7 +1197,11 @@ void RemoteTab::takeState(const QByteArray &bytes)
         }
     } else {
         place->peer.merge(number, state, {});
-        place->isPage ? makePage(*place, state) : makeWorkspace(*place, state);
+        if (place->isPage) {
+            makePage(*place, state);
+        } else {
+            makeWorkspace(*place, state);
+        }
     }
     if (merged != state) {
         mLink->sendLarge(MessageLink::State, place->peer.pack(id, merged), id);
@@ -1246,7 +1290,10 @@ void RemoteTab::pickTerminal(int at)
 {
     const QList<RemoteTerminal> terminals = terminalsIn(mPlace);
     if (!mCurrent.contains(mPlace) && !terminals.isEmpty()) {
-        const int wanted = at >= 0 ? at : std::exchange(mWantedNumber, 0);
+        const int wanted = at >= 0 ? at : mWantedNumber;
+        if (at < 0) {
+            mWantedNumber = 0;
+        }
         mCurrent[mPlace] = terminals[qBound(0, wanted, int(terminals.size()) - 1)].id;
         showCurrent();
     } else if (mLower->isOpen() && mStack->currentWidget() != current()) {

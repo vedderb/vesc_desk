@@ -134,8 +134,10 @@ QVariantMap SharedPeer::merge(quint32 number, const QVariantMap &theirs, const Q
     static const QList<Part> parts{{{u"repositories"_s}, u"path"_s}, {{u"comments"_s}, u"text"_s}, {{u"wish"_s}, {}},
                                    {{u"page"_s}, {}}, {{u"chats"_s}, u"id"_s}, {{u"agents"_s, u"pictures"_s}, {}},
                                    {{u"before"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s, u"followBefore"_s}, {}}};
-    const QVariantMap before = std::exchange(mAgreed, theirs);
-    const QList<QVariantMap> unsure = std::exchange(mUnsure, {});
+    const QVariantMap before = mAgreed;
+    mAgreed = theirs;
+    const QList<QVariantMap> unsure = mUnsure;
+    mUnsure = {};
     mTaken = number;
     QVariantMap merged = theirs;
     for (const Part &part : parts) {
@@ -192,7 +194,11 @@ QVariantMap SharedPeer::merge(quint32 number, const QVariantMap &theirs, const Q
             const QVariant old = before.value(it.key()), here = mine.value(it.key()), there = theirs.value(it.key());
             const bool isFromHere = std::any_of(unsure.cbegin(), unsure.cend(), [&](const QVariantMap &sent) { return sent.value(it.key()) == there; });
             if ((there == old || isFromHere) && here != there) {
-                here.isValid() ? void(merged.insert(it.key(), here)) : void(merged.remove(it.key()));
+                if (here.isValid()) {
+                    merged.insert(it.key(), here);
+                } else {
+                    merged.remove(it.key());
+                }
             }
         }
     }

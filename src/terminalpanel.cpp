@@ -181,7 +181,8 @@ Shell *TerminalPanel::makeShell(Terminal *terminal, const QProcessEnvironment &e
     connect(terminal, &Terminal::typed, shell, &Shell::write);
     connect(terminal, &Terminal::cellsChanged, shell, &Shell::setSize);
     connect(shell, &Shell::ended, this, [this, terminal, shell]() {
-        if (const int index = find(terminal); index >= 0 && mPages[index].shell == shell) { // It can have a new one by then
+        const int index = find(terminal);
+        if (index >= 0 && mPages[index].shell == shell) { // It can have a new one by then
             remove(index);
         }
     }, Qt::QueuedConnection);
@@ -256,7 +257,8 @@ void TerminalPanel::noticeUse(const Terminal *terminal)
 
 void TerminalPanel::noticeShown(const Terminal *terminal)
 {
-    if (const int index = find(terminal); index >= 0) {
+    const int index = find(terminal);
+    if (index >= 0) {
         mPages[index].isUsed = true; // So no agent writes in it
     }
 }
@@ -272,7 +274,8 @@ QList<TerminalPanel::Shared> TerminalPanel::shared() const
 
 void TerminalPanel::startShared(Terminal *terminal, const QProcessEnvironment &environment)
 {
-    if (const int index = find(terminal); index >= 0 && !mPages[index].shell->isStarted()) {
+    const int index = find(terminal);
+    if (index >= 0 && !mPages[index].shell->isStarted()) {
         mPages[index].shell->setEnvironment(environment);
         start(index);
     }
@@ -422,11 +425,13 @@ QString TerminalPanel::closeOthers(const QString &known, const std::function<boo
         if (!isKept) {
             others.append(page.terminal);
         }
-        if (const QString program = runningIn(page.terminal); !program.isEmpty() && (!isKept || (isGood && !isGood(page.shell)))) {
+        const QString program = runningIn(page.terminal);
+        if (!program.isEmpty() && (!isKept || (isGood && !isGood(page.shell)))) {
             running.append(program);
         }
     }
-    if (const QString now = running.join(u", "_s); !now.isEmpty() && now != known) {
+    const QString now = running.join(u", "_s);
+    if (!now.isEmpty() && now != known) {
         return now;
     }
     for (const Repo *repo : repos) {
@@ -455,9 +460,10 @@ void TerminalPanel::start(int index)
 {
     Page &page = mPages[index];
     const bool isNew = !page.shell->isStarted();
+    const QString command = page.toRun.isEmpty() ? resumeCommand(page.session) : page.toRun;
     if (isNew && !page.shell->start(page.folder, page.terminal->cells())) {
         page.terminal->receive(tr("The shell does not start: %1").arg(page.shell->error()).toUtf8());
-    } else if (const QString command = page.toRun.isEmpty() ? resumeCommand(page.session) : page.toRun; isNew && !command.isEmpty()) {
+    } else if (isNew && !command.isEmpty()) {
         page.toRun.clear();
         // As if the user wrote it, when the shell is there
         page.resuming.setRemainingTime(agentStartMs);
@@ -645,7 +651,8 @@ Terminal *TerminalPanel::startTask(const QString &name, const QString &repo, con
     }
     if (!runs && !task.command.isEmpty()) {
         whenQuiet(index, true, [this, terminal = QPointer(page.terminal), command = task.command]() {
-            if (const int now = terminal ? find(terminal) : -1; now >= 0 && !mPages[now].isTyped && mPages[now].shell->isStarted() && mPages[now].shell->isInFront()) {
+            const int now = terminal ? find(terminal) : -1;
+            if (now >= 0 && !mPages[now].isTyped && mPages[now].shell->isStarted() && mPages[now].shell->isInFront()) {
                 terminal->paste(command);
                 mPages[now].writtenBy = QStringLiteral(APP_NAME);
                 updatePages();
@@ -695,7 +702,8 @@ void TerminalPanel::load(QSettings &settings)
             if (!resumeCommand(session).isEmpty()) {
                 mPages.last().session = session;
             }
-            if (const KeptTerminal kept = takeKeptTerminal(settings.fileName(), i); kept.file >= 0) { // From before a restart
+            const KeptTerminal kept = takeKeptTerminal(settings.fileName(), i);
+            if (kept.file >= 0) { // From before a restart
                 mPages.last().terminal->restore(kept.screen);
                 mPages.last().shell->takeOver(kept);
                 mPages.last().isUsed = true;
@@ -779,7 +787,8 @@ QList<TerminalPanel::Program> TerminalPanel::programs() const
     QList<Program> list;
     for (int i = 0; i < mPages.size(); i++) {
         const QString text = mTabs->tabText(i).section(u" · "_s, 0, 0).replace("&&"_L1, "&"_L1);
-        if (const QString name = programIn(mPages[i]); !name.isEmpty()) {
+        const QString name = programIn(mPages[i]);
+        if (!name.isEmpty()) {
             list.append({mPages[i].terminal, name, text, isCodingAgent(name)});
         }
     }
@@ -820,7 +829,8 @@ int TerminalPanel::findUntouched(const QString &folder, const QWidget *except) c
 void TerminalPanel::writeCommand(const QString &command, const QString &folder, const QString &from,
                                  const std::function<void(const QString &error)> &done)
 {
-    if (const QString problem = problemWith(command); !problem.isEmpty()) {
+    const QString problem = problemWith(command);
+    if (!problem.isEmpty()) {
         done(problem);
         return;
     } else if (!QFileInfo(folder).isDir()) {
@@ -855,7 +865,8 @@ void TerminalPanel::writeCommand(const QString &command, const QString &folder, 
     mWritingDone = done;
     mWriting = whenQuiet(index, isNew, [this, terminal, command, from]() {
         mWriting = nullptr;
-        const auto done = std::exchange(mWritingDone, {});
+        const auto done = mWritingDone;
+        mWritingDone = {};
         const int now = find(terminal);
         if (now < 0) {
             done(u"The terminal was closed"_s);
@@ -890,7 +901,9 @@ void TerminalPanel::cancelCommand()
 {
     if (mWriting) {
         delete mWriting;
-        std::exchange(mWritingDone, {})(u"The user turned off the access for agents"_s);
+        const auto done = mWritingDone;
+        mWritingDone = {};
+        done(u"The user turned off the access for agents"_s);
     }
 }
 
@@ -929,7 +942,10 @@ void TerminalPanel::openLink(const Terminal *terminal, const QString &link)
 {
     if (link.startsWith("http://"_L1) || link.startsWith("https://"_L1)) {
         QDesktopServices::openUrl(QUrl(link));
-    } else if (const FileLink file = find(terminal, link); !file.path.isEmpty()) {
+        return;
+    }
+    const FileLink file = find(terminal, link);
+    if (!file.path.isEmpty()) {
         emit fileWanted(file.path, file.line);
     }
 }

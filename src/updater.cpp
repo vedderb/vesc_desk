@@ -79,7 +79,11 @@ bool Updater::isWanted()
 void Updater::setWanted(bool wanted)
 {
     settings().setValue("updates"_L1, wanted);
-    wanted ? mTimer.start(0) : mTimer.stop();
+    if (wanted) {
+        mTimer.start(0);
+    } else {
+        mTimer.stop();
+    }
 }
 
 QString Updater::page()

@@ -144,7 +144,8 @@ QString adapterFile(const Agent &agent)
     }
     folders.append(QDir::homePath() + u"/.local/bin"_s);
     // npm can have a folder of its own for programs, which often is only in the PATH of the shell
-    if (QFile settings(QDir::homePath() + u"/.npmrc"_s); settings.open(QIODevice::ReadOnly)) {
+    QFile settings(QDir::homePath() + u"/.npmrc"_s);
+    if (settings.open(QIODevice::ReadOnly)) {
         static const QRegularExpression prefix(u"^\\s*prefix\\s*=\\s*\"?([^\"\\r\\n]+?)\"?\\s*$"_s, QRegularExpression::MultilineOption);
         QString folder = prefix.match(QString::fromUtf8(settings.readAll())).captured(1);
         folder.replace("${HOME}"_L1, QDir::homePath());

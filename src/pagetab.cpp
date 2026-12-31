@@ -520,13 +520,18 @@ void PageTab::check()
         showBar(tr("The file was changed, but it can not be read."));
         return;
     }
-    const bool wasGone = std::exchange(mMissing, false) || mUnreadable;
+    const bool wasGone = mMissing || mUnreadable;
+    mMissing = false;
     mUnreadable = false;
     const bool isMine = isChanged() && mEdit->text() != decoded(mDisk);
     if (data == mDisk) {
         if (wasGone) {
             mEdit->document()->setModified(isMine);
-            mCannotEdit.isEmpty() ? mChangedBar->hide() : showBar(mCannotEdit);
+            if (mCannotEdit.isEmpty()) {
+                mChangedBar->hide();
+            } else {
+                showBar(mCannotEdit);
+            }
             updateBar();
         }
         return;
@@ -689,7 +694,8 @@ void PageTab::setShared(const QVariantMap &state)
         }
         return;
     }
-    const QByteArray disk = std::exchange(mDisk, state["page/disk"_L1].toByteArray());
+    const QByteArray disk = mDisk;
+    mDisk = state["page/disk"_L1].toByteArray();
     const bool isOther = isNew || disk != mDisk, hasText = state.contains(u"page/text"_s);
     const QString text = hasText ? state["page/text"_L1].toString() : decoded(mDisk);
     const bool isSame = !isNew && mEdit->text() == text;
@@ -709,10 +715,18 @@ void PageTab::setShared(const QVariantMap &state)
         mHasSet = state["page/hasSet"_L1].toBool();
         mEdit->setReadOnly(!mCannotEdit.isEmpty());
         const QStringList bar = state["page/bar"_L1].toStringList();
-        bar.size() == 3 ? showBar(bar[0], bar[1], bar[2]) : mChangedBar->hide();
+        if (bar.size() == 3) {
+            showBar(bar[0], bar[1], bar[2]);
+        } else {
+            mChangedBar->hide();
+        }
     }
     mLoading = true;
-    isNew ? mEdit->setPlainText(text) : mEdit->changeText(text);
+    if (isNew) {
+        mEdit->setPlainText(text);
+    } else {
+        mEdit->changeText(text);
+    }
     mLoading = false;
     mEdit->document()->setModified(hasText);
     if (isOther) {
@@ -744,7 +758,8 @@ void PageTab::act(Action action)
     } else if (action == Save) {
         save();
     } else if (action == Load) {
-        if (QByteArray data; readFile(mPath, &data)) {
+        QByteArray data;
+        if (readFile(mPath, &data)) {
             loaded(data);
         }
     } else if (action == KeepMine) {

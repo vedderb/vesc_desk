@@ -187,13 +187,15 @@ private:
     {
         mWantsLine = false;
         switch (type) {
-        case MD_BLOCK_QUOTE:
-            if (const qsizetype start = mQuotes.takeLast(); start >= 0) {
+        case MD_BLOCK_QUOTE: {
+            const qsizetype start = mQuotes.takeLast();
+            if (start >= 0) {
                 finishQuote(start);
                 add("</td></tr></table>"_L1);
                 mTables--;
             }
             break;
+        }
         case MD_BLOCK_UL: add("</ul>"_L1); mLists--; break;
         case MD_BLOCK_OL: add("</ol>"_L1); mLists--; break;
         case MD_BLOCK_LI: add("</li>"_L1); break;

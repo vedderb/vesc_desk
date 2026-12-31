@@ -212,7 +212,8 @@ void ProgramReceiver::test()
 
 void ProgramReceiver::end(const QString &error)
 {
-    if (!std::exchange(mIsEnded, true)) {
+    if (!mIsEnded) {
+        mIsEnded = true;
         mSilence.stop();
         release();
         emit ended(error);

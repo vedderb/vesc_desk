@@ -246,7 +246,8 @@ void ChatPanel::point(const ChatPage *page)
     if (!mOpen) {
         setStyleProperty(mButton, "marked", true);
     }
-    if (const int index = find(page); index >= 0 && (!mOpen || mStack->currentWidget() != page)) {
+    const int index = find(page);
+    if (index >= 0 && (!mOpen || mStack->currentWidget() != page)) {
         mTabs->setTabTextColor(index, colors().accentText);
     }
 }
@@ -292,7 +293,8 @@ void ChatPanel::connected()
 void ChatPanel::tryAgain()
 {
     for (const Chat &chat : std::as_const(mChats)) {
-        if (const AgentChat::State state = chat.page->chat()->state(); state == AgentChat::Missing || state == AgentChat::LoggedOut) {
+        const AgentChat::State state = chat.page->chat()->state();
+        if (state == AgentChat::Missing || state == AgentChat::LoggedOut) {
             chat.page->chat()->start();
         }
     }
@@ -320,9 +322,15 @@ void ChatPanel::openLink(const Chat &chat, const QString &link)
 {
     if (link.startsWith("http://"_L1) || link.startsWith("https://"_L1)) {
         QDesktopServices::openUrl(QUrl(link));
-    } else if (auto *copy = chat.page ? qobject_cast<RemoteChat *>(chat.page->chat()) : nullptr) {
+        return;
+    }
+    auto *copy = chat.page ? qobject_cast<RemoteChat *>(chat.page->chat()) : nullptr;
+    if (copy) {
         copy->openLink(link); // Only the other computer knows the files
-    } else if (const FileLink file = FileLink::find(QUrl::fromPercentEncoding(link.toUtf8()), {chat.folder, chat.repo}); !file.path.isEmpty()) {
+        return;
+    }
+    const FileLink file = FileLink::find(QUrl::fromPercentEncoding(link.toUtf8()), {chat.folder, chat.repo});
+    if (!file.path.isEmpty()) {
         openFile(file.path, file.line);
     }
 }
@@ -418,7 +426,8 @@ void ChatPanel::setLower(LowerPanel *lower)
     if (lower == mLower) {
         return;
     }
-    if (std::exchange(mIsGuest, false)) {
+    if (mIsGuest) {
+        mIsGuest = false;
         leave();
     }
     if (mLower) {
@@ -452,7 +461,8 @@ void ChatPanel::load(QSettings &settings)
     const int count = settings.beginReadArray(isOld ? "terminals"_L1 : "chats"_L1);
     for (int i = 0; i < count; i++) {
         settings.setArrayIndex(i);
-        if (const QString agent = settings.value(isOld ? "chat"_L1 : "agent"_L1).toString(); !AgentChat::nameOf(agent).isEmpty()) {
+        const QString agent = settings.value(isOld ? "chat"_L1 : "agent"_L1).toString();
+        if (!AgentChat::nameOf(agent).isEmpty()) {
             const QString id = settings.value("id"_L1).toString();
             add(agent, settings.value("repository"_L1).toString(), settings.value("folder"_L1).toString(), settings.value("session"_L1).toString(),
                 id.isEmpty() || find(id) ? QUuid::createUuid().toString(QUuid::Id128) : id)->setDraft(settings.value("draft"_L1).toString());
@@ -495,7 +505,8 @@ void ChatPanel::takeDrafts(const QSettings &settings)
 {
     for (const Chat &chat : std::as_const(mChats)) {
         const QString key = u"drafts/"_s + chat.id;
-        if (const QString draft = settings.value(key).toString(); settings.contains(key) && draft != chat.page->draft()) {
+        const QString draft = settings.value(key).toString();
+        if (settings.contains(key) && draft != chat.page->draft()) {
             chat.page->setDraft(draft);
         }
     }
@@ -508,7 +519,8 @@ void ChatPanel::take(QSettings &settings)
     const int count = settings.beginReadArray("chats"_L1);
     for (int i = 0; i < count; i++) {
         settings.setArrayIndex(i);
-        if (const QString agent = settings.value("agent"_L1).toString(); !AgentChat::nameOf(agent).isEmpty()) {
+        const QString agent = settings.value("agent"_L1).toString();
+        if (!AgentChat::nameOf(agent).isEmpty()) {
             wanted.append({nullptr, settings.value("repository"_L1).toString(), settings.value("folder"_L1).toString(), settings.value("id"_L1).toString()});
             agents.append(agent);
         }

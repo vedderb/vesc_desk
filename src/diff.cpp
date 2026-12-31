@@ -117,7 +117,6 @@ QList<QStringView> tokensOf(const QString &text)
     return tokens;
 }
 
-// Marks what is different between a line and the one that it became
 void markDifference(DiffLine &removed, DiffLine &added)
 {
     constexpr qsizetype maxTable = 250000;
@@ -496,7 +495,8 @@ Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
                        u"--end-of-options"_s, request.commit, u"--"_s};
     if (!request.file.isEmpty()) {
         args.append(request.file);
-        if (const QString before = nameBefore(request, cancel); !before.isEmpty()) {
+        const QString before = nameBefore(request, cancel);
+        if (!before.isEmpty()) {
             args.append(before); // Or it is all new
         }
     } else if (!request.folder.isEmpty()) {
@@ -677,8 +677,9 @@ QString readPage(const DiffRequest &request, const CancelFlag &cancel)
     QByteArray text;
     if (request.commit.isEmpty()) {
         text = fileNow(request, maxPageBytes).value_or(QByteArray());
-    } else if (const GitResult result = fileIn(request.commit, request.file, request, maxPageBytes, cancel); result.ok && !result.truncated) {
-        text = result.out;
+    } else {
+        const GitResult result = fileIn(request.commit, request.file, request, maxPageBytes, cancel);
+        text = result.ok && !result.truncated ? result.out : QByteArray();
     }
     return QString::fromUtf8(text.replace("\r\n", "\n"));
 }

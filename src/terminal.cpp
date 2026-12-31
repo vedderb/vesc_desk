@@ -105,9 +105,10 @@ QColor mixed(const QColor &a, const QColor &b, double part)
     return {mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue())};
 }
 
-void removeEmptyEnd(auto &cells)
+template<typename Cell>
+void removeEmptyEnd(QList<Cell> &cells)
 {
-    while (!cells.isEmpty() && cells.last() == typename std::decay_t<decltype(cells)>::value_type()) {
+    while (!cells.isEmpty() && cells.last() == Cell()) {
         cells.removeLast();
     }
 }
@@ -116,39 +117,36 @@ void removeEmptyEnd(auto &cells)
 
 const VTermScreenCallbacks &Terminal::callbacks()
 {
-    static const VTermScreenCallbacks list = []() {
-        VTermScreenCallbacks list = {};
-        list.damage = [](VTermRect rect, void *user) {
-            auto *self = static_cast<Terminal *>(user);
-            self->mDirtyFrom = std::min(self->mDirtyFrom, rect.start_row);
-            self->mDirtyTo = std::max(self->mDirtyTo, rect.end_row);
-            return 1;
-        };
-        list.movecursor = [](VTermPos pos, VTermPos, int, void *user) {
-            static_cast<Terminal *>(user)->mCursor = pos;
-            return 1;
-        };
-        list.settermprop = [](VTermProp property, VTermValue *value, void *user) {
-            static_cast<Terminal *>(user)->propertyChanged(property, *value);
-            return 1;
-        };
-        list.bell = [](void *user) {
-            emit static_cast<Terminal *>(user)->bell();
-            return 1;
-        };
-        list.sb_pushline = [](int count, const VTermScreenCell *cells, void *user) {
-            static_cast<Terminal *>(user)->pushLine(cells, count);
-            return 1;
-        };
-        list.sb_popline = [](int count, VTermScreenCell *cells, void *user) {
-            return int(static_cast<Terminal *>(user)->popLine(cells, count));
-        };
-        list.sb_clear = [](void *user) {
-            static_cast<Terminal *>(user)->clearHistory();
-            return 1;
-        };
-        return list;
-    }();
+    static VTermScreenCallbacks list = {};
+    list.damage = [](VTermRect rect, void *user) {
+        auto *self = static_cast<Terminal *>(user);
+        self->mDirtyFrom = std::min(self->mDirtyFrom, rect.start_row);
+        self->mDirtyTo = std::max(self->mDirtyTo, rect.end_row);
+        return 1;
+    };
+    list.movecursor = [](VTermPos pos, VTermPos, int, void *user) {
+        static_cast<Terminal *>(user)->mCursor = pos;
+        return 1;
+    };
+    list.settermprop = [](VTermProp property, VTermValue *value, void *user) {
+        static_cast<Terminal *>(user)->propertyChanged(property, *value);
+        return 1;
+    };
+    list.bell = [](void *user) {
+        emit static_cast<Terminal *>(user)->bell();
+        return 1;
+    };
+    list.sb_pushline = [](int count, const VTermScreenCell *cells, void *user) {
+        static_cast<Terminal *>(user)->pushLine(cells, count);
+        return 1;
+    };
+    list.sb_popline = [](int count, VTermScreenCell *cells, void *user) {
+        return int(static_cast<Terminal *>(user)->popLine(cells, count));
+    };
+    list.sb_clear = [](void *user) {
+        static_cast<Terminal *>(user)->clearHistory();
+        return 1;
+    };
     return list;
 }
 
@@ -186,23 +184,20 @@ void Terminal::makeTerm()
     vterm_screen_enable_altscreen(mTermScreen, 1);
     vterm_screen_enable_reflow(mTermScreen, true);
     vterm_screen_set_damage_merge(mTermScreen, VTERM_DAMAGE_SCROLL);
-    static const VTermStateFallbacks fallbacks = []() {
-        VTermStateFallbacks list = {};
-        list.csi = [](const char *leader, const long args[], int count, const char *intermediate, char command, void *user) {
-            auto value = [&](int i, int normal) {
-                return i < count && !CSI_ARG_IS_MISSING(args[i]) ? int(std::min(CSI_ARG(args[i]), 1000L)) : normal;
-            };
-            if (command != 'u' || !leader || !leader[0] || (intermediate && intermediate[0])) {
-                return 0;
-            }
-            return int(static_cast<Terminal *>(user)->changeKeyMode(leader[0], value(0, leader[0] == '<' ? 1 : 0), value(1, 1)));
+    static VTermStateFallbacks fallbacks = {};
+    fallbacks.csi = [](const char *leader, const long args[], int count, const char *intermediate, char command, void *user) {
+        auto value = [&](int i, int normal) {
+            return i < count && !CSI_ARG_IS_MISSING(args[i]) ? int(std::min(CSI_ARG(args[i]), 1000L)) : normal;
         };
-        list.osc = [](int command, VTermStringFragment part, void *user) {
-            static_cast<Terminal *>(user)->answerColor(command, part);
-            return 1;
-        };
-        return list;
-    }();
+        if (command != 'u' || !leader || !leader[0] || (intermediate && intermediate[0])) {
+            return 0;
+        }
+        return int(static_cast<Terminal *>(user)->changeKeyMode(leader[0], value(0, leader[0] == '<' ? 1 : 0), value(1, 1)));
+    };
+    fallbacks.osc = [](int command, VTermStringFragment part, void *user) {
+        static_cast<Terminal *>(user)->answerColor(command, part);
+        return 1;
+    };
     vterm_screen_set_unrecognised_fallbacks(mTermScreen, &fallbacks, this);
     vterm_screen_reset(mTermScreen, 1);
     mResets = 0;
@@ -232,7 +227,8 @@ void Terminal::receive(const QByteArray &bytes)
 
 void Terminal::noticeReset()
 {
-    if (const int resets = vterm_state_count_resets(vterm_obtain_state(mTerm)); resets != mResets) {
+    const int resets = vterm_state_count_resets(vterm_obtain_state(mTerm));
+    if (resets != mResets) {
         mResets = resets;
         mKeyModes.fill({0});
     }
@@ -595,7 +591,8 @@ void Terminal::pushLine(const VTermScreenCell *cells, int count)
     if (mHistory.size() > maxHistory) {
         mHistory.removeFirst();
         mRemoved++;
-        if (QScrollBar *bar = verticalScrollBar(); bar->value() < bar->maximum()) { // What the user reads stays where it is
+        QScrollBar *bar = verticalScrollBar();
+        if (bar->value() < bar->maximum()) { // What the user reads stays where it is
             const QSignalBlocker blocker(bar);
             bar->setValue(bar->value() - 1);
         }
@@ -684,7 +681,8 @@ void Terminal::updateScreen()
     const qint64 first = mRemoved + mHistory.size();
     const bool isSelected = mSelectionStart < mSelectionEnd && QApplication::mouseButtons() == Qt::NoButton;
     const QList<Line> before = isSelected ? mScreen : QList<Line>();
-    const qint64 firstBefore = std::exchange(mScreenRow, first); // It scrolled when that is another one
+    const qint64 firstBefore = mScreenRow;
+    mScreenRow = first; // It scrolled when that is another one
     for (int row = qMax(0, mDirtyFrom); row < qMin(mDirtyTo, mRows); row++) {
         Line line;
         line.cells.reserve(mColumns);
@@ -837,7 +835,8 @@ void Terminal::updateCells()
         mColumns = wanted.width();
         mRows = wanted.height();
         for (qsizetype i = 0; i < mPopped.size(); i++) { // They are at the top now, and libvterm does not know what belongs together
-            if (const int next = int(mPopped.size() - i); mPopped[i] && next < mRows) {
+            const int next = int(mPopped.size() - i);
+            if (mPopped[i] && next < mRows) {
                 const_cast<VTermLineInfo *>(vterm_state_get_lineinfo(vterm_obtain_state(mTerm), next))->continuation = 1;
             }
         }
@@ -1005,7 +1004,11 @@ void Terminal::drawLine(QPainter *painter, qint64 row, int y)
             painter->drawRect(rect.adjusted(0, 0, -1, -1));
         } else {
             const int thick = qMax(1, mCellWidth / 5);
-            mCursorShape == VTERM_PROP_CURSORSHAPE_UNDERLINE ? rect.setTop(rect.bottom() - thick + 1) : rect.setWidth(thick);
+            if (mCursorShape == VTERM_PROP_CURSORSHAPE_UNDERLINE) {
+                rect.setTop(rect.bottom() - thick + 1);
+            } else {
+                rect.setWidth(thick);
+            }
             painter->fillRect(rect, colors().title);
         }
     }
@@ -1146,7 +1149,8 @@ void Terminal::keyPressEvent(QKeyEvent *event)
     }
 
     const QByteArray start = alt ? "\x1b" : "";
-    if (const QByteArray bytes = keyMode() ? unambiguousKey(event) : QByteArray(); !bytes.isEmpty()) {
+    const QByteArray bytes = keyMode() ? unambiguousKey(event) : QByteArray();
+    if (!bytes.isEmpty()) {
         send(bytes);
     } else if (key == Qt::Key_Return || key == Qt::Key_Enter) {
         // Agents take it with Alt as a new line. A program that uses the whole screen gets the usual one.
@@ -1397,14 +1401,16 @@ QString Terminal::selectedText() const
 
 void Terminal::copy() const
 {
-    if (const QString text = selectedText(); !text.isEmpty()) {
+    const QString text = selectedText();
+    if (!text.isEmpty()) {
         QGuiApplication::clipboard()->setText(text);
     }
 }
 
 void Terminal::copySelection() const
 {
-    if (const QString text = selectedText(); !text.isEmpty() && QGuiApplication::clipboard()->supportsSelection()) {
+    const QString text = selectedText();
+    if (!text.isEmpty() && QGuiApplication::clipboard()->supportsSelection()) {
         QGuiApplication::clipboard()->setText(text, QClipboard::Selection);
     }
 }
@@ -1465,7 +1471,8 @@ bool Terminal::viewportEvent(QEvent *event)
 void Terminal::contextMenuEvent(QContextMenuEvent *event)
 {
     auto *menu = makeMenu(this);
-    if (const QString link = linkAt(event->pos()); !link.isEmpty()) {
+    const QString link = linkAt(event->pos());
+    if (!link.isEmpty()) {
         menu->addAction(buttonText(tr("Open %1").arg(link.size() > 50 ? link.left(50) + u'…' : link)) + tr("\tCtrl+Click"),
                         this, [this, link]() { emit linkClicked(link); });
         menu->addSeparator();

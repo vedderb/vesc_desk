@@ -34,7 +34,6 @@
 #include <QRegularExpression>
 #include <QTime>
 #include <algorithm>
-#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -151,7 +150,8 @@ Agents::Agents(const QString &tabId, Workspace *workspace) : QObject(workspace),
 
 Agents::~Agents()
 {
-    const auto waiting = std::exchange(mWaiting, {});
+    const auto waiting = mWaiting;
+    mWaiting = {};
     for (const Waiting &one : waiting) {
         one.socket->disconnect(this);
         answer(one.socket, false, u"The tab was closed"_s);
@@ -200,7 +200,8 @@ void Agents::setAllowed(bool allowed)
 
 void Agents::sayRestart()
 {
-    const auto waiting = std::exchange(mWaiting, {});
+    const auto waiting = mWaiting;
+    mWaiting = {};
     for (const Waiting &one : waiting) {
         if (!mAllowed) { // Or it would come back and ask for access
             answer(one.socket, false, u"The user turned off the access for agents"_s);

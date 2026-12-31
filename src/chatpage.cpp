@@ -72,7 +72,10 @@ protected:
         if (event->type() == QEvent::LayoutRequest && !isVisible()) {
             mIsOld = true;
             return true;
-        } else if (event->type() == QEvent::StyleChange || (event->type() == QEvent::Show && std::exchange(mIsOld, false))) {
+        } else if (event->type() == QEvent::StyleChange || (event->type() == QEvent::Show && mIsOld)) {
+            if (event->type() == QEvent::Show) {
+                mIsOld = false;
+            }
             QApplication::postEvent(this, new QEvent(QEvent::LayoutRequest)); // Qt only keeps one of them
             return QAbstractScrollArea::event(event);
         }
@@ -454,7 +457,6 @@ void ChatPage::rebuild()
     markAsking();
 }
 
-// The steps that wait for an answer
 void ChatPage::markAsking()
 {
     QStringList steps;
@@ -504,8 +506,11 @@ void ChatPage::showEarlier()
 
 void ChatPage::updateChanged()
 {
-    for (const int index : std::exchange(mChanged, {})) {
-        if (ChatEntryView *view = mViews.value(index - mFirst); view && index >= mFirst && index < mChat->entries().size()) {
+    const auto changed = mChanged;
+    mChanged.clear();
+    for (const int index : changed) {
+        ChatEntryView *view = mViews.value(index - mFirst);
+        if (view && index >= mFirst && index < mChat->entries().size()) {
             view->setEntry(mChat->entries()[index]);
         }
     }
@@ -611,9 +616,10 @@ void ChatPage::updateNotice()
 {
     const AgentChat::State state = mChat->state();
     const QString reason = u"%1 %2 %3 %4"_s.arg(state).arg(mChat->entries().isEmpty()).arg(mChat->earlier().size()).arg(mChat->problem());
-    if (reason == std::exchange(mNoticeFor, reason)) {
+    if (reason == mNoticeFor) {
         return; // The buttons stay
     }
+    mNoticeFor = reason;
     clear(mNotice);
     auto *buttons = new ButtonRow;
     const auto addButton = [&](const QString &text, const QString &toolTip, auto function) {
@@ -751,11 +757,14 @@ void ChatPage::attach(const QMimeData *data)
     }
     if (!files.isEmpty()) {
         attachFiles(files);
-    } else if (const QImage image = qvariant_cast<QImage>(data->imageData()); !image.isNull()) {
-        mDraft.pictures.append({image});
-        updateAttached();
     } else {
-        mInput->insertPlainText(data->text());
+        const QImage image = qvariant_cast<QImage>(data->imageData());
+        if (image.isNull()) {
+            mInput->insertPlainText(data->text());
+        } else {
+            mDraft.pictures.append({image});
+            updateAttached();
+        }
     }
     mInput->setFocus();
 }

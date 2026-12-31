@@ -165,7 +165,8 @@ void LowerPanel::showGuest(bool shown)
 // What is hidden last stays there until it is down
 void LowerPanel::updateParts()
 {
-    const bool wasUp = std::exchange(mWasUp, isUp());
+    const bool wasUp = mWasUp;
+    mWasUp = isUp();
     if (isUp()) {
         showParts();
     }

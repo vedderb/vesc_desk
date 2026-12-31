@@ -66,7 +66,8 @@ static void keepFilesFromPrograms()
 {
     const QStringList files = QDir(u"/proc/self/fd"_s).entryList(QDir::Files | QDir::System | QDir::NoDotAndDotDot);
     for (const QString &file : files) {
-        if (const int number = file.toInt(); number > 2) {
+        const int number = file.toInt();
+        if (number > 2) {
             fcntl(number, F_SETFD, FD_CLOEXEC);
         }
     }

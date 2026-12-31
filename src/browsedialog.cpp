@@ -110,8 +110,13 @@ void BrowseDialog::go(const QString &folder)
         const FolderNow now = source->folder(folder, withFiles, closed);
         QMetaObject::invokeMethod(this, [this, folder, number, now]() {
             if (number == mAsked && !*mClosed) {
-                const bool addsIt = std::exchange(mAddsIt, false);
-                now.path.isEmpty() ? mHint->setText(tr("There is no folder %1").arg(folder)) : show(now);
+                const bool addsIt = mAddsIt;
+                mAddsIt = false;
+                if (now.path.isEmpty()) {
+                    mHint->setText(tr("There is no folder %1").arg(folder));
+                } else {
+                    show(now);
+                }
                 if (addsIt && !now.path.isEmpty()) {
                     mList->setCurrentRow(-1);
                     accept();
@@ -123,7 +128,8 @@ void BrowseDialog::go(const QString &folder)
 
 void BrowseDialog::show(const FolderNow &now)
 {
-    const QString from = std::exchange(mNow, now).path;
+    const QString from = mNow.path;
+    mNow = now;
     mPath->setText(now.path);
     mList->clear();
     for (const FolderNow::Entry &entry : now.entries) {
@@ -146,7 +152,11 @@ QString BrowseDialog::path() const
 void BrowseDialog::enter()
 {
     const FolderNow::Entry entry = mNow.entries.value(mList->currentRow());
-    entry.kind == FolderNow::File ? accept() : go(path());
+    if (entry.kind == FolderNow::File) {
+        accept();
+    } else {
+        go(path());
+    }
 }
 
 void BrowseDialog::update()

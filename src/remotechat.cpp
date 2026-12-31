@@ -88,7 +88,11 @@ static QDataStream &operator<<(QDataStream &stream, const AgentChat::Thumbnail &
     QByteArray bytes;
     QBuffer buffer(&bytes);
     buffer.open(QIODevice::WriteOnly);
-    picture.image.hasAlphaChannel() ? picture.image.save(&buffer, "PNG") : picture.image.save(&buffer, "JPG", 85);
+    if (picture.image.hasAlphaChannel()) {
+        picture.image.save(&buffer, "PNG");
+    } else {
+        picture.image.save(&buffer, "JPG", 85);
+    }
     return stream << bytes << picture.size;
 }
 
@@ -161,7 +165,8 @@ void RemoteChat::connected()
 
 void RemoteChat::watch()
 {
-    if (!std::exchange(mIsWatched, true)) {
+    if (!mIsWatched) {
+        mIsWatched = true;
         emit wanted(MessageLink::WatchChat, QByteArray());
     }
 }
@@ -273,13 +278,16 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     mTakesPictures = takesPictures;
     mAsks = asks;
     emit stateChanged();
-    if (std::exchange(mOptions, options) != options) {
+    if (mOptions != options) {
+        mOptions = options;
         emit optionsChanged();
     }
-    if (std::exchange(mPlan, plan) != plan) {
+    if (mPlan != plan) {
+        mPlan = plan;
         emit planChanged();
     }
-    if (std::exchange(mCommands, commands) != commands) {
+    if (mCommands != commands) {
+        mCommands = commands;
         emit commandsChanged();
     }
     QStringList before;
@@ -293,10 +301,12 @@ void RemoteChat::takeHead(const QByteArray &bytes)
         }
         emit waitingChanged();
     }
-    if (std::exchange(mAttentions, attentions) != attentions && mIsKnown) {
+    const bool isNewAttention = mIsKnown && mAttentions != attentions;
+    mAttentions = attentions;
+    mIsKnown = true;
+    if (isNewAttention) {
         emit attention();
     }
-    mIsKnown = true;
 }
 
 void RemoteChat::takeEntries(const QByteArray &bytes)
@@ -434,7 +444,8 @@ void SharedChat::tell()
     QList<int> changed(mChanged.cbegin(), mChanged.cend());
     mChanged.clear();
     std::sort(changed.begin(), changed.end());
-    const bool isReplaced = std::exchange(mIsReplaced, false), hasQuestions = std::exchange(mHasQuestions, false);
+    const bool isReplaced = mIsReplaced, hasQuestions = mHasQuestions;
+    mIsReplaced = mHasQuestions = false;
     const auto last = std::find_if(mWindows.cbegin(), mWindows.cend(), [](const Window &window) { return window.sees; });
     for (qsizetype i = 0; i < changed.size() && !isReplaced && last != mWindows.cend(); i++) {
         const QByteArray bytes = entries(changed[i], 1, false);
@@ -451,7 +462,9 @@ void SharedChat::tell()
             window.send(MessageLink::ChatQuestions, questions());
         }
     }
-    if (const QByteArray now = head(); std::exchange(mHead, now) != now) {
+    const QByteArray now = head();
+    if (mHead != now) {
+        mHead = now;
         for (const Window &window : std::as_const(mWindows)) {
             window.send(MessageLink::ChatHead, packMessage(mChat->workedMs(), now), u"head"_s);
         }
@@ -484,6 +497,8 @@ QString SharedChat::act(MessageLink *link, const QByteArray &bytes)
     QByteArray values;
     QString text, value;
     QJsonValue question, key;
+    QJsonObject fields;
+    QUuid id;
     if (!readMessage(bytes, action, values)) {
         return {};
     }
@@ -504,7 +519,7 @@ QString SharedChat::act(MessageLink *link, const QByteArray &bytes)
         mChat->open(text);
     } else if (action == RemoteChat::AnswerChoice && readMessage(values, key, text)) {
         mChat->answer(question, text);
-    } else if (QJsonObject fields; action == RemoteChat::AnswerForm && readMessage(values, key, fields)) {
+    } else if (action == RemoteChat::AnswerForm && readMessage(values, key, fields)) {
         mChat->answer(question, fields);
     } else if (action == RemoteChat::Skip) {
         mChat->skip(question);
@@ -514,7 +529,7 @@ QString SharedChat::act(MessageLink *link, const QByteArray &bytes)
         mChat->stop();
     } else if (action == RemoteChat::OpenLink && readMessage(values, text)) {
         return text;
-    } else if (QUuid id; action == RemoteChat::Send) {
+    } else if (action == RemoteChat::Send) {
         const bool isGood = take(values, id);
         for (const Window &window : std::as_const(mWindows)) {
             if (window.link == link) {

@@ -162,7 +162,9 @@ void WindowHost::remove(const QString &computer)
         mIsShown = false; // The programs go on, and it gets them again when it is back
     }
     if (mComputers.isEmpty()) {
-        delete std::exchange(mXpra, nullptr);
+        Xpra *xpra = mXpra;
+        mXpra = nullptr; // First, as it can still send signals while it is deleted
+        delete xpra;
     }
 }
 
@@ -223,7 +225,8 @@ void WindowHost::startWaiting()
 {
     bool needsServer = false;
     int dpi = 0; // The first programs start before there is a viewer
-    const auto waiting = std::exchange(mWaiting, {});
+    const auto waiting = mWaiting;
+    mWaiting = {};
     for (const Wanted &one : waiting) {
         const Computer computer = mComputers.value(one.computer);
         const bool isKnown = !computer.link || (mXpra->isKnown() && computer.isKnown);
@@ -240,7 +243,11 @@ void WindowHost::startWaiting()
             mWaiting.append(one);
         }
     }
-    mWaiting.isEmpty() ? mWaitingTimer.stop() : mWaitingTimer.start();
+    if (mWaiting.isEmpty()) {
+        mWaitingTimer.stop();
+    } else {
+        mWaitingTimer.start();
+    }
     if (needsServer && !mServer) {
         startServer(dpi);
     } else if (mServer && !mServer->isReady() && !needsServer) {
@@ -270,7 +277,8 @@ void WindowHost::end()
     }
     mIsShown = false;
     delete mServer;
-    const auto waiting = std::exchange(mWaiting, {}); // It does not start. The terminals should do that anyway.
+    const auto waiting = mWaiting;
+    mWaiting = {}; // It does not start. The terminals should do that anyway.
     for (const Wanted &one : waiting) {
         one.start(QProcessEnvironment());
     }
@@ -293,7 +301,8 @@ void WindowHost::show(const QString &computer)
         return;
     }
     if (mIsShown && !mShownAt.isEmpty()) {
-        if (const Computer before = mComputers.value(mShownAt); before.link) {
+        const Computer before = mComputers.value(mShownAt);
+        if (before.link) {
             before.link->send(MessageLink::ShowWindows, false);
         }
     }
@@ -375,7 +384,8 @@ bool WindowClient::handle(MessageLink::Type type, const QByteArray &bytes)
         mIsKnownThere = readMessage(bytes, mProblemThere, mCommandThere);
         emit changed();
     } else if (type == MessageLink::ShowWindows) {
-        if (bool shown = false; readMessage(bytes, shown)) {
+        bool shown = false;
+        if (readMessage(bytes, shown)) {
             show(shown);
         }
     } else {
@@ -387,8 +397,11 @@ bool WindowClient::handle(MessageLink::Type type, const QByteArray &bytes)
 void WindowClient::show(bool shown)
 {
     delete mBridge; // The viewer ends then, also when it does not listen to anything else
-    delete std::exchange(mViewer, nullptr);
-    delete std::exchange(mServer, nullptr);
+    XpraViewer *viewer = mViewer;
+    mViewer = nullptr; // First, as it still sends that it ended
+    delete viewer;
+    delete mServer;
+    mServer = nullptr;
     if (!shown) {
         return;
     }

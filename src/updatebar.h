@@ -40,7 +40,6 @@ signals:
     void restartWanted();
 
 private:
-    void updateEnded(const QString &error);
     void update(); // What it says
     void showProgress(int percent);
 

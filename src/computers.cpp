@@ -111,7 +111,11 @@ void Computers::setHasKey(const QString &address, bool hasKey)
 {
     if (hasKey != Computers::hasKey(address)) {
         QStringList all = settings().value("computersWithKey"_L1).toStringList();
-        hasKey ? all.append(address) : void(all.removeAll(address));
+        if (hasKey) {
+            all.append(address);
+        } else {
+            all.removeAll(address);
+        }
         settings().setValue("computersWithKey"_L1, all);
     }
 }

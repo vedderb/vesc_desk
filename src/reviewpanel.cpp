@@ -169,7 +169,8 @@ void ReviewPanel::read()
             if (repo && repo == mRepo) {
                 fill(commits);
             }
-            if (std::exchange(mAgain, false) || repo != mRepo) {
+            if (mAgain || repo != mRepo) {
+                mAgain = false;
                 read();
             }
         }, Qt::QueuedConnection);
@@ -287,7 +288,8 @@ QString ReviewPanel::about() const
     if (!state.base.isEmpty()) {
         text += u", which goes to %1.\n  Its commits: %2log %3..HEAD\n  All that it changes: %2diff %3 HEAD"_s.arg(state.base, git, state.against.left(12));
     }
-    if (const QString &folder = mRepo->compare().folder; !folder.isEmpty()) {
+    const QString &folder = mRepo->compare().folder;
+    if (!folder.isEmpty()) {
         text += u"\n  The user only looks at the folder %1 of it now"_s.arg(folder);
     }
     return text + u'\n';

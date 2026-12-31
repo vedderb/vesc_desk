@@ -397,7 +397,8 @@ void RemoteSource::answered(const QByteArray &bytes)
     QByteArray answer;
     if (readMessage(bytes, number, answer)) {
         const QMutexLocker locker(&mMutex);
-        if (const auto found = mWaiting.find(number); found != mWaiting.end()) {
+        const auto found = mWaiting.find(number);
+        if (found != mWaiting.end()) {
             found->answer = answer;
             found->isDone = true;
             mAnswered.wakeAll();

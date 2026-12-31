@@ -560,7 +560,8 @@ void DiffView::mouseReleaseEvent(QMouseEvent *event)
 
 void DiffView::contextMenuEvent(QContextMenuEvent *event)
 {
-    if (const QTextCursor clicked = cursorForPosition(event->pos()); event->reason() == QContextMenuEvent::Mouse
+    const QTextCursor clicked = cursorForPosition(event->pos());
+    if (event->reason() == QContextMenuEvent::Mouse
         && (clicked.position() < textCursor().selectionStart() || clicked.position() > textCursor().selectionEnd())) {
         setTextCursor(clicked); // What is in the menu is about this line
     }
@@ -584,7 +585,6 @@ int DiffView::updateDiff(const Diff &diff)
     setLineWrapMode(diff.wrap ? WidgetWidth : NoWrap);
     const int top = topLine(), rowInTop = verticalScrollBar()->value() - rowOf(top);
 
-    // Find the lines at the start and at the end that are the same
     const qsizetype shortest = std::min(oldSize, newSize);
     qsizetype start = 0, end = 0;
     auto same = [](const DiffLine &oldLine, const QTextBlock &block, const DiffLine &newLine) {

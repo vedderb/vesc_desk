@@ -430,7 +430,11 @@ void RepoTree::mouseReleaseEvent(QMouseEvent *event)
 {
     if (!mPressed.isValid()) {
         QTreeView::mouseReleaseEvent(event);
-    } else if (const QModelIndex index = std::exchange(mPressed, QPersistentModelIndex()); iconAt(event->pos()) == index) {
+        return;
+    }
+    const QModelIndex index = mPressed;
+    mPressed = QPersistentModelIndex();
+    if (iconAt(event->pos()) == index) {
         emit programWanted(index);
     }
 }
@@ -456,7 +460,8 @@ bool RepoTree::viewportEvent(QEvent *event)
         setUnderMouse(QModelIndex());
     } else if (event->type() == QEvent::ToolTip) {
         auto *help = static_cast<QHelpEvent *>(event);
-        if (const QModelIndex index = iconAt(help->pos()); index.isValid()) {
+        const QModelIndex index = iconAt(help->pos());
+        if (index.isValid()) {
             const QString name = programOf(index).name;
             QToolTip::showText(help->globalPos(), plainTip(inLines(mSource->isLocal() ? tr("Open in %1").arg(name) : tr("Open in %1. It runs on the other computer, and its windows are here.").arg(name))),
                                viewport(), iconRect(index));

@@ -145,7 +145,8 @@ LogPanel::LogPanel(const RepoModel *model, QWidget *parent) : QWidget(parent), m
         }
     });
     connect(mTree, &QTreeView::clicked, this, [this](const QModelIndex &index) {
-        if (const Location location = locationOf(index); !location.isSameFile(mCurrent)) { // It is marked, but something else is shown
+        const Location location = locationOf(index);
+        if (!location.isSameFile(mCurrent)) { // It is marked, but something else is shown
             emit opened(location, false);
         }
     });
@@ -170,7 +171,8 @@ LogPanel::LogPanel(const RepoModel *model, QWidget *parent) : QWidget(parent), m
     });
     connect(mTree, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) { emit opened(locationOf(index), true); });
     connect(mTree, &QTreeView::customContextMenuRequested, this, [this](const QPoint &pos) {
-        if (const QModelIndex index = mTree->indexAt(pos); index.isValid()) {
+        const QModelIndex index = mTree->indexAt(pos);
+        if (index.isValid()) {
             emit menuWanted(mModel.entry(index)->hash, locationOf(index).path, mTree->viewport()->mapToGlobal(pos));
         }
     });
@@ -422,7 +424,8 @@ void LogPanel::read()
                 updateBranches();
                 fill(wanted, log);
             }
-            if (std::exchange(mAgain, false) || !isWanted) {
+            if (mAgain || !isWanted) {
+                mAgain = false;
                 read();
             }
         }, Qt::QueuedConnection);
@@ -437,20 +440,23 @@ template<typename Change> void LogPanel::keepPlace(Change change)
     const int before = mTree->visualRect(top.parent().isValid() ? top.parent() : top).top();
     QStringList open;
     for (int row = 0; row < mModel.rowCount(); row++) {
-        if (const QModelIndex index = mModel.index(row, 0); mTree->isExpanded(index)) {
+        const QModelIndex index = mModel.index(row, 0);
+        if (mTree->isExpanded(index)) {
             open.append(mModel.entry(index)->hash);
         }
     }
     change();
     for (const QString &hash : std::as_const(open)) {
-        if (const QModelIndex index = mModel.find(hash); index.isValid()) {
+        const QModelIndex index = mModel.find(hash);
+        if (index.isValid()) {
             mTree->setExpanded(index, true);
         }
     }
     mTree->setAutoScroll(false);
     markCurrent();
     mTree->setAutoScroll(true);
-    if (const QModelIndex index = mModel.find(topHash); index.isValid()) {
+    const QModelIndex index = mModel.find(topHash);
+    if (index.isValid()) {
         mTree->scrollTo(index, QAbstractItemView::PositionAtTop);
         mTree->verticalScrollBar()->setValue(mTree->verticalScrollBar()->value() - before);
     }

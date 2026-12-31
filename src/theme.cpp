@@ -169,7 +169,8 @@ public:
 
     void set(const QString &style)
     {
-        const QString before = std::exchange(mStyle, style);
+        const QString before = mStyle;
+        mStyle = style;
         for (QWidget *widget : QApplication::allWidgets()) {
             if (widget->styleSheet() == before && !before.isEmpty()) {
                 widget->setStyleSheet(widget->parentWidget() ? QString() : style); // It can be in a window since then

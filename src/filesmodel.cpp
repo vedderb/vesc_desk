@@ -53,6 +53,28 @@ void sortAll(FileNode *node)
     }
 }
 
+FileNode *addNode(FileNode *parent, const QString &name, bool isFolder)
+{
+    parent->children.push_back(std::make_unique<FileNode>());
+    FileNode *node = parent->children.back().get();
+    node->name = name;
+    node->isFolder = isFolder;
+    node->parent = parent;
+    return node;
+}
+
+// Makes it and those above it when they are not there yet
+FileNode *folderNode(const QString &path, QHash<QString, FileNode *> &folders)
+{
+    FileNode *node = folders.value(path);
+    if (!node) {
+        const qsizetype slash = path.lastIndexOf(u'/');
+        node = addNode(folderNode(path.left(qMax(slash, 0)), folders), path.sliced(slash + 1), true);
+        folders.insert(path, node);
+    }
+    return node;
+}
+
 } // namespace
 
 std::shared_ptr<FileNode> makeFileTree(const QStringList &paths, const QList<FileChange> &changes, const QString &folder)
@@ -63,30 +85,13 @@ std::shared_ptr<FileNode> makeFileTree(const QStringList &paths, const QList<Fil
     }
     auto top = std::make_shared<FileNode>();
     QHash<QString, FileNode *> folders{{QString(), top.get()}};
-    const auto add = [](FileNode *parent, const QString &name, bool isFolder) {
-        parent->children.push_back(std::make_unique<FileNode>());
-        FileNode *node = parent->children.back().get();
-        node->name = name;
-        node->isFolder = isFolder;
-        node->parent = parent;
-        return node;
-    };
-    const auto folderNode = [&](const auto &self, const QString &path) -> FileNode * {
-        if (FileNode *known = folders.value(path)) {
-            return known;
-        }
-        const qsizetype slash = path.lastIndexOf(u'/');
-        FileNode *node = add(self(self, path.left(std::max<qsizetype>(slash, 0))), path.sliced(slash + 1), true);
-        folders.insert(path, node);
-        return node;
-    };
     for (const QString &path : paths) {
         const FileChange *change = changed.value(path);
         if ((change && change->status == 'D') || (!folder.isEmpty() && !path.startsWith(folder + u'/'))) {
             continue;
         }
         const qsizetype slash = path.lastIndexOf(u'/');
-        FileNode *node = add(folderNode(folderNode, path.left(std::max<qsizetype>(slash, 0))), path.sliced(slash + 1), false);
+        FileNode *node = addNode(folderNode(path.left(qMax(slash, 0)), folders), path.sliced(slash + 1), false);
         if (change) {
             node->status = change->status;
             for (; node; node = node->parent) {
@@ -122,7 +127,8 @@ void FilesModel::setRepos(const QList<Repo *> &repos)
             tops.insert(tops.begin() + i, std::move(top));
             setRows(&mTop, size_t(i));
             endInsertRows();
-        } else if (const int from = int(found - tops.begin()); from != i) {
+        } else if (found != tops.begin() + i) {
+            const int from = int(found - tops.begin());
             beginMoveRows({}, from, from, {}, i);
             std::rotate(tops.begin() + i, found, found + 1);
             setRows(&mTop, size_t(i));

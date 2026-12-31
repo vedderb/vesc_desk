@@ -50,19 +50,15 @@ UpdateBar::UpdateBar(QWidget *parent) : QWidget(parent), mText(new QLabel), mBut
     });
     connect(&mUpdater, &Updater::checked, this, &UpdateBar::update);
     connect(&mUpdater, &Updater::progress, this, &UpdateBar::showProgress);
-    // Queued, as this can come from the download, which must not be deleted while the message is shown
-    connect(&mUpdater, &Updater::ended, this, &UpdateBar::updateEnded, Qt::QueuedConnection);
-}
-
-void UpdateBar::updateEnded(const QString &error)
-{
-    if (error.isEmpty()) {
-        offerRestart();
-        return;
-    }
-    update();
-    warn(window(), tr("Update"), tr("It was not updated: %1\n\nThe one that is here goes on working. The newest one is also at %2").arg(error, Updater::page()));
-    mUpdater.check();
+    connect(&mUpdater, &Updater::ended, this, [this](const QString &error) {
+        if (error.isEmpty()) {
+            offerRestart();
+            return;
+        }
+        update();
+        warn(window(), tr("Update"), tr("It was not updated: %1\n\nThe one that is here goes on working. The newest one is also at %2").arg(error, Updater::page()));
+        mUpdater.check();
+    }, Qt::QueuedConnection); // As it can come from the download, which must not be deleted while the message is shown
 }
 
 void UpdateBar::offerRestart()

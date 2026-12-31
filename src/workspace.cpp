@@ -480,7 +480,13 @@ void Workspace::connectParts()
     });
     connect(mFiles, &FilesPanel::changed, this, &Workspace::saveSoon);
     connect(mFiles, &FilesPanel::menuWanted, this, [this](Repo *repo, const QString &path, bool isFolder, const QPoint &pos) {
-        path.isEmpty() ? showRepoMenu(repo, pos) : isFolder ? showFolderMenu(repo, path, pos) : showFileMenu(repo, path, pos);
+        if (path.isEmpty()) {
+            showRepoMenu(repo, pos);
+        } else if (isFolder) {
+            showFolderMenu(repo, path, pos);
+        } else {
+            showFileMenu(repo, path, pos);
+        }
     });
     connect(mReview, &ReviewPanel::opened, this, [this](const Location &location) {
         userMoved();
@@ -717,7 +723,8 @@ void Workspace::showList(List list)
     if (list == mList) {
         return;
     }
-    const List before = std::exchange(mList, list);
+    const List before = mList;
+    mList = list;
     const QList<QWidget *> widgets{mTree, mFiles, mReview, mLog};
     const QWidget *focus = QApplication::focusWidget();
     const bool wasInList = focus && (focus == widgets[before] || widgets[before]->isAncestorOf(focus));
@@ -1008,7 +1015,8 @@ void Workspace::loadRepos()
         repo->setCompare(compare);
         repo->setColorIndex(mSettings.value("color"_L1, i).toInt());
         mModel.setOlderShown(repo, mSettings.value("olderShown"_L1, false).toBool());
-        if (const int now = int(mModel.repos().indexOf(repo)); now != i && i < mModel.repos().size()) {
+        const int now = int(mModel.repos().indexOf(repo));
+        if (now != i && i < mModel.repos().size()) {
             mModel.moveRepo(now, i);
         }
         mTree->setExpanded(mModel.find(repo), expanded);
@@ -1333,7 +1341,11 @@ void Workspace::setPaused(bool paused)
     for (Repo *repo : mModel.repos()) {
         repo->setPaused(paused);
     }
-    paused ? mAgeTimer.stop() : mAgeTimer.start();
+    if (paused) {
+        mAgeTimer.stop();
+    } else {
+        mAgeTimer.start();
+    }
 }
 
 void Workspace::refresh()
@@ -1442,7 +1454,8 @@ void Workspace::saveSet()
 void Workspace::chooseFolder()
 {
     if (isLocal()) {
-        if (const QString folder = askForFolder(this, tr("Add Folder")); !folder.isEmpty()) {
+        const QString folder = askForFolder(this, tr("Add Folder"));
+        if (!folder.isEmpty()) {
             addFolders({folder});
         }
         return;
@@ -1628,7 +1641,8 @@ void Workspace::repoUpdated(Repo *repo, const QSet<QString> &changedFiles, const
             // Not while the user writes in the one that is there
             const bool isOther = mRight->currentWidget() != mViewer && mDescription->path() != descriptionFile(repo)
                                  && !mDescription->isAncestorOf(QApplication::focusWidget());
-            if (std::exchange(mDescriptionWanted, false) || isOther) { // isOther is when the branch was changed
+            if (mDescriptionWanted || isOther) { // isOther is when the branch was changed
+                mDescriptionWanted = false;
                 showDescription();
             }
         }
@@ -1909,7 +1923,8 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
         addShowInFiles(menu, repo, file);
     }
     addLogAction(menu, repo, file, true);
-    if (const QString program = mSource->program(file).name; isLocal() || !program.isEmpty()) {
+    const QString program = mSource->program(file).name;
+    if (isLocal() || !program.isEmpty()) {
         QAction *open = menu->addAction(program.isEmpty() ? tr("Open File") : tr("Open in %1").arg(buttonText(program)), this,
                                         [this, repo = QPointer<Repo>(repo), file]() { openInProgram(repo, file); });
         open->setToolTip(isLocal() ? tr("With the program that the system has for it") : tr("It runs on the other computer, and its windows are here"));
@@ -1967,7 +1982,11 @@ void Workspace::showRepoMenu(Repo *repo, const QPoint &pos)
 #ifdef HAS_TERMINAL
     menu->addAction(tr("Open Terminal"), this, [this, guarded]() {
         if (guarded) {
-            mTerminals ? mTerminals->openAt(guarded) : emit terminalWanted(guarded->path());
+            if (mTerminals) {
+                mTerminals->openAt(guarded);
+            } else {
+                emit terminalWanted(guarded->path());
+            }
         }
     });
     QAction *chat = menu->addAction(tr("Chat with Claude"), this, [this, guarded]() {
@@ -1997,7 +2016,8 @@ void Workspace::showRepoMenu(Repo *repo, const QPoint &pos)
     addFolderActions(menu, repo, QString());
     menu->addSeparator();
     const auto move = [this, guarded](int step) {
-        if (const int now = int(mModel.repos().indexOf(guarded)); now >= 0) {
+        const int now = int(mModel.repos().indexOf(guarded));
+        if (now >= 0) {
             mModel.moveRepo(now, now + step);
             save();
         }

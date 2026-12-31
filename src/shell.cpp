@@ -98,10 +98,13 @@ void Shell::close()
         mProcess->disconnect(); // What it still writes is for nobody
     }
     mEndTimer.stop();
-    delete std::exchange(mReadable, nullptr);
-    delete std::exchange(mWritable, nullptr);
+    delete mReadable;
+    mReadable = nullptr;
+    delete mWritable;
+    mWritable = nullptr;
     if (mTerminal >= 0) {
-        ::close(std::exchange(mTerminal, -1));
+        ::close(mTerminal);
+        mTerminal = -1;
     }
 }
 
@@ -125,12 +128,17 @@ KeptTerminal Shell::release()
         return kept;
     }
     kept.folder = mFolder = folder();
-    kept.file = std::exchange(mTerminal, -1);
-    kept.process = std::exchange(mShell, 0);
-    kept.toWrite = std::exchange(mToWrite, {});
+    kept.file = mTerminal;
+    kept.process = mShell;
+    kept.toWrite = mToWrite;
+    mTerminal = -1;
+    mShell = 0;
+    mToWrite.clear();
     mEndTimer.stop();
-    delete std::exchange(mReadable, nullptr);
-    delete std::exchange(mWritable, nullptr);
+    delete mReadable;
+    mReadable = nullptr;
+    delete mWritable;
+    mWritable = nullptr;
     if (mProcess) {
         mProcess->disconnect(this);
         mProcess = nullptr; // It is never deleted, as that would end the shell. This program is replaced now.

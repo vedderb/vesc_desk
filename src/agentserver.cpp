@@ -75,7 +75,11 @@ void AgentServer::handle(QLocalSocket *socket, const QJsonObject &request)
         Agents::answer(socket, true, QString());
         for (const char *name : {"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"}) {
             const QString token = request.value(QLatin1StringView(name)).toString();
-            token.isEmpty() ? qunsetenv(name) : qputenv(name, token.toUtf8());
+            if (token.isEmpty()) {
+                qunsetenv(name);
+            } else {
+                qputenv(name, token.toUtf8());
+            }
         }
         mWindow->bringForward();
         mWindow->open(request.value("paths"_L1).toVariant().toStringList());

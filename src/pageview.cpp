@@ -101,7 +101,8 @@ QString withPictures(const MarkdownPage &page, const std::function<QString(int i
         const QRegularExpressionMatch match = it.next();
         html += QStringView(page.html).sliced(pos, match.capturedStart() - pos);
         pos = match.capturedEnd();
-        if (const int index = match.capturedView(1).toInt(); index < page.pictures.size()) {
+        const int index = match.capturedView(1).toInt();
+        if (index < page.pictures.size()) {
             html += function(index);
         }
     }
@@ -157,7 +158,8 @@ void PageView::setPage(const QString &text, const QString &folder)
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const QTextCharFormat format = it.fragment().charFormat();
             if (format.isImageFormat()) {
-                if (const int index = pictureIndex(QUrl(format.toImageFormat().name())); index >= 0) {
+                const int index = pictureIndex(QUrl(format.toImageFormat().name()));
+                if (index >= 0) {
                     mPicturePositions[index] = it.fragment().position();
                 }
             }
@@ -329,7 +331,8 @@ const PageView::Picture &PageView::picture(const QString &address)
         askFor(path); // It is shown when it is there
         return picture;
     }
-    if (const FileNow file = mSource->picture(path, picture.time, {}); file.time.isValid() && file.time != picture.time) {
+    const FileNow file = mSource->picture(path, picture.time, {});
+    if (file.time.isValid() && file.time != picture.time) {
         picture = read(path, file);
     }
     return picture;
@@ -470,7 +473,11 @@ bool PageView::event(QEvent *event)
     if (event->type() == QEvent::ToolTip) {
         const auto *help = static_cast<QHelpEvent *>(event);
         const QString link = anchorAt(viewport()->mapFrom(this, help->pos()));
-        link.isEmpty() ? QToolTip::hideText() : QToolTip::showText(help->globalPos(), link.toHtmlEscaped(), this);
+        if (link.isEmpty()) {
+            QToolTip::hideText();
+        } else {
+            QToolTip::showText(help->globalPos(), link.toHtmlEscaped(), this);
+        }
         return true;
     } else if (event->type() == QEvent::Wheel) {
         return viewportEvent(event); // Beside the text, where Qt does nothing with it

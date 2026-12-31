@@ -182,7 +182,11 @@ void AskDialog::updateWaiting()
         for (const Agents::Waiting &waiting : mAgents ? mAgents->waiting() : QList<Agents::Waiting>()) {
             if (waiting.isInTerminal == inTerminals) {
                 add(waiting.name, waiting.id, inTerminals ? terminalTip : plainTip(waiting.folder), [this, waiting](const QString &text, const Agents::Done &done) {
-                    mAgents ? mAgents->send(waiting, text, done) : done(Agents::NotTaken);
+                    if (mAgents) {
+                        mAgents->send(waiting, text, done);
+                    } else {
+                        done(Agents::NotTaken);
+                    }
                 });
             }
         }
@@ -288,7 +292,8 @@ void AskDialog::markSent(const QString &to)
     }
     QList<Comment> comments = mViewer->comments();
     for (qsizetype i = 0; i < mEntries.size(); i++) {
-        if (const std::optional<Comment> &sent = mEntries[i].comment; sent && mList->item(int(i))->checkState() == Qt::Checked) {
+        const std::optional<Comment> &sent = mEntries[i].comment;
+        if (sent && mList->item(int(i))->checkState() == Qt::Checked) {
             // They can have been changed or removed meanwhile
             const auto same = std::find_if(comments.begin(), comments.end(), [&](const Comment &comment) {
                 return !comment.sent && comment.text == sent->text && comment.code == sent->code && comment.location.repo == sent->location.repo

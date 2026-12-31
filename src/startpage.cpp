@@ -83,7 +83,11 @@ public:
             const QString shown = QFontMetrics(font).elidedText(text, Qt::ElideMiddle, rect.width());
             painter->drawText(rect, side | Qt::AlignVCenter, shown);
             const int width = QFontMetrics(font).horizontalAdvance(shown) + space;
-            side == Qt::AlignLeft ? rect.setLeft(rect.left() + width) : rect.setRight(rect.right() - width);
+            if (side == Qt::AlignLeft) {
+                rect.setLeft(rect.left() + width);
+            } else {
+                rect.setRight(rect.right() - width);
+            }
         };
         draw(option.font, c.muted, (set.repos == 1 ? QObject::tr("1 repository") : QObject::tr("%1 repositories").arg(set.repos))
              + u"  "_s + ageText(set.changed), Qt::AlignRight);
@@ -273,7 +277,8 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     });
     for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter}) {
         connect(new QShortcut(key, mList, nullptr, nullptr, Qt::WidgetShortcut), &QShortcut::activated, this, [this]() {
-            if (const int row = mList->currentRow(); row >= 0) {
+            const int row = mList->currentRow();
+            if (row >= 0) {
                 emit chosen(mSets[row].path);
             }
         });
