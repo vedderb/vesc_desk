@@ -19,8 +19,10 @@
 
 #include "agentclient.h"
 #include "actionlog.h"
+#include "config.h"
 #include "reposet.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -120,7 +122,9 @@ QString socketPath()
     }
     return folder + u'/' + name + u".socket"_s;
 #else
-    return name + u'-' + qEnvironmentVariable("USERNAME");
+    // This is not a file but a name that all programs can see, so it has the folder of the settings in it
+    const QByteArray folder = QCryptographicHash::hash(configFolder().toUtf8(), QCryptographicHash::Sha1).toHex();
+    return name + u'-' + QString::fromLatin1(folder.first(16));
 #endif
 }
 

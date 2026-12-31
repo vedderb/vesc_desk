@@ -144,7 +144,11 @@ void readTimes(const QString &path, FileChange &file)
         // in the future when the file comes from somewhere else, and would then be new each time.
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         const qint64 written = info.lastModified().toMSecsSinceEpoch();
+#ifdef Q_OS_WIN
+        const qint64 moved = info.birthTime().toMSecsSinceEpoch(); // The other one is the same as the first there
+#else
         const qint64 moved = info.metadataChangeTime().toMSecsSinceEpoch();
+#endif
         file.changed = std::min(written > now && moved > 0 ? moved : std::max(written, moved), now);
         file.size = info.size();
     }
