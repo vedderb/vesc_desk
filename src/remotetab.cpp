@@ -68,6 +68,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr int aliveMs = 5000;
+constexpr int panelMs = 1500; // While the numbers are looked at
 constexpr int noticeMs = 8000;
 constexpr int firstRetryMs = 1000, longestRetryMs = 15000;
 constexpr qsizetype largestMessage = 256 << 20; // The other program can have much history
@@ -240,11 +241,8 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     mRetryTimer.setSingleShot(true);
     connect(&mRetryTimer, &QTimer::timeout, this, [this]() { connectNow(false); });
     mAliveTimer.setInterval(aliveMs);
-    connect(&mAliveTimer, &QTimer::timeout, this, [this]() {
-        if (mLink) {
-            mLink->send(MessageLink::Alive);
-        }
-    });
+    mLoadTime.start();
+    connect(&mAliveTimer, &QTimer::timeout, this, &RemoteTab::askAlive);
 
     const QSettings state(mFile, QSettings::IniFormat);
     mPlace = state.value("place"_L1).toString();
@@ -388,6 +386,39 @@ void RemoteTab::giveKeyboard(QWidget *widget, bool now)
 }
 
 // ---- The connection ----
+
+QString RemoteTab::place() const
+{
+    return tr("RepoWatch on %1").arg(mAddress);
+}
+
+QString RemoteTab::iconHelp() const
+{
+    return tr("How busy %1 is: the processor and the memory. Click for more.").arg(mAddress);
+}
+
+void RemoteTab::iconClicked(const QWidget *button)
+{
+    constexpr int againMs = 500, longestMs = 4000;
+    mLoadPanel = new LoadPanel(mAddress, window());
+    mLoadPanel->setLoad(mLoad, mLoads);
+    mLoadPanel->popup(button->mapToGlobal(QPoint(0, button->height() + 4)));
+    askAlive();
+    QTimer::singleShot(againMs, mLoadPanel, [this]() { askAlive(); }); // The first time there is nothing to compare with
+    QTimer::singleShot(longestMs, mLoadPanel, [panel = mLoadPanel.data()]() { panel->showNoDetails(); });
+}
+
+// The other computer answers with how busy it is
+void RemoteTab::askAlive()
+{
+    if (mLink) {
+        mLink->send(MessageLink::Alive);
+        if (mLoadPanel) {
+            mLink->send(MessageLink::AskDetails);
+        }
+        mAliveTimer.start(mLoadPanel ? panelMs : aliveMs);
+    }
+}
 
 void RemoteTab::showState(const QString &text, bool canConnect)
 {
@@ -619,6 +650,12 @@ void RemoteTab::ended()
     delete std::exchange(mLink, nullptr);
     updateWindows();
     mAliveTimer.stop();
+    mLoad = {};
+    mLoads.clear();
+    if (mLoadPanel) {
+        mLoadPanel->close();
+    }
+    emit titleChanged();
     mAskAbout.clear();
     mFolderToAdd.clear();
     mFolderTab.clear();
@@ -671,6 +708,20 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
     QByteArray part;
     if (mWindows->handle(type, bytes)) {
         return;
+    } else if (type == MessageLink::Load) {
+        if (readMessage(bytes, mLoad.processor, mLoad.memory, mLoad.allMemory)) {
+            const qint64 now = mLoadTime.elapsed();
+            mLoads.append({now, mLoad.processor, mLoad.allMemory > 0 ? int(100 * mLoad.memory / mLoad.allMemory) : 0});
+            mLoads.removeIf([now](const LoadSample &sample) { return now - sample.time > loadHistoryMs; });
+            if (mLoadPanel) {
+                mLoadPanel->setLoad(mLoad, mLoads);
+            }
+            emit titleChanged();
+        }
+    } else if (type == MessageLink::Details) {
+        if (LoadDetails details; mLoadPanel && readMessage(bytes, details)) {
+            mLoadPanel->setDetails(details);
+        }
     } else if (type == MessageLink::Program) {
         mSource->programTold(bytes);
     } else if (type == MessageLink::Terminals) {

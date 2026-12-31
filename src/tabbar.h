@@ -24,6 +24,7 @@
 #include <QTabBar>
 
 class QLineEdit;
+class QToolButton;
 
 // The buttons that close the tabs get larger with the text, which those of Qt do not. Names can be edited where they are.
 class TabBar : public QTabBar
@@ -37,6 +38,9 @@ public:
     QSize minimumSizeHint() const override { return QTabBar::minimumSizeHint().boundedTo(sizeHint()); }
     void setFirstFixed() { mFirstFixed = true; } // When they can be moved, the first one stays where it is
     void rename(int index, const QString &name, const QString &hint); // The hint is shown when it is empty
+
+    QToolButton *iconButton(int index); // In place of the icon of the tab. It is made when there is none.
+    void removeIconButton(int index);
 
 signals:
     void renamed(int index, const QString &name);

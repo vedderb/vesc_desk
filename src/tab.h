@@ -23,6 +23,7 @@
 #include "commands.h"
 #include "theme.h"
 #include <QVariantMap>
+#include <QIcon>
 #include <QWidget>
 
 // Something that has a tab in the window: repositories, see Workspace, or a Markdown file, see PageTab
@@ -41,6 +42,9 @@ public:
     virtual QString file() const = 0; // That opens it again as it was
     virtual QString title() const = 0;
     virtual QString place() const = 0; // For the tooltip
+    virtual QIcon icon() const { return QIcon(); }
+    virtual QString iconHelp() const { return {}; } // The tooltip when the icon is a button
+    virtual void iconClicked(const QWidget *) {} // The button
     virtual void saveAll() = 0; // What is needed for that, all the time and also before it is closed
     virtual void setPaused(bool) {} // While the window is minimized
     virtual void refresh() {}

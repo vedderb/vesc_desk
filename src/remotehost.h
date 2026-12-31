@@ -20,6 +20,7 @@
 #ifndef REMOTEHOST_H
 #define REMOTEHOST_H
 
+#include "computerload.h"
 #include "git.h"
 #include "programcopy.h"
 #include "programwindows.h"
@@ -88,6 +89,8 @@ private:
         QString name;
         QString id; // Of its tab, also when it connects again
         QElapsedTimer sinceAlive = {};
+        LoadMeter load = {};
+        DetailsMeter details = {};
         QMap<int, Watched> watched = {}; // The ID of the terminal
         QSet<int> toMove = {}; // Terminals that open their windows there when nothing runs in them any more
         QList<RemoteTerminal> told = {}; // The last list that it got

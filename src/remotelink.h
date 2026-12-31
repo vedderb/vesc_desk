@@ -117,10 +117,13 @@ public:
         WhichProgram, // For files with this ending
         OpenInProgram, // A file in a repository
         Alive, // Again and again
+        Load, // To the other computer, as the answer to that. See ComputerLoad.
         NotOnePerRepo, // To the other computer: the tabs where a repository has no terminal or several
         OnePerRepo, // From there, with the programs that the user agreed to end
         OnePerRepoAsked, // To the other computer: the programs that this ends
-        WindowsHere // From there: the terminals of a tab get a new shell with its windows there, when nothing runs in them
+        WindowsHere, // From there: the terminals of a tab get a new shell with its windows there, when nothing runs in them
+        AskDetails, // From there, while its LoadPanel is open
+        Details // The answer, see LoadDetails
     };
 
     MessageLink(QIODevice *device, qsizetype largest, QObject *parent);

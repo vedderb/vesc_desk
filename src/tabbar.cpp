@@ -23,6 +23,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
+#include <QToolButton>
 
 using namespace Qt::StringLiterals;
 
@@ -32,7 +33,31 @@ void TabBar::sizeButton(int index)
     for (const ButtonPosition side : {LeftSide, RightSide}) {
         if (QWidget *button = tabButton(index, side)) {
             button->resize(qRound(size * textZoom()), qRound(size * textZoom()));
+            if (auto *icon = qobject_cast<QToolButton *>(button)) {
+                icon->setIconSize(button->size() * 0.8);
+            }
         }
+    }
+}
+
+QToolButton *TabBar::iconButton(int index)
+{
+    if (auto *button = qobject_cast<QToolButton *>(tabButton(index, LeftSide))) {
+        return button;
+    }
+    auto *button = new QToolButton;
+    button->setObjectName(u"tabIcon"_s);
+    button->setFocusPolicy(Qt::NoFocus);
+    setTabButton(index, LeftSide, button);
+    sizeButton(index);
+    return button;
+}
+
+void TabBar::removeIconButton(int index)
+{
+    if (auto *button = qobject_cast<QToolButton *>(tabButton(index, LeftSide))) {
+        setTabButton(index, LeftSide, nullptr);
+        button->deleteLater();
     }
 }
 

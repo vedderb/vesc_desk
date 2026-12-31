@@ -166,11 +166,9 @@ void MenuRow::paintEvent(QPaintEvent *)
     painter.drawText(right, Qt::AlignRight | Qt::AlignVCenter, mEntry.keys);
 }
 
-MainMenu::MainMenu(const QList<Commands::Entry> &entries, const QString &note, QWidget *parent) : QFrame(parent, Qt::Popup)
+MainMenu::MainMenu(const QList<Commands::Entry> &entries, const QString &note, QWidget *parent) : PopupFrame(parent)
 {
     setObjectName(u"mainMenu"_s);
-    setAttribute(Qt::WA_DeleteOnClose);
-    setAttribute(Qt::WA_TranslucentBackground); // As the other menus, see menus.h
     QStringList groups;
     for (const Commands::Entry &entry : entries) {
         if (!groups.contains(entry.group)) {
@@ -231,25 +229,6 @@ MainMenu::MainMenu(const QList<Commands::Entry> &entries, const QString &note, Q
     column->addWidget(version);
 }
 
-void MainMenu::popup(const QPoint &corner)
-{
-    adjustSize();
-    const QScreen *screen = parentWidget()->screen();
-    const QRect room = screen->availableGeometry();
-    move(qBound(room.left(), corner.x(), qMax(room.left(), room.right() - width())),
-         qBound(room.top(), corner.y(), qMax(room.top(), room.bottom() - height())));
-    show();
-    setFocus();
-}
-
-void MainMenu::paintEvent(QPaintEvent *)
-{
-    QPainter painter(this); // A style sheet does not draw this for a widget that can be seen through
-    painter.setPen(colors().lineStrong);
-    painter.setBrush(colors().menu);
-    painter.drawRect(rect().adjusted(0, 0, -1, -1));
-}
-
 void MainMenu::keyPressEvent(QKeyEvent *event)
 {
     switch (event->key()) {
@@ -260,6 +239,6 @@ void MainMenu::keyPressEvent(QKeyEvent *event)
             row->click();
         }
         break;
-    default: QFrame::keyPressEvent(event); // Escape closes it
+    default: PopupFrame::keyPressEvent(event); // Escape closes it
     }
 }

@@ -21,24 +21,21 @@
 #define MAINMENU_H
 
 #include "commands.h"
+#include "menus.h"
 #include <QAbstractButton>
-#include <QFrame>
 
 class QToolButton;
 
 // The menu of the window: all commands in groups with their symbols and shortcuts, in two columns. It closes with a command, but
 // stays open for settings, which have a switch or several buttons.
-class MainMenu : public QFrame
+class MainMenu : public PopupFrame
 {
     Q_OBJECT
 
 public:
     MainMenu(const QList<Commands::Entry> &entries, const QString &note, QWidget *parent);
 
-    void popup(const QPoint &corner); // The upper left one, on the screen
-
 protected:
-    void paintEvent(QPaintEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
 };
 

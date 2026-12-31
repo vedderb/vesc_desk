@@ -212,6 +212,7 @@ void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
     }
     mGone.remove(client->id);
     client->sinceAlive.start();
+    client->load.read(); // It is told for the time after this
     socket->setParent(this);
     mClients.append(client);
     connect(client->link, &MessageLink::received, this, [this, client = client.get()](MessageLink::Type type, const QByteArray &bytes) {
@@ -554,8 +555,19 @@ void RemoteHost::sendScreen(Client *client, int id)
 void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray &bytes)
 {
     client->sinceAlive.start();
+    if (type == MessageLink::Alive) {
+        const ComputerLoad load = client->load.read();
+        client->link->send(MessageLink::Load, load.processor, load.memory, load.allMemory);
+        return;
+    }
+    if (type == MessageLink::AskDetails) {
+        if (const std::optional<LoadDetails> details = client->details.read()) {
+            client->link->send(MessageLink::Details, *details);
+        }
+        return;
+    }
     qint32 id = 0;
-    if (mWindows.handle(client->id, type, bytes) || handleTab(client, type, bytes) || handleChat(client, type, bytes) || handlePage(client, type, bytes) || type == MessageLink::Alive || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
+    if (mWindows.handle(client->id, type, bytes) || handleTab(client, type, bytes) || handleChat(client, type, bytes) || handlePage(client, type, bytes) || !readMessage(bytes, id) || !mKnown.contains(id) || !mKnown[id].terminal || !mKnown[id].panel) {
         return; // It can have been closed meanwhile
     }
     Terminal *terminal = mKnown[id].terminal;

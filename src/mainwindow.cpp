@@ -481,6 +481,20 @@ void MainWindow::updateTab(Tab *tab)
     }
     const bool marked = mMarked.contains(tab);
     mTabs->setTabText(index, (marked ? u"● "_s : QString()) + tab->title().replace(u'&', "&&"_L1));
+    if (const QIcon icon = tab->icon(); icon.isNull() || tab->iconHelp().isEmpty()) {
+        mTabs->removeIconButton(index);
+        mTabs->setTabIcon(index, icon);
+    } else {
+        const bool isNew = !mTabs->tabButton(index, QTabBar::LeftSide);
+        QToolButton *button = mTabs->iconButton(index);
+        button->setIcon(icon);
+        button->setToolTip(tab->iconHelp());
+        button->setAccessibleName(tab->iconHelp());
+        if (isNew) {
+            mTabs->setTabIcon(index, QIcon()); // There is only one of them
+            connect(button, &QToolButton::clicked, tab, [tab, button]() { tab->iconClicked(button); });
+        }
+    }
     mTabs->setTabTextColor(index, marked ? colors().noteLine : QColor());
     mTabs->setTabToolTip(index, plainTip(marked ? tr("An agent has something for you here") : QDir::toNativeSeparators(tab->place())
                          + (qobject_cast<Workspace *>(tab) ? u'\n' + tr("Right-click to rename the tab") : QString())));

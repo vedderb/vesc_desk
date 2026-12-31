@@ -20,6 +20,8 @@
 #ifndef REMOTETAB_H
 #define REMOTETAB_H
 
+#include "computerload.h"
+#include "loadpanel.h"
 #include "programcopy.h"
 #include "programwindows.h"
 #include "xpra.h"
@@ -64,7 +66,10 @@ public:
     QString file() const override { return mFile; }
     QString title() const override { return mAddress; }
     bool isConnected() const { return mLink; }
-    QString place() const override { return tr("RepoWatch on %1").arg(mAddress); }
+    QString place() const override;
+    QIcon icon() const override { return mLoad.icon(); }
+    QString iconHelp() const override;
+    void iconClicked(const QWidget *button) override; // Shows more about it
     void saveAll() override;
     bool mayClose() override; // Asks when something that was written did not get to the other computer
     bool mayEnd() override { return mayClose(); }
@@ -213,6 +218,11 @@ private:
     int mWantedNumber = 0; // The one that was shown in the first tab the last time
     QTimer mRetryTimer;
     QTimer mAliveTimer;
+    void askAlive();
+    ComputerLoad mLoad; // Of the other computer
+    QList<LoadSample> mLoads; // Until now
+    QElapsedTimer mLoadTime; // Of those
+    QPointer<LoadPanel> mLoadPanel; // While it is open
     int mTries = 0;
 };
 

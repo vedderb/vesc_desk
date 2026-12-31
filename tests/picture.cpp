@@ -26,6 +26,7 @@
 #include "askdialog.h"
 #include "chatpage.h"
 #include "diffview.h"
+#include "loadpanel.h"
 #include "mainwindow.h"
 #include "pagetab.h"
 #include "repomodel.h"
@@ -343,7 +344,15 @@ int main(int argc, char *argv[])
         QTest::qWait(1500);
         qobject_cast<RemoteTab *>(main.currentTab())->showTerminals(true);
         QTest::qWait(700);
-        main.grab().save(to + u"computer.png"_s);
+        QTest::qWait(4500); main.grab().save(to + u"computer.png"_s);
+        if (auto *button = main.findChild<QToolButton *>(u"tabIcon"_s)) { // How busy it is
+            button->click();
+            QTest::qWait(3500);
+            if (auto *panel = main.findChild<LoadPanel *>()) {
+                panel->grab().save(to + u"load.png"_s);
+                panel->close();
+            }
+        }
         main.closeTab(2);
         main.host()->setAllowed(false);
         qputenv("PATH", path);

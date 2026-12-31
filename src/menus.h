@@ -20,6 +20,7 @@
 #ifndef MENUS_H
 #define MENUS_H
 
+#include <QFrame>
 #include <QString>
 
 class QAction;
@@ -33,6 +34,19 @@ void setUpMenus();
 
 QMenu *makeMenu(QWidget *parent, const QString &name = {}); // Removes itself when it is closed
 void popupBelow(QMenu *menu, const QWidget *button);
+
+// Has the look of a menu, with anything in it. It is as large as that, and closes in the same ways.
+class PopupFrame : public QFrame
+{
+    Q_OBJECT
+
+public:
+    explicit PopupFrame(QWidget *parent);
+    void popup(const QPoint &corner); // The upper left one, on the screen
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+};
 
 // What the choices after it are about. The titles of addSection() are not drawn with a style sheet.
 void addMenuTitle(QMenu *menu, const QString &text, const QString &toolTip = QString());

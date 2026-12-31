@@ -19,9 +19,11 @@
 
 #include "agentclient.h"
 #include "agentserver.h"
-#include "config.h"
-#include "mainwindow.h"
+#include "computerload.h"
 #include "computers.h"
+#include "config.h"
+#include "loadpanel.h"
+#include "mainwindow.h"
 #include "nearby.h"
 #include "remotehost.h"
 #include "remotetab.h"
@@ -29,12 +31,14 @@
 #include "temprepo.h"
 #include "terminal.h"
 #include "terminalpanel.h"
+#include "theme.h"
 #include "workspace.h"
 #include <QCheckBox>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSplitter>
+#include <QToolButton>
 #include <QUdpSocket>
 
 using namespace Qt::StringLiterals;
@@ -368,6 +372,66 @@ private slots:
         QTRY_COMPARE(shown(mTab->current()), shown(here()));
     }
 
+    // The tab has how busy the other computer is, which comes with the messages that keep the connection
+    void load()
+    {
+        LoadMeter meter;
+        const QByteArray memory = "MemTotal:       16000000 kB\nMemFree:          100000 kB\nMemAvailable:    4000000 kB\n";
+        QVERIFY(meter.take("cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 1 1 1\n", memory).icon().actualSize({14, 14}).isValid());
+        ComputerLoad load = meter.take("cpu  130 0 120 745 105 0 0 0 0 0\n", memory); // 50 of 100
+        QCOMPARE(load.processor, 50);
+        QCOMPARE(load.allMemory, 16'000'000 * qint64(1024));
+        QCOMPARE(load.memory, 12'000'000 * qint64(1024));
+        QCOMPARE(meter.take("cpu  130 0 120 745 100 0 0 0 0 0\n", memory).processor, 0); // It went back
+        const auto pixel = [](const ComputerLoad &shown, int x, int y) { return shown.icon().pixmap(64, 64).toImage().pixelColor(x, y); };
+        QCOMPARE(pixel(load, 16, 40), colors().title); // Half of it, and three quarters
+        QVERIFY(pixel(load, 16, 25) != pixel(load, 16, 40));
+        QCOMPARE(pixel(load, 48, 25), colors().title);
+        QVERIFY(pixel(load, 48, 10) != pixel(load, 48, 25));
+        load.processor = 95;
+        QCOMPARE(pixel(load, 16, 40), colors().noteLine);
+        load = meter.take("strange", "MemTotal:\n\n");
+        QVERIFY(load.icon().isNull());
+
+        // Each core, and the programs with their names together
+        DetailsMeter more;
+        const auto process = [](const char *name, int time, int pages) {
+            return "7 (" + QByteArray(name) + ") S 1 1 1 0 -1 0 0 0 0 0 " + QByteArray::number(time) + " 10 0 0 20 0 1 0 100 5000 " + QByteArray::number(pages) + " 0";
+        };
+        more.take("cpu  0 0 0 0 0 0 0 0\ncpu0 0 0 0 0 0 0 0 0\ncpu1 0 0 0 0 0 0 0 0\nintr 5\n", memory, {{1, process("make (all) x", 100, 10)}, {2, process("cc1plus", 5, 100)}});
+        const LoadDetails details = more.take("cpu  60 0 0 140 0 0 0 0\ncpu0 50 0 0 50 0 0 0 0\ncpu1 10 0 0 90 0 0 0 0\nintr 5\n", memory + "SwapTotal: 2000 kB\nSwapFree: 500 kB\n",
+                                              {{1, process("make (all) x", 110, 10)}, {2, process("cc1plus", 25, 100)}, {3, process("cc1plus", 900, 100)}, {4, "gone"}});
+        QCOMPARE(details.cores, QList<qint32>({50, 10}));
+        QCOMPARE(details.allSwap, 2000 * 1024);
+        QCOMPARE(details.swap, 1500 * 1024);
+        QCOMPARE(details.programs.size(), 2);
+        QCOMPARE(details.programs[0].name, u"cc1plus"_s);
+        QCOMPARE(details.programs[0].count, 2);
+        QCOMPARE(details.programs[0].processor, 10.0); // 20 of 200. What the new one took before is not known.
+        QCOMPARE(details.programs[1].name, u"make (all) x"_s);
+        QCOMPARE(details.programs[0].memory, 20 * details.programs[1].memory);
+
+        QTRY_VERIFY_WITH_TIMEOUT(!mTab->icon().isNull(), 8000);
+
+        // The panel below the button, which changes while it is open
+        QToolButton button;
+        mTab->iconClicked(&button);
+        auto *panel = mTab->window()->findChild<LoadPanel *>();
+        QVERIFY(panel && panel->isVisible());
+        const auto text = [panel]() {
+            QStringList all;
+            for (const QLabel *label : panel->findChildren<QLabel *>()) {
+                all.append(label->isVisible() ? label->text() : QString());
+            }
+            return all.join(u'|');
+        };
+        QVERIFY2(text().contains("Processor: "_L1) && text().contains("iB of "_L1), qPrintable(text()));
+        QTRY_VERIFY2(text().contains("Programs"_L1) && text().count("iB"_L1) > 6, qPrintable(text()));
+        const QString before = text();
+        QTRY_VERIFY(text() != before);
+        delete panel;
+    }
+
     void lost()
     {
         type(mTab->current(), u"(sleep 0.3; echo; echo mean''while) &"_s);
@@ -375,6 +439,7 @@ private slots:
         Terminal *terminal = mTab->current();
         cut();
         QTRY_VERIFY(!mTab->isConnected());
+        QVERIFY(mTab->icon().isNull());
         QVERIFY(!terminal->isEnabled());
         QVERIFY(state().contains(u"lost"_s));
         QTRY_VERIFY(has(here(), u"meanwhile"_s));

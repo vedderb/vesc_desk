@@ -122,6 +122,8 @@ QSplitter::handle:hover { background: @accent; }
 #sets { background: @page; }
 QPushButton::menu-indicator { image: none; width: 0px; }
 #agents { color: @muted; }
+#loadOrder { padding: 0px; color: @muted; }
+#loadOrder:checked { color: @accentText; }
 #menuGroup { color: @accentText; font-weight: 500; }
 #hint { color: @muted; }
 #terminals, #chats { background: @frame; }

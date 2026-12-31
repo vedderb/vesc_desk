@@ -18,10 +18,13 @@
     */
 
 #include "menus.h"
+#include "theme.h"
 #include <QActionGroup>
 #include <QApplication>
 #include <QLabel>
 #include <QMenu>
+#include <QPainter>
+#include <QScreen>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QWidgetAction>
@@ -118,4 +121,29 @@ QAction *addMenuChoice(QActionGroup *group, const QString &text, bool checked)
     action->setCheckable(true);
     action->setChecked(checked);
     return action;
+}
+
+PopupFrame::PopupFrame(QWidget *parent) : QFrame(parent, Qt::Popup)
+{
+    setAttribute(Qt::WA_DeleteOnClose);
+    setAttribute(Qt::WA_TranslucentBackground);
+}
+
+void PopupFrame::popup(const QPoint &corner)
+{
+    adjustSize();
+    const QScreen *screen = parentWidget()->screen();
+    const QRect room = screen->availableGeometry();
+    move(qBound(room.left(), corner.x(), qMax(room.left(), room.right() - width())),
+         qBound(room.top(), corner.y(), qMax(room.top(), room.bottom() - height())));
+    show();
+    setFocus();
+}
+
+void PopupFrame::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this); // A style sheet does not draw this for a widget that can be seen through
+    painter.setPen(colors().lineStrong);
+    painter.setBrush(colors().menu);
+    painter.drawRect(rect().adjusted(0, 0, -1, -1));
 }
