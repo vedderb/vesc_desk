@@ -18,6 +18,7 @@ if [ ! -d "$1/$VERSION/$FOLDER/bin" ]; then
     BIN="$TOOLS/venv/bin"
     [ -d "$BIN" ] || BIN="$TOOLS/venv/Scripts" # Windows
     "$BIN/python" -m pip install --quiet "git+https://github.com/miurahr/aqtinstall@$AQT" >&2
-    (cd "$TOOLS" && "$BIN/python" -m aqt install-qt $HOST desktop $VERSION $ARCH -O "$1") >&2
+    # qtimageformats is for pictures in WebP
+    (cd "$TOOLS" && "$BIN/python" -m aqt install-qt $HOST desktop $VERSION $ARCH -m qtimageformats -O "$1") >&2
 fi
 echo "$1/$VERSION/$FOLDER"
