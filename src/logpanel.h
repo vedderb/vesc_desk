@@ -104,6 +104,7 @@ private:
     QTimer mPlaceTimer;
     QPointer<CommitDialog> mMessage;
     QString mMessageHash; // Of the one that it shows, or will when it was read
+    bool mMessageWanted = false; // Until it is closed
     QThreadPool mPool;
     CancelFlag mClosed = std::make_shared<std::atomic_bool>(false);
     CancelFlag mCancel; // For what is read now

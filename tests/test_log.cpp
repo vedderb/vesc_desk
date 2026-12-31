@@ -429,6 +429,7 @@ private slots:
         QCOMPARE(messageMarkdown(u"One"_s, u"All of these are short\nyes\nno"_s), u"### One\n\nAll of these are short\nyes  \nno\n"_s);
         QCOMPARE(messageMarkdown(u"One"_s, u"- `QList<int>` and <b>\n- ![x](y.png)\n\n    a < b"_s),
                  u"### One\n\n- `QList<int>` and \\<b>  \n- \\![x](y.png)\n\n    a < b\n"_s);
+        QCOMPARE(messageMarkdown(u"One"_s, u"Usage:\n    tool <file>"_s), u"### One\n\nUsage:  \n    tool \\<file>\n"_s); // It is no code there
         QVERIFY(messageMarkdown(u"Long "_s.repeated(40), QString()).startsWith(u"Long"_s)); // Not as a title
 
         const TempRepo repo;

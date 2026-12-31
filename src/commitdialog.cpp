@@ -63,12 +63,14 @@ QString messageMarkdown(const QString &subject, const QString &body)
     for (const QString &line : lines) {
         width = std::max(width, line.size());
     }
-    bool isCode = false;
+    bool isCode = false, canIndent = true; // Lines with spaces in front are only code after an empty one
     for (qsizetype i = 0; i < lines.size(); i++) {
         const QString &line = lines[i], next = lines.value(i + 1);
         const bool isFence = line.trimmed().startsWith("```"_L1);
         isCode = isCode != isFence;
-        if (isCode || isFence || line.startsWith("    "_L1) || line.startsWith(u'\t')) {
+        const bool isIndented = canIndent && (line.startsWith("    "_L1) || line.startsWith(u'\t'));
+        canIndent = isIndented || line.trimmed().isEmpty();
+        if (isCode || isFence || isIndented) {
             text += line + u'\n';
             continue;
         }

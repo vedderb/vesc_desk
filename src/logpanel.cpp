@@ -83,13 +83,7 @@ LogPanel::LogPanel(const RepoModel *model, QWidget *parent) : QWidget(parent), m
     mTree->setModel(&mModel);
     mDelegate = new LogDelegate(mTree);
     mTree->setItemDelegate(mDelegate);
-    mTree->setHeaderHidden(true);
-    mTree->setIndentation(12);
     mTree->setUniformRowHeights(true); // There can be thousands of them
-    mTree->setFrameShape(QFrame::NoFrame);
-    mTree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    mTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    mTree->setContextMenuPolicy(Qt::CustomContextMenu);
     mTree->setExpandsOnDoubleClick(false); // That keeps it open, as in the other lists
     setFocusProxy(mTree);
     mMessageButton = new QToolButton(mTree->viewport());
@@ -251,18 +245,20 @@ void LogPanel::showMessage(const QString &hash)
         return;
     }
     mMessageHash = hash;
+    mMessageWanted = true;
     const Commit known{entry->hash, entry->subject, {}, entry->author, entry->time};
     const QString names = (entry->branches + entry->remotes + entry->tags).join(u", "_s);
     mPool.start([this, source = mRepo->source(), path = mRepo->path(), repo = mRepo->name(), hash, known, names, closed = mClosed]() {
         const Commit commit = source->message(path, hash, closed);
         QMetaObject::invokeMethod(this, [this, hash, commit, known, names, repo]() {
-            if (hash != mMessageHash) {
-                return; // Another one was chosen
+            if (hash != mMessageHash || !mMessageWanted) {
+                return; // Another one was chosen, or the dialog was closed
             }
             const bool isNew = !mMessage;
             if (isNew) {
                 mMessage = new CommitDialog(this);
                 mMessage->setAttribute(Qt::WA_DeleteOnClose);
+                connect(mMessage, &QDialog::finished, this, [this]() { mMessageWanted = false; });
             }
             mMessage->setCommit(commit.hash.isEmpty() ? known : commit, names, repo); // An older version on another computer has no answer
             if (isNew) {
@@ -368,7 +364,7 @@ void LogPanel::updateSummary()
 {
     const int listed = mModel.rowCount(), all = mModel.entryCount();
     const auto number = [](int value) { return QLocale().toString(value); };
-    mSummary->setText(!mError.isEmpty() ? tr("Could not be read") : mKey.isEmpty() ? tr("Reading…") : listed != all ? tr("%1 of %2").arg(number(listed), number(all))
+    mSummary->setText(!mError.isEmpty() ? tr("Could not be read") : !mRepo ? QString() : mKey.isEmpty() ? tr("Reading…") : listed != all ? tr("%1 of %2").arg(number(listed), number(all))
                       : !mIsAll ? tr("The latest %1").arg(number(all)) : all == 1 ? tr("1 commit") : tr("%1 commits").arg(number(all)));
     mSummary->setToolTip(mIsAll ? plainTip(mError) : tr("Older commits are not listed. Choose the log of a file or folder to find them."));
 }

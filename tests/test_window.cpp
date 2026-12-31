@@ -522,7 +522,7 @@ private slots:
         write(u"applications/mimeapps.list"_s, "[Default Applications]\napplication/x-board=board.desktop;\n");
         QCOMPARE(programFor(u"a/pump.board"_s).name, u"Board Maker"_s);
         QVERIFY(programFor(u"a.notes"_s).name.isEmpty()); // Only text
-        for (const QString &name : {u"a.cpp"_s, u"a.md"_s, u"a.png"_s, u"a.txt"_s, u"board"_s, u".board"_s, u"a.unknown"_s, u"a.json"_s}) {
+        for (const QString &name : {u"a.cpp"_s, u"a.md"_s, u"a.png"_s, u"a.txt"_s, u"board"_s, u".board"_s, u"a.unknown"_s, u"a.json"_s, u"a.vbs"_s, u"a.REG"_s, u"a.hta"_s}) {
             QVERIFY2(programFor(name).name.isEmpty(), qPrintable(name));
         }
 

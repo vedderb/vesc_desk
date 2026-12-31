@@ -349,7 +349,7 @@ void StartPage::fill(ComputerRow *row, const QList<Computer> &computers)
                               : computer.state == Computers::On ? tr("It is on. Whether RepoWatch is open there is seen when you connect.")
                               : computer.state == Computers::Silent ? tr("It does not answer now.") : tr("It is not known yet if it is on.");
         auto *button = static_cast<QPushButton *>(row->buttons->itemAt(i)->widget());
-        button->setText(button->fontMetrics().elidedText(computer.name, Qt::ElideMiddle, qRound(longestComputer * textZoom())).replace(u'&', "&&"_L1));
+        button->setText(buttonText(button->fontMetrics().elidedText(computer.name, Qt::ElideMiddle, qRound(longestComputer * textZoom()))));
         button->setIcon(stateIcon(computer.state));
         button->setToolTip(plainTip(state + u'\n' + tr("Opens %1 with SSH, which asks you the first time whether it is the right computer.").arg(computer.address)));
     }

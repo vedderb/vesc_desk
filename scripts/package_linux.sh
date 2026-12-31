@@ -37,7 +37,8 @@ ln -s usr/bin/repowatch "$APP/AppRun"
 # Only the plugins that are used
 for plugin in platforms/libqxcb.so platforms/libqwayland.so platforms/libqoffscreen.so platformthemes/libqgtk3.so \
               platformthemes/libqxdgdesktopportal.so wayland-shell-integration/libxdg-shell.so \
-              wayland-decoration-client/libbradient.so xcbglintegrations/libqxcb-glx-integration.so; do
+              wayland-decoration-client/libbradient.so xcbglintegrations/libqxcb-glx-integration.so \
+              imageformats/libq{gif,ico,jpeg,svg,webp}.so iconengines/libqsvgicon.so; do
     [ -f "$QT_DIR/plugins/$plugin" ] || { echo "$plugin is not in this Qt"; exit 1; }
     install -D "$QT_DIR/plugins/$plugin" "$APP/usr/plugins/$plugin"
 done

@@ -133,7 +133,7 @@ different between them. Nothing is checked out for it.
 ### Only one folder
 
 When a repository has many projects, click it to see all of its changes and choose the folder with the button **All Folders**
-above them. You can also right-click a file and choose **Only** with one of its folders. The three lists and the changes then
+above them. You can also right-click a file and choose **Only** with one of its folders. The four lists and the changes then
 only have what is in that folder, and a line above the list says so until you close it.
 
 ### Search
@@ -431,8 +431,8 @@ build/repowatch
 `scripts/docker_linux.sh` does it for Linux in a container, so that the package also runs on older systems. GitHub builds all
 three for each commit on `main` and replaces the latest release, see `.github/workflows/build.yml`.
 
-The tests make their own repositories in temporary folders. The pictures above are made with
-`QT_QPA_PLATFORM=offscreen build/picture doc`.
+The tests make their own repositories in temporary folders. `QT_QPA_PLATFORM=offscreen build/picture <folder>` makes pictures of
+everything, and some of them are the ones above.
 
 ## How it works
 

@@ -612,41 +612,50 @@ static QList<FileChange> sortedFiles(const QHash<QString, FileChange> &files)
     return list;
 }
 
+// The output of git log -z with the files of each commit. The format starts with %x01, as the files come after the fields. What
+// starts an entry reads its fields, and gets the first one.
+static void readEntries(const QByteArray &out, const std::function<void(const QString &hash, qsizetype &pos)> &start,
+                        const std::function<void(const QList<FileChange> &files)> &end)
+{
+    QHash<QString, FileChange> files;
+    bool isFirst = true;
+    const auto finish = [&]() {
+        if (!std::exchange(isFirst, false)) {
+            end(sortedFiles(std::exchange(files, {})));
+        }
+    };
+    for (qsizetype pos = 0; pos < out.size();) {
+        QByteArray field = takeField(out, pos);
+        if (field.startsWith('\n')) {
+            field.remove(0, 1);
+        }
+        if (field.startsWith('\x01')) {
+            finish();
+            start(text(field.mid(1)), pos);
+        } else if (!field.isEmpty()) {
+            takeChange(out, field, pos, files);
+        }
+    }
+    finish();
+}
+
 QList<Commit> listCommits(const QString &path, const QString &since, int most, const QString &folder, const CancelFlag &cancel)
 {
-    const QByteArray start("\x01");
     const GitResult result = runGit(path, QStringList{u"log"_s, u"-n%1"_s.arg(most), u"--raw"_s, u"--numstat"_s, u"-z"_s, u"-M"_s, u"--no-ext-diff"_s,
                                            u"--no-textconv"_s, u"--diff-merges=first-parent"_s, u"--format=format:%x01%h%x00%an%x00%ct%x00%B%x00"_s,
                                            since.isEmpty() ? u"HEAD"_s : since + u"..HEAD"_s, u"--"_s}
                                     + (folder.isEmpty() ? QStringList() : QStringList{folder}), cancel);
     QList<Commit> commits;
-    QHash<QString, FileChange> files;
-    auto finish = [&]() {
-        if (!commits.isEmpty()) {
-            commits.last().files = sortedFiles(files);
-        }
-        files.clear();
-    };
-    for (qsizetype pos = 0; pos < result.out.size();) {
-        QByteArray field = takeField(result.out, pos);
-        if (field.startsWith('\n')) {
-            field.remove(0, 1);
-        }
-        if (field.startsWith(start)) {
-            finish();
-            Commit commit;
-            commit.hash = text(field.mid(1));
-            commit.author = text(takeField(result.out, pos));
-            commit.time = takeField(result.out, pos).toLongLong() * 1000;
-            const QString message = text(takeField(result.out, pos)).trimmed();
-            commit.subject = message.section(u'\n', 0, 0);
-            commit.body = message.section(u'\n', 1).trimmed();
-            commits.append(commit);
-        } else {
-            takeChange(result.out, field, pos, files);
-        }
-    }
-    finish();
+    readEntries(result.out, [&](const QString &hash, qsizetype &pos) {
+        Commit commit;
+        commit.hash = hash;
+        commit.author = text(takeField(result.out, pos));
+        commit.time = takeField(result.out, pos).toLongLong() * 1000;
+        const QString message = text(takeField(result.out, pos)).trimmed();
+        commit.subject = message.section(u'\n', 0, 0);
+        commit.body = message.section(u'\n', 1).trimmed();
+        commits.append(commit);
+    }, [&](const QList<FileChange> &files) { commits.last().files = files; });
     return commits;
 }
 
@@ -706,8 +715,6 @@ Log readLog(const QString &path, const LogRequest &request, const QByteArray &kn
         return log; // There are no commits yet
     }
 
-    // One of the fields is the start of an entry, as the files come after it in the log of a file
-    const QByteArray start("\x01");
     QStringList args{u"log"_s, u"-n%1"_s.arg(most + 1), u"-z"_s, u"--no-show-signature"_s, u"--decorate=full"_s,
                      u"--format=format:%x01%h%x00%p%x00%an%x00%ct%x00%D%x00%s%x00"_s};
     if (request.isFile) {
@@ -720,7 +727,12 @@ Log readLog(const QString &path, const LogRequest &request, const QByteArray &kn
     }
     args += u"--end-of-options"_s;
     if (request.branches == LogRequest::One) {
-        args += request.branch;
+        // git takes a tag with the same name first
+        QString branch = request.branch;
+        for (const QString &kind : {u"refs/remotes/"_s, u"refs/heads/"_s}) {
+            branch = names.out.contains((kind + request.branch + u'\n').toUtf8()) ? kind + request.branch : branch;
+        }
+        args += branch;
     } else if (head.ok) {
         args += u"HEAD"_s;
     }
@@ -734,33 +746,16 @@ Log readLog(const QString &path, const LogRequest &request, const QByteArray &kn
         log.key.clear();
         return log;
     }
-    QHash<QString, FileChange> files;
-    const auto finish = [&]() {
-        if (!log.entries.isEmpty()) {
-            log.entries.last().files = sortedFiles(files);
-        }
-        files.clear();
-    };
-    for (qsizetype pos = 0; pos < result.out.size();) {
-        QByteArray field = takeField(result.out, pos);
-        if (field.startsWith('\n')) {
-            field.remove(0, 1);
-        }
-        if (field.startsWith(start)) {
-            finish();
-            Log::Entry entry;
-            entry.hash = text(field.mid(1));
-            entry.parents = text(takeField(result.out, pos)).split(u' ', Qt::SkipEmptyParts);
-            entry.author = text(takeField(result.out, pos));
-            entry.time = takeField(result.out, pos).toLongLong() * 1000;
-            takeNames(text(takeField(result.out, pos)), entry);
-            entry.subject = text(takeField(result.out, pos));
-            log.entries.append(entry);
-        } else if (!field.isEmpty()) {
-            takeChange(result.out, field, pos, files);
-        }
-    }
-    finish();
+    readEntries(result.out, [&](const QString &hash, qsizetype &pos) {
+        Log::Entry entry;
+        entry.hash = hash;
+        entry.parents = text(takeField(result.out, pos)).split(u' ', Qt::SkipEmptyParts);
+        entry.author = text(takeField(result.out, pos));
+        entry.time = takeField(result.out, pos).toLongLong() * 1000;
+        takeNames(text(takeField(result.out, pos)), entry);
+        entry.subject = text(takeField(result.out, pos));
+        log.entries.append(entry);
+    }, [&](const QList<FileChange> &files) { log.entries.last().files = files; });
     log.isAll = log.entries.size() <= most && !result.truncated;
     if (log.entries.size() > most) {
         log.entries.removeLast();

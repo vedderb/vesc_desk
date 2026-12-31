@@ -214,12 +214,6 @@ QWidget *Workspace::makeLeft()
     mTree = new RepoTree;
     mTree->setModel(&mModel);
     mTree->setItemDelegate(new RepoDelegate(mTree));
-    mTree->setHeaderHidden(true);
-    mTree->setIndentation(12);
-    mTree->setFrameShape(QFrame::NoFrame);
-    mTree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    mTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    mTree->setContextMenuPolicy(Qt::CustomContextMenu);
     mTree->setExpandsOnDoubleClick(true);
     mTree->setFiles([this](const QModelIndex &index) {
         const FileChange *file = mModel.file(index);
@@ -1720,7 +1714,7 @@ void Workspace::addFolderActions(QMenu *menu, Repo *repo, const QString &path)
     const QString &now = repo->compare().folder;
     for (QString folder = path.section(u'/', 0, -2); !folder.isEmpty(); folder = folder.section(u'/', 0, -2)) {
         if (folder != now) {
-            QAction *only = menu->addAction(tr("Only %1").arg(QString(folder).replace(u'&', "&&"_L1)), this,
+            QAction *only = menu->addAction(tr("Only %1").arg(buttonText(folder)), this,
                                             [this, folder, guarded = QPointer<Repo>(repo)]() {
                 if (guarded) {
                     mViewer->setFolder(guarded, folder);
@@ -1870,7 +1864,7 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
     }
     addLogAction(menu, repo, file, true);
     if (const QString program = mSource->program(file).name; isLocal() || !program.isEmpty()) {
-        QAction *open = menu->addAction(program.isEmpty() ? tr("Open File") : tr("Open in %1").arg(QString(program).replace(u'&', "&&"_L1)), this,
+        QAction *open = menu->addAction(program.isEmpty() ? tr("Open File") : tr("Open in %1").arg(buttonText(program)), this,
                                         [this, repo = QPointer<Repo>(repo), file]() { openInProgram(repo, file); });
         open->setToolTip(isLocal() ? tr("With the program that the system has for it") : tr("It runs on the other computer, and its windows are here"));
         open->setEnabled(exists);

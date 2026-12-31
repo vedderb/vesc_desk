@@ -267,7 +267,9 @@ void MainWindow::keepTerminals()
     for (Workspace *workspace : all) {
         workspace->keepTerminals();
     }
+#ifdef HAS_TERMINAL
     mHost->keepWindows();
+#endif
 }
 
 MainWindow::~MainWindow()
@@ -480,7 +482,7 @@ void MainWindow::updateTab(Tab *tab)
         return;
     }
     const bool marked = mMarked.contains(tab);
-    mTabs->setTabText(index, (marked ? u"● "_s : QString()) + tab->title().replace(u'&', "&&"_L1));
+    mTabs->setTabText(index, (marked ? u"● "_s : QString()) + buttonText(tab->title()));
     if (const QIcon icon = tab->icon(); icon.isNull() || tab->iconHelp().isEmpty()) {
         mTabs->removeIconButton(index);
         mTabs->setTabIcon(index, icon);
@@ -650,9 +652,9 @@ Tab *MainWindow::openFile(const QString &path, bool inFront)
         state.setValue("set"_L1, QFileInfo(path).absoluteFilePath());
         state.setValue("openAll"_L1, true);
     } else if (!QFileInfo(file).absoluteFilePath().startsWith(configFolder() + u"/tabs/"_s)) {
-        // It can come from anybody, so agents are only allowed again, and terminals only opened, by the user
+        // It can come from anybody, so agents are only allowed and started again, and terminals only opened, by the user
         QSettings state(file, QSettings::IniFormat);
-        for (const QString &key : {u"agents"_s, u"pictures"_s, u"terminalOpen"_s, u"terminals"_s, u"terminalsInBackground"_s}) {
+        for (const QString &key : {u"agents"_s, u"pictures"_s, u"terminalOpen"_s, u"terminals"_s, u"terminalsInBackground"_s, u"chatOpen"_s, u"chats"_s, u"drafts"_s}) {
             state.remove(key);
         }
     }

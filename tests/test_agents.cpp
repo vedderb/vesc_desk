@@ -19,6 +19,7 @@
 
 #include "agentclient.h"
 #include "askdialog.h"
+#include "chatpanel.h"
 #include "diffview.h"
 #include "mainwindow.h"
 #include "dialogs.h"
@@ -473,6 +474,10 @@ private slots:
             state.setValue("agents"_L1, true);
             state.setValue("pictures"_L1, true);
             state.setValue("terminalOpen"_L1, true);
+            state.setValue("chatOpen"_L1, true);
+            state.setValue("chats/size"_L1, 1);
+            state.setValue("chats/1/agent"_L1, u"claude"_s);
+            state.setValue("chats/1/folder"_L1, mDir.path());
         }
         Workspace *before = mWindow;
         mMain->open({file});
@@ -481,6 +486,7 @@ private slots:
         QCOMPARE(given->title(), u"Given"_s);
         QVERIFY(!given->agents()->allowed() && !given->agents()->picturesAllowed());
         QVERIFY(!QSettings(file, QSettings::IniFormat).value("terminalOpen"_L1).toBool());
+        QVERIFY(!given->chats() || given->chats()->isEmpty()); // It would start in any folder that the file names
         QMetaObject::invokeMethod(mMain->findChild<QTabBar *>(u"workspaces"_s), "tabCloseRequested", Q_ARG(int, 2));
         QTRY_COMPARE(mMain->current(), before);
     }

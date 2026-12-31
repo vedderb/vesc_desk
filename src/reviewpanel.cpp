@@ -73,16 +73,11 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
     mSummary->setObjectName(u"hint"_s);
     mSummary->setTextFormat(Qt::PlainText);
     mSummary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred); // Cut off when there is no space
-    mSummary->setToolTip(tr("What the branch is compared with can be chosen above the text at the right"));
+    mSummary->setToolTip(tr("What the branch is compared with can be chosen in the menu of the button at the right above the list"));
     mItems = new QStandardItemModel(this);
     mTree = new RepoTree;
     mTree->setModel(mItems);
     mTree->setItemDelegate(new ReviewDelegate(mTree));
-    mTree->setHeaderHidden(true);
-    mTree->setIndentation(12);
-    mTree->setFrameShape(QFrame::NoFrame);
-    mTree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    mTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mTree->setExpandsOnDoubleClick(true);
     setFocusProxy(mTree);
 
@@ -97,7 +92,6 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
     layout->addLayout(bar);
     layout->addWidget(mTree, 1);
 
-    mTree->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(mTree, &QTreeView::customContextMenuRequested, this, [this](const QPoint &pos) {
         if (mRepo) {
             emit menuWanted(mTree->indexAt(pos).data(FileRole).toString(), mTree->viewport()->mapToGlobal(pos));

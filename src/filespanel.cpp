@@ -36,12 +36,6 @@ FilesPanel::FilesPanel(const RepoModel *repos, const std::shared_ptr<RepoSource>
     mTree = new RepoTree;
     mTree->setModel(&mModel);
     mTree->setItemDelegate(new FilesDelegate(mTree));
-    mTree->setHeaderHidden(true);
-    mTree->setIndentation(12);
-    mTree->setFrameShape(QFrame::NoFrame);
-    mTree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    mTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    mTree->setContextMenuPolicy(Qt::CustomContextMenu);
     mTree->setExpandsOnDoubleClick(false); // One click does it
     mTree->setFiles([this](const QModelIndex &index) { return mModel.node(index)->isFolder || mModel.node(index)->repo ? QString() : mModel.node(index)->name; }, false, source);
     connect(mTree, &RepoTree::programWanted, this, [this](const QModelIndex &index) { emit programWanted(mModel.repo(index), mModel.path(index)); });

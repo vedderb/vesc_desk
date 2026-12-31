@@ -92,23 +92,26 @@ Group findProgram(const QString &type)
 }
 
 // Opening one starts it
-bool isProgram(const QMimeType &type)
+bool isProgram(const QMimeType &type, const QString &ending)
 {
     static const QStringList programs{u"application/x-executable"_s, u"application/x-sharedlib"_s, u"application/x-ms-dos-executable"_s,
         u"application/x-msdownload"_s, u"application/vnd.microsoft.portable-executable"_s, u"application/x-msi"_s, u"application/x-ms-shortcut"_s,
         u"application/x-bat"_s, u"application/java-archive"_s, u"application/x-java-archive"_s, u"application/vnd.appimage"_s,
-        u"application/x-iso9660-appimage"_s, u"application/x-desktop"_s, u"application/x-shellscript"_s};
-    return std::any_of(programs.cbegin(), programs.cend(), [&](const QString &one) { return type.inherits(one); });
+        u"application/x-iso9660-appimage"_s, u"application/x-desktop"_s, u"application/x-shellscript"_s,
+        u"text/vbscript"_s, u"text/x-ms-regedit"_s, u"application/hta"_s};
+    static const QStringList endings{u"vbs"_s, u"vbe"_s, u"wsf"_s, u"wsh"_s, u"reg"_s, u"msp"_s, u"hta"_s, u"scr"_s, u"cpl"_s, u"jnlp"_s}; // Some have no type of their own
+    return endings.contains(ending) || std::any_of(programs.cbegin(), programs.cend(), [&](const QString &one) { return type.inherits(one); });
 }
 
 FileProgram findFor(const QString &file)
 {
     const QMimeType type = QMimeDatabase().mimeTypeForFile(file, QMimeDatabase::MatchExtension);
-    if (type.name() == "text/plain"_L1 || isProgram(type)) {
+    const QString ending = file.section(u'.', -1).toLower();
+    if (type.name() == "text/plain"_L1 || isProgram(type, ending)) {
         return {};
     }
     // Types that are not described can still have a program
-    const Group entry = findProgram(type.isDefault() ? u"application/x-extension-"_s + file.section(u'.', -1).toLower() : type.name());
+    const Group entry = findProgram(type.isDefault() ? u"application/x-extension-"_s + ending : type.name());
     const bool isEditor = entry.value(u"MimeType"_s).split(u';').contains("text/plain"_L1);
     if (entry.isEmpty() || isEditor) {
         return {};

@@ -371,6 +371,12 @@ QVariant RepoModel::data(const QModelIndex &index, int role) const
 RepoTree::RepoTree(QWidget *parent) : QTreeView(parent)
 {
     setMouseTracking(true);
+    setHeaderHidden(true);
+    setIndentation(12);
+    setFrameShape(QFrame::NoFrame);
+    setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setContextMenuPolicy(Qt::CustomContextMenu);
 }
 
 void RepoTree::setFiles(const std::function<QString(const QModelIndex &)> &fileOf, bool hasLetter, const std::shared_ptr<RepoSource> &source)
