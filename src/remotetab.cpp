@@ -107,12 +107,12 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
         tabs->setDrawBase(false);
         tabs->setExpanding(false);
         tabs->setFocusPolicy(Qt::NoFocus);
+        tabs->setMovable(true);
         return tabs;
     };
     mPlaceTabs = makeTabs();
     mPlaceTabs->setObjectName(u"places"_s); // As those of the window
     mPlaceTabs->setTabsClosable(true);
-    mPlaceTabs->setMovable(true);
     mPlaceTabs->setElideMode(Qt::ElideRight);
     mPlaceTabs->setContextMenuPolicy(Qt::CustomContextMenu);
     mAddPlace = new QToolButton;
@@ -207,6 +207,13 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
         }
     });
     connect(mTabs, &QTabBar::tabCloseRequested, this, &RemoteTab::closeTerminal);
+    connect(mTabs, &QTabBar::tabMoved, this, [this](int from, int to) {
+        QList<RemoteTerminal> moved = terminalsIn(mPlace);
+        mMovedTerminal = moved[from].id;
+        moved.move(from, to);
+        setOrder(moved);
+    });
+    connect(mTabs, &TabBar::dropped, this, &RemoteTab::moveTerminals);
     connect(mPlaceTabs, &QTabBar::currentChanged, this, [this](int index) { showPlace(mPlaceTabs->tabData(index).toString(), true); });
     connect(mPlaceTabs, &QTabBar::tabCloseRequested, this, [this](int index) { closePlace(mPlaceTabs->tabData(index).toString()); });
     connect(mPlaceTabs, &QTabBar::tabMoved, this, [this](int from, int to) {
@@ -693,6 +700,7 @@ void RemoteTab::ended()
     mFolderToAdd.clear();
     mFolderTab.clear();
     mMoved.clear();
+    mMovedTerminal = 0;
     const bool hadFocus = hasKeyboard();
     for (Place &place : mPlaces) {
         place.isThere = false;
@@ -1006,6 +1014,18 @@ void RemoteTab::movePlaces()
     }
 }
 
+void RemoteTab::moveTerminals()
+{
+    const QList<RemoteTerminal> terminals = terminalsIn(mPlace);
+    for (int i = 0; i < terminals.size() && mLink; i++) {
+        if (terminals[i].id == mMovedTerminal) {
+            const qint32 next = i + 1 < terminals.size() ? terminals[i + 1].id : 0;
+            mLink->send(MessageLink::MoveTerminal, terminals[i].id, next);
+        }
+    }
+    mMovedTerminal = 0;
+}
+
 void RemoteTab::showPlaceMenu(const QPoint &pos)
 {
     const int index = mPlaceTabs->tabAt(pos);
@@ -1258,6 +1278,15 @@ QList<RemoteTerminal> RemoteTab::terminalsIn(const QString &tab) const
     return list;
 }
 
+void RemoteTab::setOrder(QList<RemoteTerminal> terminals)
+{
+    for (RemoteTerminal &one : mTerminals) {
+        if (one.tab == mPlace) {
+            one = terminals.takeFirst();
+        }
+    }
+}
+
 void RemoteTab::setTerminals(const QList<RemoteTerminal> &terminals)
 {
     const bool hadFocus = hasKeyboard(), wasInTerminals = mIsInTerminals;
@@ -1267,6 +1296,17 @@ void RemoteTab::setTerminals(const QList<RemoteTerminal> &terminals)
         before = old[i].id == mCurrent.value(mPlace) ? i : before;
     }
     mTerminals = terminals;
+    if (mMovedTerminal != 0) { // The other one does not know it yet
+        QHash<int, qsizetype> order;
+        for (const RemoteTerminal &terminal : old) {
+            order.insert(terminal.id, order.size());
+        }
+        QList<RemoteTerminal> now = terminalsIn(mPlace);
+        std::stable_sort(now.begin(), now.end(), [&](const RemoteTerminal &a, const RemoteTerminal &b) {
+            return order.value(a.id, order.size()) < order.value(b.id, order.size());
+        });
+        setOrder(now);
+    }
     QSet<int> ids;
     for (const RemoteTerminal &terminal : terminals) {
         ids.insert(terminal.id);

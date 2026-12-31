@@ -695,6 +695,13 @@ void RemoteHost::handle(Client *client, MessageLink::Type type, const QByteArray
             panel->closeShared(terminal, running);
             update();
         }
+    } else if (type == MessageLink::MoveTerminal) {
+        qint32 before = 0;
+        if (readMessage(bytes, id, before)) {
+            const auto next = shared(before);
+            panel->moveShared(terminal, next ? next->terminal : nullptr);
+            update();
+        }
     } else if (type == MessageLink::Link) {
         QString link;
         if (readMessage(bytes, id, link)) {

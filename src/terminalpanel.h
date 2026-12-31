@@ -91,6 +91,7 @@ public:
     void noticeUse(const Terminal *terminal); // The user typed in it, here or there
     Terminal *addShared(const Terminal *terminal, const QProcessEnvironment &environment);
     void closeShared(const Terminal *terminal, const QString &program); // Not when another program runs in it than the user knows
+    void moveShared(const Terminal *terminal, const Terminal *before); // Or to the end without one
     bool isOnePerRepo() const;
     // Closes the others when the user knows what runs in them, which is the result otherwise. One that is good stays, and what runs
     // in the one that stays is told too when it is not.

@@ -475,7 +475,42 @@ private slots:
         QTRY_VERIFY(shown(mTab->current()).startsWith(u'$'));
         type(mTab->current(), u"pwd"_s);
         QTRY_VERIFY(has(here(1), mRepo->path));
-        type(mTab->current(), u"exit"_s);
+
+        // Their order is the same at both, whoever moves them
+        Terminal *second = mTab->current();
+        const Terminal *firstHere = here(0), *secondHere = here(1);
+        TabBar *tabs = nullptr;
+        for (TabBar *bar : mTab->findChildren<TabBar *>()) {
+            tabs = bar->isVisible() && bar->count() == 2 && bar->objectName().isEmpty() ? bar : tabs;
+        }
+        QVERIFY(tabs);
+        const int id = tabs->tabData(1).toInt();
+        const QPoint from = tabs->tabRect(1).center(), to = tabs->tabRect(0).center() - QPoint(20, 0);
+        QTest::mousePress(tabs, Qt::LeftButton, {}, from);
+        for (int x = from.x(); x >= to.x(); x -= 5) {
+            QMouseEvent move(QEvent::MouseMove, QPointF(x, from.y()), tabs->mapToGlobal(QPointF(x, from.y())), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(tabs, &move);
+        }
+        QCOMPARE(here(0), firstHere); // Until it is let go
+        panel()->writeCommand(u"ls"_s, mRepo->path, u"Agent"_s, [](const QString &) {}); // The list comes again
+        QTRY_COMPARE(panel()->shared().size(), 3);
+        QTRY_VERIFY(!panel()->shared()[2].writtenBy.isEmpty());
+        QTest::qWait(300);
+        QCOMPARE(tabs->tabData(0).toInt(), id);
+        QTest::mouseRelease(tabs, Qt::LeftButton, {}, to);
+        QTRY_COMPARE(here(0), secondHere);
+        QCOMPARE(here(1), firstHere);
+        QCOMPARE(mTab->current(), second);
+        QTest::qWait(300);
+        QCOMPARE(tabs->tabData(0).toInt(), id);
+        panel()->findChild<TabBar *>()->moveTab(0, 1);
+        QTRY_COMPARE(tabs->tabData(1).toInt(), id);
+        QCOMPARE(mTab->current(), second);
+        while (panel()->shared().size() > 2) { // That of the agent
+            panel()->closeShared(here(2), QString());
+        }
+
+        type(second, u"exit"_s);
         QTRY_COMPARE(panel()->shared().size(), 1);
         QTRY_COMPARE(mTab->current(), first);
     }

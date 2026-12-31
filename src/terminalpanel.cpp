@@ -305,6 +305,14 @@ void TerminalPanel::closeShared(const Terminal *terminal, const QString &program
     }
 }
 
+void TerminalPanel::moveShared(const Terminal *terminal, const Terminal *before)
+{
+    const int from = find(terminal), to = before ? find(before) : int(mPages.size());
+    if (from >= 0 && to >= 0) {
+        mTabs->moveTab(from, from < to ? to - 1 : to); // Moves the page too
+    }
+}
+
 Terminal *TerminalPanel::sharedFor(const QString &repo, const QProcessEnvironment &environment)
 {
     if (mPages.isEmpty()) {

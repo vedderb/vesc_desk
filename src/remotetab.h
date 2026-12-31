@@ -129,6 +129,7 @@ private:
     void share(Place &place);
     void closePlace(const QString &id);
     void movePlaces(); // There as here
+    void moveTerminals();
     void showPlaceMenu(const QPoint &pos);
     void showAddMenu();
     void open(const QString &path);
@@ -137,6 +138,7 @@ private:
     void takeState(const QByteArray &bytes);
     void setTerminals(const QList<RemoteTerminal> &terminals);
     QList<RemoteTerminal> terminalsIn(const QString &tab) const;
+    void setOrder(QList<RemoteTerminal> terminals); // Of those in the tab in front
     void pickTerminal(int at = -1); // When there is none in this tab, or the one that was there is gone
     void toggleTerminals();
     void fillTabs();
@@ -205,6 +207,7 @@ private:
     QList<Place> mPlaces;
     QList<RemotePlace> mBefore; // What can be opened again
     QString mMoved; // The tab that the user moves now
+    int mMovedTerminal = 0; // The same
     QString mFolderToAdd, mFolderTab;
     QString mRenamed; // The tab whose name is edited
     QString mBrowsed; // The folder where the user chose something the last time
