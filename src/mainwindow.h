@@ -37,6 +37,7 @@ class RemoteHost;
 class StartPage;
 class Tab;
 class TabBar;
+class UpdateBar;
 class Workspace;
 
 // Home, and a tab for each set of repositories, folder or page that is open. Which ones are open is remembered, and a new window
@@ -75,6 +76,7 @@ public:
     void moveTab(Tab *tab, Tab *before); // Or to the end without one
     void bringForward();
 
+    void lookForUpdates(); // From now on, when that is possible and wanted
     void keepTerminals(); // For the program that comes after a restart
     bool wantsRestart() const { return mWantsRestart; } // After the window is gone
 
@@ -124,7 +126,7 @@ private:
     QAction *mNormalSize;
     QAction *mMenuEntry = nullptr;
     QToolButton *mAdd;
-    QWidget *mRestartBar;
+    UpdateBar *mUpdates;
     QList<Tab *> mOpen;
     QSet<Tab *> mMarked; // Something happened in them
 

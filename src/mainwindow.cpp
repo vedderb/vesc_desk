@@ -38,6 +38,7 @@
 #include "tabbar.h"
 #include "theme.h"
 #include "toolsdialog.h"
+#include "updatebar.h"
 #include "version.h"
 #include "workspace.h"
 #include <QAction>
@@ -141,19 +142,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
         }
     }
 
-    mRestartBar = new QWidget;
-    auto *restartLayout = new QHBoxLayout(mRestartBar);
-    restartLayout->setContentsMargins(6, 0, 4, 0);
-    mRestartBar->setObjectName(u"newer"_s);
-    mRestartBar->setAttribute(Qt::WA_StyledBackground);
-    auto *newer = new QLabel(tr("There is a newer %1").arg(QStringLiteral(APP_NAME)));
-    newer->setToolTip(tr("The program was built or downloaded again since this window was opened"));
-    auto *restartButton = new QPushButton(tr("Restart"));
-    restartButton->setToolTip(tr("Everything that is open is there again after it, and what runs in terminals goes on"));
-    restartLayout->addWidget(newer);
-    restartLayout->addWidget(restartButton);
-    mRestartBar->hide();
-
+    mUpdates = new UpdateBar;
     mStart = new StartPage;
     mPages = new QStackedWidget;
     mPages->addWidget(mStart);
@@ -167,7 +156,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     bar->addWidget(mTabs);
     bar->addWidget(mAdd);
     bar->addStretch(1);
-    bar->addWidget(mRestartBar);
+    bar->addWidget(mUpdates);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addLayout(bar);
@@ -175,7 +164,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     setCentralWidget(central);
     makeCommands();
 
-    connect(restartButton, &QPushButton::clicked, this, &MainWindow::restart);
+    connect(mUpdates, &UpdateBar::restartWanted, this, &MainWindow::restart);
     connect(mTabs, &QTabBar::currentChanged, this, &MainWindow::tabChanged);
     connect(mTabs, &QTabBar::tabCloseRequested, this, [this](int index) { closeTab(index); });
     connect(mTabs, &QTabBar::tabMoved, this, [this](int from, int to) {
@@ -195,7 +184,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), mZoom(textZoom())
     connect(mStart, &StartPage::chosen, this, [this](const QString &file) { openFile(file); });
 #ifdef HAS_TERMINAL
     mHost = new RemoteHost(this);
-    connect(mHost, &RemoteHost::programReplaced, mRestartBar, &QWidget::show);
+    connect(mHost, &RemoteHost::programReplaced, mUpdates, &UpdateBar::offerRestart);
     connect(mHost, &RemoteHost::restartWanted, this, &MainWindow::restart);
     mNearby = new Nearby(this);
     connect(mStart, &StartPage::computerWanted, this, &MainWindow::chooseComputer);
@@ -305,6 +294,11 @@ void MainWindow::showTools()
     dialog->open();
 }
 
+void MainWindow::lookForUpdates()
+{
+    mUpdates->updater()->start();
+}
+
 void MainWindow::makeCommands()
 {
     mAddCommands.startGroup(tr("New Tab"));
@@ -348,6 +342,16 @@ void MainWindow::makeCommands()
 #endif
     menu.add(u"plug"_s, tr("Install and Log In…"), QKeySequence(), [this]() { showTools(); })
         ->setToolTip(tr("Claude, SSH and other programs: which are here, and the commands to install them and to log in"));
+    if (Updater::isPossible()) {
+        QAction *updates = menu.add(u"update"_s, tr("Look for Updates"), QKeySequence(), [this](bool on) { mUpdates->updater()->setWanted(on); });
+        updates->setCheckable(true);
+        updates->setChecked(Updater::isWanted());
+        const auto showState = [this, updates]() {
+            updates->setToolTip(plainTip(tr("Asks GitHub once a day whether there is a newer one. It is only downloaded when you click Update.\n%1").arg(mUpdates->updater()->state())));
+        };
+        connect(mUpdates->updater(), &Updater::checked, this, showState);
+        showState();
+    }
     menu.add(u"restart"_s, tr("Restart"), QKeySequence(), [this]() { restart(); });
 }
 
@@ -438,7 +442,7 @@ Tab *MainWindow::addTab(const QString &stateFile)
 #ifdef HAS_TERMINAL
     if (!RemoteTab::addressIn(stateFile).isEmpty()) {
         auto *computer = new RemoteTab(stateFile);
-        connect(computer, &RemoteTab::programReplaced, mRestartBar, &QWidget::show);
+        connect(computer, &RemoteTab::programReplaced, mUpdates, &UpdateBar::offerRestart);
         tab = computer;
     } else
 #endif
@@ -913,7 +917,7 @@ void MainWindow::checkProgram()
     // Not while it is still being written
     const QDateTime time = QFileInfo(programPath()).lastModified();
     if (time.isValid() && time != mProgramTime && time.secsTo(QDateTime::currentDateTime()) >= 2) {
-        mRestartBar->show();
+        mUpdates->offerRestart();
     }
 }
 

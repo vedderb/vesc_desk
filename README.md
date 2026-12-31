@@ -55,6 +55,13 @@ terminal. It opens a page in the browser, or shows the address of it, which you 
 paste that in the terminal. The login is kept by Claude Code and is the same for the terminals and the chat. For Codex it is `codex login`.
 RepoWatch does not see your login.
 
+### Updates
+
+The packages from the release page look there once a day for a newer one, and a button at the top right says when there is one. On Linux
+**Update** downloads it, checks that it arrived whole and that it starts, and replaces the AppImage. You restart it when you want to. On
+Windows and macOS the button opens the page. Nothing about you or your repositories is sent for that, but GitHub sees the address of your
+network as for each download. **Look for Updates** in the ☰ menu turns it off. A program that you built yourself never looks for one.
+
 ## Start
 
 Choose **Add Folder** on the Home tab, or drop a folder on the window. It can be one repository or a folder with several.
@@ -72,7 +79,7 @@ files, the position in them, its comments and its terminals. All of it is saved 
 were. Right-click a tab to rename it, and drag it to another place. **Save a Copy** in the ☰ menu makes a file of it, which starts
 without agents and terminals when it is opened again.
 
-When there is a newer program than the one that runs, a button at the top right restarts it, which keeps everything too.
+When the program was replaced by a newer one, a button at the top right restarts it, which keeps everything too.
 
 Ctrl+scroll, Ctrl++ and Ctrl+- make all text larger or smaller, and Ctrl+0 makes it normal again.
 

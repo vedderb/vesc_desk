@@ -150,6 +150,7 @@ static int run(int argc, char *argv[], QString &restart)
 #endif
     new AgentServer(window.get());
     window->show();
+    window->lookForUpdates();
     window->open(paths);
     const int code = QApplication::exec();
     if (window->wantsRestart()) {

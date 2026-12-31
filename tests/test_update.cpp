@@ -18,12 +18,16 @@
     */
 
 #include "twowindows.h"
+#include "updatebar.h"
 #include "temprepo.h"
 #include <QDialog>
+#include <QJsonDocument>
 #include <QBuffer>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTimer>
 
 using namespace Qt::StringLiterals;
@@ -232,6 +236,100 @@ private slots:
             QTRY_VERIFY(!QFile::exists(older.file + u".new"_s));
             QTRY_VERIFY(mTab->isConnected());
         }
+    }
+
+    // From GitHub, with a small server instead of it
+    void fromRelease()
+    {
+        QHash<QString, QByteArray> files;
+        QStringList asked;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&]() {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket]() {
+                const QByteArray request = socket->readAll();
+                asked.append(QString::fromUtf8(request.split(' ').value(1).mid(1)));
+                const bool isThere = files.contains(asked.last());
+                const QByteArray data = files.value(asked.last(), "gone");
+                socket->write("HTTP/1.1 " + QByteArray(isThere ? "200 OK" : "404 Not Found") + "\r\nContent-Length: " + QByteArray::number(data.size())
+                              + "\r\nConnection: close\r\n\r\n" + data);
+                socket->disconnectFromHost();
+            });
+        });
+        UpdateBar bar;
+        auto *button = bar.findChild<QPushButton *>();
+        Updater *updater = bar.updater();
+        const Program older = make(u"older"_s, 100), newer = make(u"newer"_s, 200);
+        updater->address = u"http://127.0.0.1:%1/"_s.arg(server.serverPort());
+        updater->system = u"test"_s;
+        updater->program = older;
+        const auto release = [&](const Program &program, const QByteArray &hash) {
+            const QJsonObject file{{u"name"_s, u"new.AppImage"_s}, {u"size"_s, program.size}, {u"sha256"_s, QString::fromLatin1(hash.toHex())}};
+            files = {{u"release.json"_s, QJsonDocument(QJsonObject{{u"version"_s, program.version}, {u"time"_s, program.time},
+                                                                   {u"files"_s, QJsonObject{{u"test"_s, file}}}}).toJson()},
+                     {u"new.AppImage"_s, content(program)}};
+        };
+        QSignalSpy checked(updater, &Updater::checked), ended(updater, &Updater::ended), restart(&bar, &UpdateBar::restartWanted);
+        const auto check = [&]() {
+            checked.clear();
+            updater->check();
+            return QTest::qWaitFor([&]() { return !checked.isEmpty(); });
+        };
+
+        QVERIFY(check()); // Nothing is there, which is only told to those who look for it
+        QVERIFY(bar.isHidden() && mShown.isEmpty() && updater->state().contains(u"did not work"_s));
+        release(older, FileSender::hashOf(older.file));
+        QVERIFY(check());
+        QVERIFY(bar.isHidden());
+        for (const QString &name : {u"../new"_s, u"/etc/passwd"_s, u"a?b"_s, QString()}) {
+            release(newer, FileSender::hashOf(newer.file));
+            files[u"release.json"_s].replace("new.AppImage", name.toUtf8());
+            QVERIFY(check());
+            QVERIFY(bar.isHidden());
+        }
+
+        // What is not the same as in the list, or is cut, does not replace anything
+        const QByteArray before = content(older);
+        for (const bool isCut : {false, true}) {
+            release(newer, FileSender::hashOf(isCut ? newer.file : older.file));
+            files[u"new.AppImage"_s].chop(isCut ? 1000 : 0);
+            QVERIFY(check());
+            QVERIFY(!bar.isHidden());
+            QCOMPARE(button->text(), u"Update"_s);
+            mShown.clear();
+            ended.clear();
+            checked.clear();
+            button->click();
+            QVERIFY(!button->isEnabled());
+            QTRY_COMPARE(mShown.size(), 1);
+            QVERIFY(mShown[0].contains(u"was not updated"_s));
+            QCOMPARE(ended.count(), 1);
+            QCOMPARE(content(older), before);
+            QVERIFY(!QFile::exists(older.file + u".new"_s));
+            QTRY_COMPARE(checked.count(), 1); // It looks again
+            QVERIFY(button->isEnabled() && !bar.isHidden());
+        }
+
+        release(newer, FileSender::hashOf(newer.file));
+        QVERIFY(check());
+        ended.clear();
+        asked.clear();
+        button->click();
+        QTRY_COMPARE(ended.count(), 1);
+        QCOMPARE(ended[0][0].toString(), QString());
+        QCOMPARE(content(older), content(newer));
+        QCOMPARE(asked, QStringList{u"new.AppImage"_s});
+        QCOMPARE(button->text(), u"Restart"_s);
+        button->click();
+        QCOMPARE(restart.count(), 1);
+        QVERIFY(check() && !updater->hasNewer()); // It is here already
+
+        // Where it can not replace itself there is only the page
+        Updater other;
+        other.program = older;
+        other.program.canBeReplaced = false;
+        QVERIFY(!other.canReplace());
     }
 
     // Only the one who may connect may do this

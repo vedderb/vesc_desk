@@ -53,7 +53,6 @@ if(WITH_TERMINAL)
         src/remotesource.cpp src/remotesource.h
         src/remotetab.cpp src/remotetab.h
         src/lowerpanel.cpp src/lowerpanel.h
-        src/programcopy.cpp src/programcopy.h
         src/programwindows.cpp src/programwindows.h src/xpra.cpp src/xpra.h
         src/sharedtab.cpp src/sharedtab.h
         src/terminalpanel.cpp src/terminalpanel.h)
@@ -113,7 +112,9 @@ add_library(core STATIC
     src/askdialog.cpp src/askdialog.h
     src/theme.cpp src/theme.h
     src/mainwindow.cpp src/mainwindow.h
+    src/programcopy.cpp src/programcopy.h
     src/tools.cpp src/tools.h src/toolsdialog.cpp src/toolsdialog.h
+    src/updater.cpp src/updater.h src/updatebar.cpp src/updatebar.h
     res/repowatch.qrc
     src/version.h ${CMAKE_BINARY_DIR}/version.cpp)
 add_dependencies(core buildversion)
@@ -123,6 +124,10 @@ target_link_libraries(core PUBLIC Qt6::Network Qt6::Svg Qt6::Widgets)
 if(WITH_TERMINAL)
     target_include_directories(core PUBLIC terminal/libvterm/include)
     target_compile_definitions(core PUBLIC HAS_TERMINAL)
+endif()
+set(UPDATE_REPOSITORY "$ENV{GITHUB_REPOSITORY}" CACHE STRING "On GitHub, such as name/repowatch, where the program looks for newer builds. Empty in all builds but the automatic ones.")
+if(UPDATE_REPOSITORY)
+    set_source_files_properties(src/updater.cpp PROPERTIES COMPILE_DEFINITIONS UPDATE_REPOSITORY="${UPDATE_REPOSITORY}")
 endif()
 target_compile_definitions(core PUBLIC APP_NAME="${PROJECT_NAME}" QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 target_compile_options(core PUBLIC $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
