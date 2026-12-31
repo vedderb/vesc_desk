@@ -26,6 +26,8 @@
 #include <QThreadPool>
 #include <QWidget>
 
+class CommitDialog;
+class MessageButton;
 class QLabel;
 class QStandardItem;
 class QStandardItemModel;
@@ -63,12 +65,15 @@ private:
     void fill(const QList<Commit> &commits);
     void select(QStandardItem *item);
     void openRow(const QModelIndex &index);
+    void showMessage(const QString &hash); // In a dialog that stays open and also shows those that are chosen next
 
     const RepoModel *mModel;
     QPointer<Repo> mRepo;
     RepoBox *mRepos;
     QLabel *mSummary;
     RepoTree *mTree;
+    MessageButton *mMessageButton;
+    QPointer<CommitDialog> mMessage;
     QStandardItemModel *mItems;
     QList<Commit> mCommits;
     QThreadPool mPool;
@@ -83,9 +88,12 @@ class ReviewDelegate : public QStyledItemDelegate
     Q_OBJECT
 
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    ReviewDelegate(const MessageButton *button, QObject *parent) : QStyledItemDelegate(parent), mButton(button) {}
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+
+private:
+    const MessageButton *mButton;
 };
 
 #endif // REVIEWPANEL_H

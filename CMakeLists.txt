@@ -92,7 +92,7 @@ add_library(core STATIC
     src/filesmodel.cpp src/filesmodel.h
     src/filespanel.cpp src/filespanel.h
     src/findbar.cpp src/findbar.h
-    src/reviewpanel.cpp src/reviewpanel.h
+    src/messagebutton.cpp src/messagebutton.h src/reviewpanel.cpp src/reviewpanel.h
     src/textchanges.cpp src/textchanges.h
     src/diffview.cpp src/diffview.h
     src/diffpanes.cpp src/diffpanes.h

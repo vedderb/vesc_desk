@@ -19,7 +19,9 @@
 
 #include "reviewpanel.h"
 #include "agentclient.h"
+#include "commitdialog.h"
 #include "dialogs.h"
+#include "messagebutton.h"
 #include "repo.h"
 #include "repobox.h"
 #include "repomodel.h"
@@ -77,7 +79,8 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
     mItems = new QStandardItemModel(this);
     mTree = new RepoTree;
     mTree->setModel(mItems);
-    mTree->setItemDelegate(new ReviewDelegate(mTree));
+    mMessageButton = new MessageButton(mTree, true, [](const QModelIndex &index) { return index.data(RowRole).toInt() == OneCommit; });
+    mTree->setItemDelegate(new ReviewDelegate(mMessageButton, mTree));
     mTree->setExpandsOnDoubleClick(true);
     setFocusProxy(mTree);
 
@@ -97,6 +100,7 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
             emit menuWanted(mTree->indexAt(pos).data(FileRole).toString(), mTree->viewport()->mapToGlobal(pos));
         }
     });
+    connect(mMessageButton, &QToolButton::clicked, this, [this]() { showMessage(mMessageButton->commit().data(HashRole).toString()); });
     connect(mTree, &QTreeView::clicked, this, &ReviewPanel::openRow);
     connect(mTree, &QTreeView::activated, this, &ReviewPanel::openRow);
     connect(mRepos, &RepoBox::chosen, this, [this](Repo *repo) {
@@ -115,6 +119,9 @@ ReviewPanel::ReviewPanel(const RepoModel *model, QWidget *parent) : QWidget(pare
             }
         } else {
             emit opened({mRepo, index.data(FileRole).toString(), false, index.data(HashRole).toString()});
+            if (mMessage) {
+                showMessage(index.data(HashRole).toString());
+            }
         }
     });
 }
@@ -124,6 +131,23 @@ void ReviewPanel::openRow(const QModelIndex &index)
 {
     if (mRepo && !mRepo->isLocal() && index.data(RowRole).toInt() == Description) {
         emit descriptionWanted();
+    }
+}
+
+void ReviewPanel::showMessage(const QString &hash)
+{
+    const auto commit = std::find_if(mCommits.cbegin(), mCommits.cend(), [&](const Commit &one) { return one.hash == hash; });
+    if (commit == mCommits.cend() || !mRepo) {
+        return;
+    }
+    const bool isNew = !mMessage;
+    if (isNew) {
+        mMessage = new CommitDialog(this);
+        mMessage->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    mMessage->setCommit(*commit, QString(), mRepo->name());
+    if (isNew) {
+        mMessage->show();
     }
 }
 
@@ -330,6 +354,9 @@ void ReviewDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     row.drawRight(kind == OneCommit ? ageText(index.data(TimeRole).toLongLong()) : QString(), c.muted, row.ageWidth());
     if (kind != Description) {
         row.drawCounts(index.data(AddedRole).toInt(), index.data(RemovedRole).toInt());
+    }
+    if (kind == OneCommit && index == mButton->commit()) {
+        row.rect.setRight(mButton->place(option.rect, row.metrics).left());
     }
     row.rect.setRight(row.rect.right() - 2 * row.space);
     row.drawLeft(index.data().toString(), kind == OneCommit && !selected ? c.text : c.title, kind == OneCommit ? row.font : row.bold, Qt::ElideRight);

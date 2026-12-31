@@ -26,6 +26,7 @@
 #include "tabbar.h"
 #include "mainmenu.h"
 #include "diffpanes.h"
+#include "commitdialog.h"
 #include "comments.h"
 #include "config.h"
 #include "fileprogram.h"
@@ -33,6 +34,7 @@
 #include "offerdialog.h"
 #include "repomodel.h"
 #include "mainwindow.h"
+#include "messagebutton.h"
 #include "pageview.h"
 #include "pictureview.h"
 #include "placelabel.h"
@@ -1525,7 +1527,20 @@ private slots:
             QVERIFY(!window.viewer()->current().commit.isEmpty());
             tree->setCurrentIndex(model->index(0, 0, three));
             QCOMPARE(window.viewer()->current().path, u"a.txt"_s);
+
+            // The button for the whole message, which is not on the rows that are no commits
+            auto *button = tree->findChild<MessageButton *>();
+            QTRY_VERIFY(button->isVisible() && tree->visualRect(three).contains(button->geometry()));
+            button->click();
+            QPointer<CommitDialog> dialog = window.findChild<ReviewPanel *>()->findChild<CommitDialog *>();
+            QVERIFY(dialog && dialog->isVisible());
+            QVERIFY(dialog->findChild<PageView *>()->toPlainText().contains(u"It was missing."_s));
+            tree->setCurrentIndex(model->index(2, 0));
+            QCOMPARE(dialog->findChild<PageView *>()->toPlainText(), u"Add b"_s);
             tree->setCurrentIndex(model->index(1, 0));
+            QTRY_VERIFY(!button->isVisible());
+            dialog->reject();
+            QTRY_VERIFY(!dialog);
             QVERIFY(window.viewer()->current().commit.isEmpty());
 
             // A new commit comes in, and what is selected stays

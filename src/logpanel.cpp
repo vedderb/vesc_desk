@@ -21,6 +21,7 @@
 #include "actionlog.h"
 #include "commitdialog.h"
 #include "dialogs.h"
+#include "messagebutton.h"
 #include "repobox.h"
 #include "repomodel.h"
 #include "symbols.h"
@@ -81,23 +82,11 @@ LogPanel::LogPanel(const RepoModel *model, QWidget *parent) : QWidget(parent), m
 
     mTree = new RepoTree;
     mTree->setModel(&mModel);
-    mDelegate = new LogDelegate(mTree);
-    mTree->setItemDelegate(mDelegate);
     mTree->setUniformRowHeights(true); // There can be thousands of them
     mTree->setExpandsOnDoubleClick(false); // That keeps it open, as in the other lists
     setFocusProxy(mTree);
-    mMessageButton = new QToolButton(mTree->viewport());
-    mMessageButton->setObjectName(u"rowButton"_s);
-    mMessageButton->setIcon(symbolIcon(u"page"_s));
-    mMessageButton->setAutoRaise(true);
-    mMessageButton->setFocusPolicy(Qt::NoFocus);
-    mMessageButton->setCursor(Qt::ArrowCursor);
-    mMessageButton->setToolTip(tr("Show the whole message"));
-    mMessageButton->setAccessibleName(tr("Show Message"));
-    mMessageButton->hide();
-    mMessageButton->installEventFilter(this);
-    mTree->viewport()->installEventFilter(this);
-    mPlaceTimer.setSingleShot(true);
+    mMessageButton = new MessageButton(mTree, false, [](const QModelIndex &) { return true; });
+    mTree->setItemDelegate(new LogDelegate(mMessageButton, mTree));
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -151,23 +140,9 @@ LogPanel::LogPanel(const RepoModel *model, QWidget *parent) : QWidget(parent), m
         }
     });
     connect(mMessageButton, &QToolButton::clicked, this, [this]() {
-        if (const Log::Entry *entry = mModel.entry(mUnderMouse.isValid() ? QModelIndex(mUnderMouse) : mTree->currentIndex())) {
+        if (const Log::Entry *entry = mModel.entry(mMessageButton->commit())) {
             showMessage(entry->hash);
         }
-    });
-    // When the rows have their places
-    connect(&mPlaceTimer, &QTimer::timeout, this, &LogPanel::placeButton);
-    const auto placeSoon = [this]() { mPlaceTimer.start(0); };
-    connect(&mModel, &QAbstractItemModel::modelReset, this, placeSoon);
-    connect(&mModel, &QAbstractItemModel::rowsInserted, this, placeSoon);
-    connect(mTree, &QTreeView::expanded, this, placeSoon);
-    connect(mTree, &QTreeView::collapsed, this, placeSoon);
-    connect(mTree->selectionModel(), &QItemSelectionModel::selectionChanged, this, placeSoon);
-    connect(mTree->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
-        if (mUnderMouse.isValid()) {
-            setUnderMouse(mTree->viewport()->mapFromGlobal(QCursor::pos()));
-        }
-        placeButton();
     });
     connect(mTree, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) { emit opened(locationOf(index), true); });
     connect(mTree, &QTreeView::customContextMenuRequested, this, [this](const QPoint &pos) {
@@ -195,16 +170,6 @@ void LogPanel::showEvent(QShowEvent *event)
 
 bool LogPanel::eventFilter(QObject *object, QEvent *event)
 {
-    if (object == mTree->viewport() || object == mMessageButton) {
-        if (event->type() == QEvent::MouseMove && object == mTree->viewport()) {
-            setUnderMouse(static_cast<QMouseEvent *>(event)->pos());
-        } else if (event->type() == QEvent::Leave) {
-            setUnderMouse(mTree->viewport()->mapFromGlobal(QCursor::pos())); // It can be on the button now
-        } else if (event->type() == QEvent::Resize && object == mTree->viewport()) {
-            mPlaceTimer.start(0);
-        }
-        return QWidget::eventFilter(object, event);
-    }
     // Down goes from the filter to the list
     if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Down && mModel.rowCount() > 0) {
         mTree->setFocus();
@@ -217,28 +182,6 @@ bool LogPanel::eventFilter(QObject *object, QEvent *event)
 }
 
 // ---- The whole message ----
-
-void LogPanel::setUnderMouse(const QPoint &pos)
-{
-    const QModelIndex index = mTree->viewport()->rect().contains(pos) ? mTree->indexAt(pos) : QModelIndex();
-    if (index != mUnderMouse) {
-        mUnderMouse = index;
-        placeButton();
-    }
-}
-
-void LogPanel::placeButton()
-{
-    const auto commitOf = [](const QModelIndex &index) { return index.parent().isValid() ? index.parent() : index; };
-    const QModelIndex index = commitOf(mUnderMouse.isValid() ? QModelIndex(mUnderMouse) : mTree->currentIndex());
-    const QRect row = mTree->visualRect(index);
-    mDelegate->setButton(index);
-    if (row.isValid()) {
-        mMessageButton->setGeometry(LogDelegate::buttonRect(row, mTree->fontMetrics()));
-    }
-    mMessageButton->setVisible(row.isValid());
-    mTree->viewport()->update();
-}
 
 void LogPanel::showMessage(const QString &hash)
 {
@@ -565,12 +508,6 @@ void LogPanel::save(QSettings &settings) const
 
 // ---- Rows ----
 
-QRect LogDelegate::buttonRect(const QRect &row, const QFontMetrics &metrics)
-{
-    const int age = metrics.horizontalAdvance(u"000 min"_s); // As in RowPainter
-    return {row.right() - rowMargin - age - row.height(), row.top(), row.height(), row.height()};
-}
-
 QSize LogDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const
 {
     return QSize(200, option.fontMetrics.height() + 5);
@@ -686,8 +623,8 @@ void LogDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, c
     const Log::Entry &entry = *model->entry(index);
     const int wide = 60 * row.metrics.averageCharWidth(), authorWidth = 16 * row.metrics.averageCharWidth();
     row.drawRight(ageText(entry.time), c.muted, row.ageWidth());
-    if (index == mButton) {
-        row.rect.setRight(buttonRect(option.rect, row.metrics).left());
+    if (index == mButton->commit()) {
+        row.rect.setRight(mButton->place(option.rect, row.metrics).left());
     }
     if (row.rect.width() > wide) {
         const QRect all = row.rect;

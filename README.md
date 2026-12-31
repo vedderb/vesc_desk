@@ -243,7 +243,7 @@ finds `mainwindow.cpp`), words can be in any order, and a mistake in a word is f
 
 **Review** lists the commits of a branch in place of the files, since it left the branch that it is compared with. Click a commit to see
 its message and all that it changed, or open it in the list for its files. **All Changes** is everything together, also what is not
-committed.
+committed. The button on a commit shows its whole message, as in the [Log](#log).
 
 **Description** at the top is a page for the text of the pull request. It is saved while you type, one for each branch, in the
 config folder and not in the repository. **Copy** puts it in the clipboard for the website.

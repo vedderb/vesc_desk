@@ -24,16 +24,14 @@
 #include "logmodel.h"
 #include <QStyledItemDelegate>
 #include <QThreadPool>
-#include <QTimer>
 #include <QWidget>
 
 class CommitDialog;
-class LogDelegate;
+class MessageButton;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QSettings;
-class QToolButton;
 class RepoBox;
 class RepoModel;
 class RepoTree;
@@ -77,8 +75,6 @@ private:
     void updateSummary();
     void markCurrent();
     Location locationOf(const QModelIndex &index) const;
-    void placeButton(); // On the commit under the mouse, or else on the one that is chosen
-    void setUnderMouse(const QPoint &pos); // In the list
     template<typename Change> void keepPlace(Change change); // The rows that are open and what the user sees
 
     const RepoModel *mRepoModel;
@@ -98,10 +94,7 @@ private:
     QWidget *mOnly;
     QLabel *mOnlyText;
     RepoTree *mTree;
-    LogDelegate *mDelegate;
-    QToolButton *mMessageButton;
-    QPersistentModelIndex mUnderMouse;
-    QTimer mPlaceTimer;
+    MessageButton *mMessageButton;
     QPointer<CommitDialog> mMessage;
     QString mMessageHash; // Of the one that it shows, or will when it was read
     bool mMessageWanted = false; // Until it is closed
@@ -118,14 +111,12 @@ class LogDelegate : public QStyledItemDelegate
     Q_OBJECT
 
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-    void setButton(const QModelIndex &index) { mButton = index; } // The commit that has it
-    static QRect buttonRect(const QRect &row, const QFontMetrics &metrics);
+    LogDelegate(const MessageButton *button, QObject *parent) : QStyledItemDelegate(parent), mButton(button) {}
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 
 private:
-    QPersistentModelIndex mButton;
+    const MessageButton *mButton;
 };
 
 #endif // LOGPANEL_H
