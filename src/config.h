@@ -25,6 +25,7 @@
 
 // Where the program keeps what it remembers
 QString configFolder();
+QString dataFolder(); // For programs that were installed from here
 QString settingsFile(); // Of the window: which tabs are open and how it looks
 QSettings settings(); // What is in it
 

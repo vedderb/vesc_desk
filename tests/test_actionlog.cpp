@@ -53,15 +53,18 @@ private slots:
 
         // One file for each session
         QCOMPARE(ActionLog::size().count, 1);
+#ifndef Q_OS_WIN // The folder of the user is closed for others there
         QCOMPARE(QFile::permissions(QDir(ActionLog::folder()).entryInfoList(QDir::Files)[0].filePath()) & 0x0077, QFile::Permissions());
+#endif
         ActionLog::start();
         QCOMPARE(ActionLog::size().count, 1);
         ActionLog::add(u"tab"_s);
         QCOMPARE(ActionLog::size().count, 2);
 
         // Off, also in the next session
-        const qint64 bytes = ActionLog::size().bytes;
         ActionLog::setEnabled(false);
+        ActionLog::start(); // Windows only tells the size of a file that is closed
+        const qint64 bytes = ActionLog::size().bytes;
         ActionLog::add(u"tab"_s);
         ActionLog::start();
         ActionLog::add(u"tab"_s);

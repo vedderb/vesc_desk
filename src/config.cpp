@@ -20,6 +20,7 @@
 #include "config.h"
 #include "version.h"
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFileInfo>
 #include <QStandardPaths>
 
@@ -30,9 +31,21 @@ static QString shortHash(const QString &text)
     return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha1).toHex().left(6));
 }
 
+// Qt only knows these variables on Linux, and the tests need them on all systems
+static QString place(const char *variable, QStandardPaths::StandardLocation usual)
+{
+    const QString folder = qEnvironmentVariable(variable);
+    return (QDir::isAbsolutePath(folder) ? folder : QStandardPaths::writableLocation(usual)) + u'/' + QStringLiteral(PROGRAM_NAME);
+}
+
 QString configFolder()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u'/' + QStringLiteral(PROGRAM_NAME);
+    return place("XDG_CONFIG_HOME", QStandardPaths::GenericConfigLocation);
+}
+
+QString dataFolder()
+{
+    return place("XDG_DATA_HOME", QStandardPaths::GenericDataLocation);
 }
 
 QString settingsFile()

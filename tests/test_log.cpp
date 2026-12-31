@@ -281,7 +281,7 @@ private slots:
             window.show();
             QTRY_VERIFY(window.model()->repos()[0]->hasState());
             for (QPushButton *button : window.findChildren<QPushButton *>()) {
-                if (button->text() == "Log"_L1) {
+                if (button->accessibleName() == "Log"_L1) {
                     button->click();
                 }
             }

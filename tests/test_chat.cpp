@@ -75,6 +75,11 @@ class TestChat : public QObject
         }
         return nullptr;
     }
+    static bool isAsked(const ChatPage &page) // The question is there a moment before it can be seen
+    {
+        const auto *question = page.findChild<ChatQuestion *>();
+        return question && question->isVisible();
+    }
 
 private slots:
     void initTestCase()
@@ -362,7 +367,7 @@ private slots:
         QVERIFY(input->toPlainText().isEmpty());
 
         // The question has the change, and typing does not answer it
-        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        QTRY_VERIFY(isAsked(page));
         auto *question = page.findChild<ChatQuestion *>();
         QVERIFY(question->findChild<DiffView *>());
         QVERIFY(input->hasFocus());
@@ -386,7 +391,7 @@ private slots:
 
         // A form
         QVERIFY(page.send(u"ask"_s));
-        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        QTRY_VERIFY(isAsked(page));
         question = page.findChild<ChatQuestion *>();
         findWith<QRadioButton>(question, u"Blue"_s)->click();
         question->findChild<QLineEdit *>()->setText(u" or not"_s);
@@ -397,14 +402,14 @@ private slots:
         // Without fields it is only yes or no
         QTRY_VERIFY(!page.findChild<ChatQuestion *>());
         QVERIFY(page.send(u"confirm"_s));
-        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        QTRY_VERIFY(isAsked(page));
         findWith<QPushButton>(page.findChild<ChatQuestion *>(), u"Yes"_s)->click();
         QTRY_COMPARE(lastText(*page.chat()), u"accept"_s);
 
         // What is not a number is not sent as one
         QTRY_VERIFY(!page.findChild<ChatQuestion *>());
         QVERIFY(page.send(u"number"_s));
-        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        QTRY_VERIFY(isAsked(page));
         question = page.findChild<ChatQuestion *>();
         question->findChild<QLineEdit *>()->setText(u"about 5"_s);
         findWith<QPushButton>(question, u"Answer"_s)->click();
@@ -417,7 +422,7 @@ private slots:
         // The question for a command has everything that is allowed with it
         QTRY_VERIFY(!page.findChild<ChatQuestion *>());
         QVERIFY(page.send(u"command"_s));
-        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        QTRY_VERIFY(isAsked(page));
         question = page.findChild<ChatQuestion *>();
         QStringList shown;
         for (const ChatText *part : question->findChildren<ChatText *>()) {
@@ -512,7 +517,7 @@ private slots:
         page.start();
         QTRY_COMPARE(page.chat()->state(), AgentChat::Idle);
         QVERIFY(page.send(u"hidden"_s));
-        QTRY_VERIFY(page.findChild<ChatQuestion *>());
+        QTRY_VERIFY(isAsked(page));
         const auto *text = page.findChild<ChatQuestion *>()->findChild<ChatText *>(u"output"_s);
         QVERIFY(text && text->toPlainText().contains("<!-- deletes all --> text [link](http://a.example \"title\")"_L1));
         QTRY_VERIFY(findWith<QLabel>(&page, u"asks you"_s));

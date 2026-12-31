@@ -184,7 +184,7 @@ private slots:
         window.show();
         Repo *first = window.addRepo(a.path);
         Repo *second = window.addRepo(b.path);
-        QTRY_VERIFY(first->watchedFolders() > 1 && second->watchedFolders() > 1);
+        QTRY_VERIFY(first->hasState() && second->hasState() && (!isWatched || (first->watchedFolders() > 1 && second->watchedFolders() > 1)));
         QTest::qWait(500);
         auto *view = window.findChild<DiffView *>();
         auto *tree = window.findChild<QTreeView *>();
@@ -192,10 +192,10 @@ private slots:
 
         // It goes to what is written
         a.write(u"file1.txt"_s, "one\n");
-        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"one"_s), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"one"_s), soonMs);
         QCOMPARE(selected(window), u"file1.txt"_s);
         b.write(u"file2.txt"_s, "two\n");
-        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"two"_s), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"two"_s), soonMs);
         QCOMPARE(selected(window), u"file2.txt"_s);
         QVERIFY(window.follow());
 
@@ -208,19 +208,19 @@ private slots:
         QVERIFY(top > 0);
         a.write(u"file3.txt"_s, "three\n");
         b.write(u"file2.txt"_s, "two\ntwo\n");
-        QTRY_COMPARE_WITH_TIMEOUT(second->file(u"file2.txt"_s)->added, 2, 2000);
-        QTRY_VERIFY_WITH_TIMEOUT(first->file(u"file3.txt"_s), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(second->file(u"file2.txt"_s)->added, 2, soonMs);
+        QTRY_VERIFY_WITH_TIMEOUT(first->file(u"file3.txt"_s), soonMs);
         QTest::qWait(1700);
         QCOMPARE(selected(window), u"file2.txt"_s);
         QCOMPARE(view->verticalScrollBar()->value(), top);
 
         // The selected file has no changes any more, which must not select another one
         b.git({"checkout", "file2.txt"});
-        QTRY_VERIFY_WITH_TIMEOUT(!second->file(u"file2.txt"_s), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!second->file(u"file2.txt"_s), soonMs);
         QTRY_COMPARE(shown(window), QString());
         QCOMPARE(selected(window), QString());
         b.write(u"file2.txt"_s, "again\n");
-        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"again"_s), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"again"_s), soonMs);
         QCOMPARE(selected(window), u"file2.txt"_s);
 
         // The same with a selection
@@ -230,7 +230,7 @@ private slots:
         tree->scrollTo(index);
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, tree->visualRect(index).center());
         QVERIFY(!window.follow());
-        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"one"_s), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"one"_s), soonMs);
 
         // All changes, where it goes to the right place
         window.showChanges(first, QString());
@@ -238,10 +238,10 @@ private slots:
         for (int i = 10; i < 30; i++) {
             a.write(u"file%1.txt"_s.arg(i), "other\n");
         }
-        QTRY_COMPARE_WITH_TIMEOUT(first->state().fileCount, 22, 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(first->state().fileCount, 22, soonMs);
         QTest::qWait(1700);
         a.write(u"file25.txt"_s, "here\n");
-        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"here"_s), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(window).contains(u"here"_s), soonMs);
         QVERIFY(selected(window) == u"first"_s);
         QVERIFY(view->verticalScrollBar()->value() > 1000);
         QCOMPARE(view->findFile(u"file1.txt"_s), 0);
@@ -313,7 +313,7 @@ private slots:
         QTRY_COMPARE(view->lines().size(), 301);
         QVERIFY(view->lines()[100].changed && !view->lines()[101].changed);
         a.write(u"src/a.cpp"_s, numbered(1, 100) + "new\nnewer\n" + numbered(101, 300));
-        QTRY_COMPARE_WITH_TIMEOUT(view->lines().size(), 302, 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(view->lines().size(), 302, soonMs);
 
         // A commit
         a.commit("Another");
@@ -746,9 +746,17 @@ private slots:
     {
         struct Counter : QObject {
             QHash<QObject *, int> times;
+            QStringList tooOften;
             bool eventFilter(QObject *object, QEvent *event) override
             {
-                times[object] += event->type() == QEvent::StyleChange;
+#ifdef Q_OS_MACOS
+                const int most = qobject_cast<QMenu *>(object) ? 6 : 3; // Qt gives it to them more often there
+#else
+                const int most = 3;
+#endif
+                if (event->type() == QEvent::StyleChange && ++times[object] > most) {
+                    tooOften.append(QLatin1StringView(object->metaObject()->className()) + u' ' + object->objectName());
+                }
                 return false;
             }
         } counter;
@@ -762,7 +770,7 @@ private slots:
         applyZoom(1);
         qApp->removeEventFilter(&counter);
         QVERIFY(counter.times.size() > 200);
-        QVERIFY(*std::max_element(counter.times.cbegin(), counter.times.cend()) <= 3);
+        QVERIFY2(counter.tooOften.isEmpty(), qPrintable(counter.tooOften.join(u", "_s)));
         QMenu menu;
         menu.addAction(u"One"_s);
         menu.ensurePolished();
@@ -1906,10 +1914,16 @@ private slots:
             QCOMPARE(log->icon().isNull(), logText);
             QTRY_VERIFY(log->parentWidget()->parentWidget()->width() >= log->parentWidget()->parentWidget()->layout()->minimumSize().width());
         };
-        check(420, true, false);
         check(700, true, true);
+        int width = 700; // Where the last button has no room for its text any more, which depends on the font
+        while (width > 1 && !agents->text().isEmpty()) {
+            width -= 10;
+            splitter->setSizes({width, 1200 - width});
+            QTest::qWait(1);
+        }
+        check(width, true, false);
         check(1, false, false);
-        QVERIFY(splitter->sizes()[0] < 390);
+        QVERIFY(splitter->sizes()[0] < width);
         check(700, true, true);
     }
 

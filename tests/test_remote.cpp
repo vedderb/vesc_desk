@@ -25,6 +25,7 @@
 #include "loadpanel.h"
 #include "mainwindow.h"
 #include "nearby.h"
+#include "processes.h"
 #include "remotehost.h"
 #include "remotetab.h"
 #include "tabbar.h"
@@ -144,7 +145,7 @@ private slots:
         QVERIFY(!work.isAnnounced() && other.computers().isEmpty());
         work.setAnnounced(true);
         QTRY_COMPARE(other.computers().size(), 1);
-        QCOMPARE(other.computers()[0].name, QSysInfo::machineHostName());
+        QCOMPARE(other.computers()[0].name, QSysInfo::machineHostName().left(40));
         QVERIFY(other.computers()[0].address.endsWith("@127.0.0.1"_L1));
         QVERIFY(!other.computers()[0].address.startsWith(u'@'));
 
@@ -181,6 +182,9 @@ private slots:
     // It is off until the user turns it on, and goes off with the switch for other computers
     void nearbyAtHome()
     {
+        if (!RemoteHost::isPossible()) {
+            QSKIP("Other computers can not open this one on this system");
+        }
         auto button = [this](const QString &text) {
             const QList<QPushButton *> all = mMain->findChildren<QPushButton *>();
             const auto found = std::find_if(all.cbegin(), all.cend(), [&](const QPushButton *one) { return one->text() == text; });
@@ -256,8 +260,8 @@ private slots:
         }
         QFile pid(mDir.path() + u"/pid"_s);
         QVERIFY(pid.open(QIODevice::ReadOnly));
-        const QString process = u"/proc/%1/cmdline"_s.arg(QString::fromUtf8(pid.readAll()).trimmed());
-        QTRY_VERIFY([&]() { QFile file(process); return !file.open(QIODevice::ReadOnly) || file.readAll().isEmpty(); }()); // Gone, or nobody took its result yet
+        const qint64 process = pid.readAll().trimmed().toLongLong();
+        QTRY_VERIFY(processes::arguments(process).isEmpty()); // Gone, or nobody took its result yet
 
         // The buttons
         setSsh();
@@ -314,6 +318,9 @@ private slots:
         QVERIFY(log.open(QIODevice::ReadOnly));
         QVERIFY(log.readAll().contains("-p 2222 -- ben@desk exec ~/.local/share/vesc_desk/vesc_desk link\n"));
 
+        if (!RemoteHost::isPossible()) { // There is no switch for it, but the rest works for the tests
+            mMain->host()->setAllowed(true);
+        }
         for (QCheckBox *box : mMain->findChildren<QCheckBox *>()) {
             if (box->text() == "Other computers"_L1) {
                 box->click();
@@ -371,7 +378,7 @@ private slots:
     // A program that asks for the place of the cursor gets one answer and not two
     void answersOnce()
     {
-        type(mTab->current(), u"stty raw -echo; printf '\\033[6n'; sleep 0.5; dd bs=100 count=1 2>/dev/null | wc -c; stty sane"_s);
+        type(mTab->current(), u"stty raw -echo; printf '\\033[6n'; sleep 0.5; dd bs=100 count=1 2>/dev/null | wc -c | tr -d ' '; stty sane"_s);
         QTRY_VERIFY(has(here(), u"6"_s) || has(here(), u"7"_s)); // Such as ESC[12;1R
         QTRY_COMPARE(shown(mTab->current()), shown(here()));
     }
@@ -424,6 +431,9 @@ private slots:
         QCOMPARE(details.programs[1].name, u"make (all) x"_s);
         QCOMPARE(details.programs[0].memory, 20 * details.programs[1].memory);
 
+#ifndef Q_OS_LINUX
+        QSKIP("The load of the computer is only known on Linux");
+#endif
         QTRY_VERIFY_WITH_TIMEOUT(!mTab->icon().isNull(), 8000);
 
         // The panel below the button, which changes while it is open

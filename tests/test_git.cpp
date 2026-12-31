@@ -331,6 +331,9 @@ private slots:
 
     void modeLinkAndEmpty()
     {
+#ifdef Q_OS_WIN
+        QSKIP("Files have no modes and links there");
+#endif
         TempRepo repo;
         repo.write(u"run.sh"_s, "a\n");
         repo.commit();
@@ -350,18 +353,23 @@ private slots:
     // One line of the diff must be one line of the text, whatever is in it
     void strangeLines()
     {
+#ifdef Q_OS_WIN // Which does not allow the others
+        const QString tab = u"name with space.txt"_s, before = u"'å'.txt"_s, after = u"'ö'.txt"_s;
+#else
+        const QString tab = u"name\twith \"tab\".txt"_s, before = u"\"å\".txt"_s, after = u"\"ö\\.txt"_s;
+#endif
         TempRepo repo;
         repo.write(u"a.txt"_s, "-- a\n++ b\n");
         repo.write(u"crlf.txt"_s, "a\r\nb\r\n");
-        repo.write(u"name\twith \"tab\".txt"_s, "a\n");
+        repo.write(tab, "a\n");
         repo.write(u"å.txt"_s, "a\n");
-        repo.write(u"\"å\".txt"_s, numbered(1, 50));
+        repo.write(before, numbered(1, 50));
         repo.commit();
         repo.write(u"å.txt"_s, "b\n");
-        repo.git({"mv", "\"å\".txt", "\"ö\\.txt"});
+        repo.git({"mv", before.toUtf8(), after.toUtf8()});
         repo.write(u"a.txt"_s, "a\rb\fc\xe2\x80\xa8" "d\xff\n@@ -1 +1 @@\ndiff --git a/x b/x\n");
         repo.write(u"crlf.txt"_s, "a\r\nc\r\n");
-        repo.write(u"name\twith \"tab\".txt"_s, "b\n");
+        repo.write(tab, "b\n");
         RepoState state = read(repo);
         QStringList lines = text(diff(repo, state, u"a.txt"_s));
         QCOMPARE(lines.size(), 6);
@@ -370,10 +378,10 @@ private slots:
         QCOMPARE(lines[3], u"+a␍b␌c\ufffdd\ufffd"_s);
         QCOMPARE(lines[5], u"+diff --git a/x b/x"_s);
         QCOMPARE(text(diff(repo, state, u"crlf.txt"_s)).mid(1), QStringList({u" a"_s, u"-b"_s, u"+c"_s}));
-        QCOMPARE(text(diff(repo, state, u"name\twith \"tab\".txt"_s)).mid(1), QStringList({u"-a"_s, u"+b"_s}));
+        QCOMPARE(text(diff(repo, state, tab)).mid(1), QStringList({u"-a"_s, u"+b"_s}));
 
         QCOMPARE(text(diff(repo, state, u"å.txt"_s)).mid(1), QStringList({u"-a"_s, u"+b"_s}));
-        QCOMPARE(text(diff(repo, state, u"\"ö\\.txt"_s)), QStringList({u"iRenamed from \"å\".txt"_s}));
+        QCOMPARE(text(diff(repo, state, after)), QStringList({u"iRenamed from "_s + before}));
 
         repo.write(u"crlf.txt"_s, "a\nb\r\n");
         QCOMPARE(text(diff(repo, read(repo), u"crlf.txt"_s)).mid(1), QStringList({u"-a␍"_s, u"+a"_s, u" b"_s}));
@@ -422,6 +430,9 @@ private slots:
     // The name is one line in all of the lists
     void nameWithLines()
     {
+#ifdef Q_OS_WIN
+        QSKIP("No name can have that there");
+#endif
         TempRepo repo;
         repo.commit("Start");
         const QString name = u"one\ntwo.txt"_s;
@@ -591,6 +602,9 @@ private slots:
     // Names that are not UTF-8, and times that are not here yet
     void strangeFiles()
     {
+#ifdef Q_OS_MACOS
+        QSKIP("All names are UTF-8 there");
+#endif
         TempRepo repo;
         repo.write(u"a.txt"_s, "a\n");
         repo.commit();
@@ -609,7 +623,9 @@ private slots:
         reader.read(repo.path, Compare{true}, state);
         const Diff diff = readDiff({repo.path, state.against, state.files, true});
         QProcess::execute(u"sh"_s, {u"-c"_s, u"rm \"$1\"/caf*"_s, u"sh"_s, repo.path}); // Qt can not, so the folder would stay
+#ifndef Q_OS_WIN // Where all names are Unicode
         QVERIFY(!text(diff).filter(u"not UTF-8"_s).isEmpty());
+#endif
         QVERIFY(text(diff).contains(u"+ab"_s));
     }
 
@@ -629,7 +645,7 @@ private slots:
             QDirIterator it(repo.path, QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot,
                             QDirIterator::Subdirectories);
             while (it.hasNext()) {
-                QFileInfo info = it.nextFileInfo();
+                const QFileInfo info(it.next()); // The folder can have older times of it on Windows
                 list.append(info.filePath() + u' ' + QString::number(info.lastModified().toMSecsSinceEpoch()) + u' '
                             + QString::number(info.metadataChangeTime().toMSecsSinceEpoch()));
             }

@@ -20,6 +20,7 @@
 #include "tools.h"
 #include "agentclient.h"
 #include "codingagents.h"
+#include "config.h"
 #include "xpra.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -131,7 +132,7 @@ Agent agent(const QString &id)
 
 QString adapterFolder()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/vesc_desk/agents"_s;
+    return dataFolder() + u"/agents"_s;
 }
 
 // The archives can be unpacked there with a folder for each version

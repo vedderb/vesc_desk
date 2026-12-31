@@ -26,6 +26,14 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+// Changes are seen at once on Linux, where folders are watched. On other systems the program looks every few seconds.
+#ifdef Q_OS_LINUX
+constexpr bool isWatched = true;
+#else
+constexpr bool isWatched = false;
+#endif
+constexpr int soonMs = isWatched ? 2000 : 12000;
+
 // A repository in a temporary folder
 class TempRepo
 {

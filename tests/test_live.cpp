@@ -33,7 +33,7 @@ private:
 
     static void waitUntilWatched(Repo &repo)
     {
-        QTRY_VERIFY(repo.watchedFolders() > 1);
+        QTRY_VERIFY(repo.hasState() && (repo.watchedFolders() > 1 || !isWatched));
         QTest::qWait(500);
     }
 
@@ -48,33 +48,33 @@ private slots:
         QString newest;
         connect(&repo, &Repo::updated, this, [&](Repo *, const QSet<QString> &, const QString &file) { newest = file; });
         waitUntilWatched(repo);
-        QVERIFY(repo.watchesAll());
+        QCOMPARE(repo.watchesAll(), isWatched);
         QCOMPARE(repo.state().fileCount, 0);
 
         temp.write(u"src/a.txt"_s, "b\n"); // Written in place
-        QTRY_COMPARE_WITH_TIMEOUT(newest, u"src/a.txt"_s, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(newest, u"src/a.txt"_s, soonMs);
 
         temp.write(u"src/deep/er/new.txt"_s, "b\n"); // In folders that were just made
-        QTRY_COMPARE_WITH_TIMEOUT(newest, u"src/deep/er/new.txt"_s, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(newest, u"src/deep/er/new.txt"_s, soonMs);
         QTest::qWait(500);
         temp.write(u"src/deep/er/new.txt"_s, "c\nd\n");
-        QTRY_COMPARE_WITH_TIMEOUT(repo.file(u"src/deep/er/new.txt"_s)->added, 2, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.file(u"src/deep/er/new.txt"_s)->added, 2, soonMs);
 
         QFile::remove(temp.path + u"/src/a.txt"_s);
-        QTRY_COMPARE_WITH_TIMEOUT(repo.file(u"src/a.txt"_s)->status, 'D', 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.file(u"src/a.txt"_s)->status, 'D', soonMs);
         QCOMPARE(newest, u"src/a.txt"_s);
 
         QVERIFY(QDir().rename(temp.path + u"/src/deep"_s, temp.path + u"/moved"_s));
-        QTRY_VERIFY_WITH_TIMEOUT(repo.file(u"moved/er/new.txt"_s), 1500);
+        QTRY_VERIFY_WITH_TIMEOUT(repo.file(u"moved/er/new.txt"_s), soonMs);
         QVERIFY(!repo.file(u"src/deep/er/new.txt"_s));
         QTest::qWait(500);
         temp.write(u"moved/er/new.txt"_s, "1\n2\n3\n");
-        QTRY_COMPARE_WITH_TIMEOUT(repo.file(u"moved/er/new.txt"_s)->added, 3, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.file(u"moved/er/new.txt"_s)->added, 3, soonMs);
 
         temp.commit(); // Also by a commit
-        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 0, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 0, soonMs);
         temp.git({"checkout", "-q", "-b", "other"});
-        QTRY_COMPARE_WITH_TIMEOUT(repo.state().branch, u"other"_s, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.state().branch, u"other"_s, soonMs);
 
         // What is ignored is not watched
         const int count = repo.watchedFolders();
@@ -97,8 +97,8 @@ private slots:
             temp.write(u"src/%1.txt"_s.arg(i), "a\n");
             QTest::qWait(5);
         }
-        QVERIFY2(spy.size() >= 2 && spy.size() < 12, qPrintable(QString::number(spy.size())));
-        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 200, 1500);
+        QVERIFY2((spy.size() >= 2 || !isWatched) && spy.size() < 12, qPrintable(QString::number(spy.size())));
+        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 200, soonMs);
     }
 
     void committedInSteps()
@@ -108,14 +108,13 @@ private slots:
         temp.commit();
         temp.git({"checkout", "-q", "-b", "work"});
         Repo repo(temp.path, Compare(), &mPool);
-        QTRY_VERIFY(repo.watchedFolders() > 1);
-        QTest::qWait(300);
+        waitUntilWatched(repo);
         temp.write(u"b.txt"_s, "a\n");
-        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 1, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 1, soonMs);
         temp.commit();
-        QTRY_COMPARE_WITH_TIMEOUT(repo.file(u"b.txt"_s)->status, 'A', 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.file(u"b.txt"_s)->status, 'A', soonMs);
         repo.setCompare({false});
-        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 0, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 0, soonMs);
     }
 
     void removedWorktree()
@@ -128,17 +127,17 @@ private slots:
         Repo repo(path, Compare(), &mPool);
         waitUntilWatched(repo);
         temp.git({"worktree", "remove", "--force", "../tree"});
-        QTRY_VERIFY_WITH_TIMEOUT(repo.state().missing, 2500);
+        QTRY_VERIFY_WITH_TIMEOUT(repo.state().missing, soonMs);
         QCOMPARE(repo.state().fileCount, 0);
 
         temp.git({"worktree", "add", "-q", "../tree", "work"});
-        QTRY_VERIFY_WITH_TIMEOUT(!repo.state().missing, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!repo.state().missing, 12000); // A folder that is gone is not watched
         waitUntilWatched(repo);
         QFile file(path + u"/a.txt"_s);
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write("b\n");
         file.close();
-        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 1, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 1, soonMs);
     }
 
     void paused()
@@ -153,7 +152,7 @@ private slots:
         QTest::qWait(600);
         QCOMPARE(repo.state().fileCount, 0);
         repo.setPaused(false);
-        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 1, 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.state().fileCount, 1, soonMs);
     }
 
     void goneBeforeItIsDone()

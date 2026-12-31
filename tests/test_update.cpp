@@ -320,7 +320,7 @@ private slots:
         QCOMPARE(ended[0][0].toString(), QString());
         QCOMPARE(content(older), content(newer));
         QCOMPARE(asked, QStringList{u"new.AppImage"_s});
-        QCOMPARE(button->text(), u"Restart"_s);
+        QTRY_COMPARE(button->text(), u"Restart"_s);
         button->click();
         QCOMPARE(restart.count(), 1);
         QVERIFY(check() && !updater->hasNewer()); // It is here already

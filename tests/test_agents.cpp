@@ -57,6 +57,7 @@ private:
     QString mSettings;
     QString mTree;
 
+    static QString lines(const QByteArray &output) { return QString::fromUtf8(output).replace("\r\n"_L1, "\n"_L1); } // As they are on Windows
     // The window is in this process, so it has to go on while the command runs
     Output shell(const QString &commandLine, const QProcessEnvironment &env = QProcessEnvironment::systemEnvironment())
     {
@@ -65,8 +66,7 @@ private:
         process.setProcessEnvironment(env);
         process.start(u"sh"_s, {u"-c"_s, commandLine});
         [&]() { QTRY_COMPARE_WITH_TIMEOUT(process.state(), QProcess::NotRunning, 10000); }();
-        return {process.exitCode(), QString::fromUtf8(process.readAllStandardOutput()),
-                QString::fromUtf8(process.readAllStandardError())};
+        return {process.exitCode(), lines(process.readAllStandardOutput()), lines(process.readAllStandardError())};
     }
     QString program(const QString &command) const
     {
@@ -158,11 +158,12 @@ private slots:
         QCOMPARE(shell(program(u"clear"_s)).code, 0);
 
         // What is wrong is said, and what is right is shown anyway
-        output = shell(program(u"show nothing.txt src/net.cpp:9999 /dev/null other.txt --commit nope other.txt"_s));
+        mRepo->write(u"../outside.txt"_s, "");
+        output = shell(program(u"show nothing.txt src/net.cpp:9999 ../outside.txt other.txt --commit nope other.txt"_s));
         QCOMPARE(output.code, 1);
         QVERIFY(output.err.contains(u"nothing.txt does not exist"_s));
         QVERIFY(output.err.contains(u"net.cpp only has 301 lines"_s));
-        QVERIFY(output.err.contains(u"/dev/null is not in a git repository"_s));
+        QVERIFY(output.err.contains(u"outside.txt is not in a git repository"_s));
         QVERIFY(output.err.contains(u"nope is not a commit"_s));
         QTRY_COMPARE(shown(), u"other"_s);
         QCOMPARE(shell(program(u"show --note x"_s)).code, 1);
@@ -259,7 +260,9 @@ private slots:
         QCOMPARE(output.err, QString());
         const QString name = output.out.section(u'\n', 0, 0);
         const QImage image(name);
+#ifndef Q_OS_WIN // The temporary folder of the user is closed for others there
         QCOMPARE(QFile::permissions(name) & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+#endif
         QVERIFY(QFile::remove(name));
         QCOMPARE(image.size(), (QSizeF(mMain->size()) * mMain->devicePixelRatioF()).toSize());
         QCOMPARE(image.pixelColor(image.rect().center() + QPoint(20, 20)), QColor(0xff, 0, 0xff));
@@ -352,7 +355,7 @@ private slots:
         ask.findChildren<QPushButton *>().first()->click();
         QTRY_COMPARE(waiting.state(), QProcess::NotRunning);
         QCOMPARE(waiting.exitCode(), 0);
-        const QString got = QString::fromUtf8(waiting.readAllStandardOutput());
+        const QString got = lines(waiting.readAllStandardOutput());
         QVERIFY(got.startsWith(u"And å now?\n\nThis is about"_s));
         QVERIFY(mWindow->agents()->waiting().isEmpty());
 
@@ -583,12 +586,14 @@ private slots:
         QVERIFY(output.err.contains(u"No tab with the ID nothere is open"_s));
         QCOMPARE(QFile::permissions(socketPath()) & 0x0077, QFile::Permissions());
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+#ifdef Q_OS_UNIX
         if (!QFileInfo(u"/proc/1/fd"_s).isReadable()) { // Root can read everything
             env.insert(u"XDG_RUNTIME_DIR"_s, u"/proc/1/fd"_s);
             output = shell(program(u"status"_s), env);
             QCOMPARE(output.code, 1);
             QVERIFY2(output.err.contains(u"sandbox"_s), qPrintable(output.err));
         }
+#endif
 
         // Without a display too
         env = QProcessEnvironment::systemEnvironment();

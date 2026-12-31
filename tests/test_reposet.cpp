@@ -68,7 +68,7 @@ private slots:
         QCOMPARE(set.repos[1].path, dir.filePath(u"with space (1)"_s));
         QCOMPARE(set.repos[1].about, u"The program"_s);
         QCOMPARE(set.repos[2].about, u"These pages"_s);
-        QCOMPARE(set.repos[3].path, u"/abs/a b"_s);
+        QCOMPARE(set.repos[3].path, QDir(dir.path()).absoluteFilePath(u"/abs/a b"_s)); // With the drive on Windows
         QVERIFY(readRepoSet(dir.filePath(u"none.md"_s)).repos.isEmpty());
     }
 

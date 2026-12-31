@@ -53,6 +53,7 @@ public:
     void setFixedCells(QSize cells);
     void setIsCopy() { mIsCopy = true; } // Of one in another window, which gives the program the answers that it asks for
     QString text() const; // All of it, with what scrolled away
+    bool isUpToDate() const { return !mFrameTimer.isActive() && !mSizeTimer.isActive(); } // For the tests, as it is drawn a bit later
     QString selectedText() const;
     void copy() const;
     void reset(); // When a program left it in a strange state

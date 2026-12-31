@@ -40,6 +40,7 @@
 #include <QThreadPool>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <csignal>
 
 using namespace Qt::StringLiterals;
 
@@ -62,8 +63,9 @@ private:
         }
         void receive(const QByteArray &bytes)
         {
+            QTRY_VERIFY(terminal.isUpToDate()); // It has its size
             terminal.receive(bytes);
-            QTest::qWait(20);
+            QTRY_VERIFY(terminal.isUpToDate());
         }
         QStringList lines() const
         {
@@ -124,7 +126,7 @@ private slots:
             screen.terminal.resize(width, 300);
             screen.receive(bytes);
             if (!shown.isEmpty()) {
-                QCOMPARE(screen.lines(), QStringList(shown));
+                QVERIFY2(screen.lines() == QStringList(shown), qPrintable(screen.lines().join(u'|')));
             }
             Terminal other;
             other.resize(width, 300);
@@ -505,7 +507,9 @@ private slots:
             if (!other.terminal.restore(saved)) {
                 return u"not restored"_s;
             }
-            QTest::qWait(20);
+            if (!QTest::qWaitFor([&]() { return other.terminal.isUpToDate(); })) {
+                return u"not drawn"_s;
+            }
             auto picture = [](Screen &screen) {
                 screen.terminal.activateWindow(); // The cursor looks different without the keyboard
                 screen.terminal.setFocus();
@@ -520,7 +524,9 @@ private slots:
             for (Screen *screen : {&one, &other}) {
                 screen->receive("next\x1b[5n\r\n");
                 screen->terminal.resize(440, 260);
-                QTest::qWait(100);
+                if (!QTest::qWaitFor([&]() { return screen->terminal.isUpToDate(); })) {
+                    return u"not drawn"_s;
+                }
             }
             return before != after ? u"looks different"_s : one.terminal.text() != other.terminal.text() ? u"then: "_s + other.terminal.text()
                  : one.press(Qt::Key_Up) != other.press(Qt::Key_Up) ? u"keys"_s : QString();
@@ -604,11 +610,11 @@ private slots:
             QVERIFY(first.start(dir.path(), {77, 11}, {u"/bin/sh"_s}));
             kept = first.release();
             process = kept.process;
-            QVERIFY(QFileInfo::exists(u"/proc/%1"_s.arg(process)));
+            QCOMPARE(kill(pid_t(process), 0), 0);
             Shell second;
             second.takeOver(kept);
         }
-        QVERIFY(!QFileInfo::exists(u"/proc/%1"_s.arg(process)));
+        QVERIFY(kill(pid_t(process), 0) != 0); // It is gone
     }
 
     void shell()
@@ -620,7 +626,7 @@ private slots:
         QSignalSpy ended(&shell, &Shell::ended);
         QVERIFY(shell.start(dir.path(), {77, 11}, {u"/bin/sh"_s}));
         shell.write("stty size; echo $TERM\r");
-        QTRY_VERIFY(received.contains("11 77") && received.contains("xterm-256color\r\n"));
+        QTRY_VERIFY2(received.contains("11 77") && received.contains("xterm-256color\r\n"), received.constData());
         QTRY_VERIFY(shell.isInFront());
         QCOMPARE(shell.running(), QString());
         QCOMPARE(QFileInfo(shell.folder()).canonicalFilePath(), QFileInfo(dir.path()).canonicalFilePath());

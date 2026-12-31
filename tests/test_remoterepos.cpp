@@ -354,16 +354,13 @@ private slots:
     {
         act(there());
         QTest::qWait(300);
-        QFile file(mDir.path() + u"/pid"_s);
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        const QString pid = QString::fromUtf8(file.readAll()).trimmed();
-        QProcess::execute(u"kill"_s, {u"-STOP"_s, pid});
+        freeze();
         QList<Comment> comments = there()->viewer()->comments();
         comments.append({{there()->model()->repos()[0], u"src/long.cpp"_s, false, QString(), 9, 9}, u"line 9"_s, u"Meanwhile"_s});
         there()->viewer()->setComments(comments);
         emit there()->viewer()->commentsChanged();
         QTest::qWait(300);
-        QProcess::execute(u"kill"_s, {u"-KILL"_s, pid});
+        cutFrozen();
         QTRY_VERIFY(!mTab->isConnected());
         QVERIFY(!there()->isEnabled());
         QTRY_VERIFY(there()->isEnabled());

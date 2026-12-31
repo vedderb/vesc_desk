@@ -55,8 +55,10 @@ protected:
         qputenv("PS1", "$ ");
         QDir(mDir.path()).mkpath(u"bin"_s);
         setPath(mDir.path());
+        // The link is not started directly, as Qt is not told on macOS that a program ended which was frozen before
         QFile ssh(mDir.path() + u"/bin/ssh"_s);
-        return ssh.open(QIODevice::WriteOnly) && ssh.write("#!/bin/sh\necho $$ > " + mDir.path().toUtf8() + "/pid\nexec " PROGRAM " link\n") > 0
+        return ssh.open(QIODevice::WriteOnly)
+               && ssh.write("#!/bin/sh\nsh -c 'echo $$ > " + mDir.path().toUtf8() + "/pid; exec " PROGRAM " link'\nexit $?\n") > 0
                && ssh.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     }
     void openHere(const QStringList &folders)

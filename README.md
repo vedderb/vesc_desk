@@ -541,8 +541,8 @@ conversations with agents and logins are not in it, only the names of where they
 
 ### Where it is
 
-The folder is `~/.config/vesc_desk/` on Linux (or in `$XDG_CONFIG_HOME`), `~/Library/Preferences/vesc_desk/` on macOS and
-`%LOCALAPPDATA%\vesc_desk\` on Windows.
+The folder is `~/.config/vesc_desk/` on Linux, `~/Library/Preferences/vesc_desk/` on macOS and `%LOCALAPPDATA%\vesc_desk\` on
+Windows. When `XDG_CONFIG_HOME` is set, it is `$XDG_CONFIG_HOME/vesc_desk/` on all of them.
 
 | In that folder | What it has |
 |---|---|
