@@ -18,8 +18,50 @@ agents work in them.
 
 It never stages, commits or fetches anything. In your folders it only writes the Markdown and the repository sets that you save.
 
+**Where all of this is saved, and how it moves**, is in [State and data](#state-and-data).
+
 RepoWatch is new and mostly used on Linux. There are packages for Windows and macOS too, but without terminals and chats on
 Windows, and hardly tested. Please open an issue when something does not work.
+
+## How it was made
+
+Almost all of this was written by agents, and I have not reviewed much of the code. In that way it is an experiment for me: I decide what it
+does and how it works, use it for my own work, and see how far that goes. It has many tests, but do not take it as code that I stand behind line by
+line. Think about that before you let [another computer](#another-computer) use it, or trust it with something important.
+
+That is different from the [VESC firmware](https://github.com/vedderb/bldc) and [VESC Tool](https://github.com/vedderb/vesc_tool). I will
+probably use agents a lot there too, but in those it matters much more to me that I understand the code. [The rules](agents/AGENTS.md)
+here are mainly for them. RepoWatch follows them as well, but it is built around agents, and I count on those to maintain it for now.
+
+It is also not that important. I have not spent much time on it, and as fast as software changes now I expect it to be obsolete relatively
+soon. What should last is around it: the rules, the way of working, and the files that it [leaves with
+you](#state-and-data).
+
+## Why it is like this
+
+This is mainly a tool for me, to adapt my way of working to using agents.
+
+- **I want to see exactly what is changed**, also when changes happen across many files and repositories. Many of the functions come
+  from my particular way of working: I start on something, realize that it depends on other things, go and do those, and then return to
+  the first. The first repository then often has a set of older files and a set of newer files. That is why there are tools to put older
+  files away, to leave out files that are not checked in, and so on.
+- **I am often not at the computer that does the work.** It is connected to the PCBs and the hardware that I work on, and I start a task
+  with agents that takes a long or unknown time. I can not move or disconnect that computer then. So I made it possible to connect to it
+  from my laptop. I can go and do something else, look at the work now and then, and take the decisions that the agents need from me to
+  go on with the longer tasks. To take them I often have to run VESC Tool and terminal commands on that computer, which is why RepoWatch
+  makes it easy to run terminals and programs with windows on the other computer.
+- **I often change screens and sitting positions** when I work like that. Therefore all text can be resized quickly while everything is
+  open. It is the same with programs from the other computer, which can be started for another text size and screen resolution. There is
+  less emphasis on getting the sizes perfect from the start, and more on being able to adapt them quickly.
+- **I find things that bother me all the time**, and change them while I use RepoWatch. So it is central that it can save the state of
+  the entire application and its tasks, be fixed, and be restarted to get back to where I was, with the new work in it. That includes not
+  restarting the terminals. It is also why RepoWatch on the other computer can be updated with the latest AppImage from the
+  connection itself, and goes on from there.
+- **I want to get going quickly on a new computer**, with the way that I work. That is why the rules that I give to agents are here
+  too, see [A new computer](#a-new-computer).
+- **The agent is a part that can be replaced.** RepoWatch uses all that Claude Code can do, as that is what I work with, and holds nothing
+  back to suit others. But what I have, what I know and how I work is in plain files that I own, and does not depend on what a company
+  decides next. See [Another agent](#another-agent).
 
 ## Get it
 
@@ -54,6 +96,19 @@ for each one that is missing. **In a Terminal** writes it in a terminal, where i
 terminal. It opens a page in the browser, or shows the address of it, which you can open on any computer. When the page gives you a code,
 paste that in the terminal. The login is kept by Claude Code and is the same for the terminals and the chat. For Codex it is `codex login`.
 RepoWatch does not see your login.
+
+### A new computer
+
+1. Get the package and start it, as above.
+2. Open **Install and Log In**, which has a command for all that is missing.
+3. Get this repository and run `agents/setup.sh` in it, with the name of the agent when it is not Claude Code. Then it follows the same rules
+   as mine: `agents/AGENTS.md` is about code that I can follow, [state and data](#state-and-data), how I like the work done, git, and
+   no advertisement for the agent in my repositories. Read it first, and change what you want to have in another way. For Claude Code,
+   [agents/claude](agents/claude/README.md) has the settings that turn the advertisement off in the program itself, and tells which kind
+   of rule belongs where, as one in the wrong place is easily ignored. The script never overwrites rules that you have already, it shows the
+   differences, and other settings stay. It makes copies, so run it again after a change here.
+4. Open your [repository sets](#repository-sets), which are the part of RepoWatch that is made to be shared between computers. For everything
+   else see [To move, copy or remove it](#to-move-copy-or-remove-it).
 
 ### Updates
 
@@ -326,7 +381,7 @@ nothing asks you for a password. Remove one with a right-click.
   text or both. Only the work computer reads and saves the file, and tells both when it was changed there.
 - **Chats go on in either window.** You can write, answer questions, start and close them in both, and begin a message in one and
   finish it in the other. Files and pictures that you add on the other computer are copied to the work computer, 32 MB for each
-  message, and are removed there when RepoWatch is closed.
+  message, and are removed there when RepoWatch is closed or restarted.
 - **The two bars on its tab** are the processor and the memory of the work computer, and a bar is yellow from 90 %. Click
   them for the last minutes, each core and the programs that take the most, which is updated while it is open.
 - **With a key it just connects.** Otherwise SSH asks for your password in the tab. RepoWatch does not keep it.
@@ -406,6 +461,183 @@ Everything else is for the reader. Build the firmware before the app.
 Open the set with `repowatch kettle.md`, from Home or by dropping it on the window. Home lists the sets that you opened before and
 those around the working folder. **Save as Repository Set** in the menu makes one of the repositories in a tab, and
 **Edit** opens it as a page.
+
+## Another agent
+
+Which agent is the best, what it costs and who may use it changes all the time. So it should take an hour to move to another one, and not
+weeks. All that matters is in files that are yours: the code in git, the rules in `agents/AGENTS.md`, and [the state](#state-and-data) of
+RepoWatch in one folder.
+
+RepoWatch is made for Claude Code first and there is no common layer that all agents have to fit in, as that would make it worse with each
+of them. This is what works with which one today:
+
+| In RepoWatch | Claude Code | Codex | Others, such as Antigravity |
+|---|---|---|---|
+| Changes, files, search, review, pages, terminals, another computer | Yes | Yes | Yes, also with none at all |
+| The commands [for agents](#for-agents), such as `repowatch show` | Yes | Yes | Yes, for all that can run a command |
+| Comments and **Ask** | Yes | Yes | Yes, written in its terminal, or with **Copy for an Agent** |
+| The star that starts it in a terminal | Yes | Yes | No. Start it yourself, and give it what `repowatch guide` prints |
+| Goes on with its session after RepoWatch was closed | Yes | Yes | No. A **Restart** keeps it running, as all in the terminals |
+| The chat | Yes | Built, but not tried | No |
+
+The chat uses an open protocol, the [Agent Client Protocol](https://agentclientprotocol.com), and Antigravity has it too (`agy acp`). So
+another agent there is a small change and not a new chat: the list of agents is `agents()` in `src/tools.cpp`, and how one is started and
+goes on with a session is in `src/codingagents.cpp`.
+
+### To move to Google
+
+For personal accounts, Google replaced Gemini CLI with [Antigravity CLI](https://antigravity.google/docs/cli) in June 2026. This is from its
+documentation in December 2026. I have not moved, so it is not tried:
+
+1. Install it with `curl -fsSL https://antigravity.google/cli/install.sh | bash` and log in with `agy login`.
+2. Run `agents/setup.sh antigravity`. It puts the rules in `~/.gemini/GEMINI.md`, which Gemini CLI reads as well. In a repository both read
+   `GEMINI.md`, and Antigravity also `AGENTS.md`, but not `CLAUDE.md`.
+3. In `agy`, `/migrate-agent-settings` takes over skills, commands and MCP servers from Claude Code. It takes a copy of the rules too, so
+   remove one of the two. Rules of a single project, hooks, permissions and what Claude Code remembered do not come along.
+4. What it remembered is in Markdown files in `~/.claude/projects/<folder>/memory/`. Tell the new agent to read `MEMORY.md` there, and to keep
+   what still counts.
+5. Start it in a terminal in RepoWatch with `agy -i "$(repowatch guide)"` and turn on **Agents**. `agy -c` goes on with the latest
+   conversation in the folder.
+6. There is no setting for advertisement in commits in its documentation. The rule in `GEMINI.md` asks for it, so look at the first commits.
+
+For Codex it is `agents/setup.sh codex`, which makes `~/.codex/AGENTS.md`.
+
+**A conversation does not move.** Each agent has its own format for them. For long tasks let the agent write down what is decided, done and
+left in a file as it goes, and not first when you want to leave, as you may not be able to ask it then.
+
+## State and data
+
+Over many years of development I have realized that clever, clean code often is much less important than the decisions about where state
+and data is and how it moves, both between places and over time, as a project is developed and maintained for long. So this is all of it.
+
+In short: **everything that RepoWatch remembers is in one folder, in text files that you can read.** Your repositories, git, the
+conversations with agents and logins are not in it, only the names of where they are.
+
+### Where it is
+
+The folder is `~/.config/RepoWatch/` on Linux (or in `$XDG_CONFIG_HOME`), `~/Library/Preferences/RepoWatch/` on macOS and
+`%LOCALAPPDATA%\RepoWatch\` on Windows.
+
+| In that folder | What it has |
+|---|---|
+| `RepoWatch.ini` | What is for the whole window: which tabs are open and in which order, its size and place, text size, colors, the choices that new tabs start with, the addresses of other computers, and whether they are let in |
+| `tabs/<name>-<id>.repowatch` | A tab with repositories. The id is made from the path of the folder or set that was opened |
+| `tabs/page-<id>.repowatch` | A tab with a Markdown page |
+| `tabs/computer-<id>.repowatch` | A tab with another computer |
+| `descriptions/<repository>-<branch>-<id>.md` | The description of a pull request. The id is made from the path of the repository and the branch. The `.repowatch` beside it is how the page was shown |
+| `words.txt` | The words that you added to the spelling check, one in each line |
+| `logs/*.jsonl` | [The log](#the-log), one file for each time that RepoWatch ran |
+
+The `.ini` and `.repowatch` files are the INI format of Qt, with names and values in text. What is in those of the tabs:
+
+- **Repositories:** the paths, what each is compared with, the folder that it is limited to, its color, and whether it and its older
+  files are open in the list. Also the order of the files, what counts as older, and whether files that git does not track are shown.
+- **Where you are:** the open files and where they are scrolled to, the last places that Alt+Left goes back to, the open folders, the
+  list that is in front, the search, the filter of the log, and how large the parts of the window are.
+- **What you wrote:** comments with the lines that they are about, and the text for an agent that is not sent yet.
+- **Terminals:** the folder of each one, and which session of Claude Code or Codex ran in it. Not what is on the screen.
+- **Chats:** the agent, the folder, the id of the conversation, and what you began to write. Not the conversation.
+- **Whether agents are allowed** in the tab, and to take pictures.
+- **A page:** where you were in it, the pages before it, and when it is not saved all of its text, with how the file was before that.
+- **Another computer:** its address, which of its tabs was in front, sizes, and the text size for its programs. Nothing of what is
+  shown there.
+
+A few things are in other places, on Linux:
+
+| Where | What | When it goes |
+|---|---|---|
+| Markdown files and repository sets | What you write in them, where you saved them | They are yours |
+| `<anything>.repowatch` | A tab that you saved with **Save a Copy**. When you open it, it is itself the state of that tab, and goes on being saved there | They are yours |
+| `~/.local/share/repowatch/agents/` | The program for chats with Claude, when you installed it from RepoWatch. Each version has its own folder, and the newest is used | Remove old ones yourself |
+| `~/.local/share/repowatch/repowatch` | A link to the program, so that SSH finds it | When you turn off **Other computers** |
+| `~/.local/share/applications/` and `icons/`, `~/.config/mimeapps.list` | The entry in the application menu, and that Markdown opens with it | **Remove from the Application Menu** |
+| `/run/user/<id>/repowatch.socket` | The socket for `repowatch` commands and for SSH, and a lock so that it only runs once | When it ends |
+| `/run/user/<id>/repowatch-windows-*/` | For the screen that programs with windows are on | With the last of those programs. After a crash when you log out |
+| `/tmp/RepoWatch-*/` | Files that you add to a chat from another computer, and the copy of the tabs that such a window shows | When RepoWatch ends or restarts. After a crash they stay until `/tmp` is emptied, which most systems do when they start |
+| `/tmp/repowatch-*.png` | Pictures of the window that an agent took | When the agent removes them, or with `/tmp` |
+| `<the AppImage>.new` | A newer version while it is copied. It replaces the old one, which is not kept | At the end. If that was interrupted, at the next update |
+
+And some of what you see belongs to other programs. RepoWatch asks them for it, and does not save it:
+
+- **Changes, files, commits and branches** are read from the repositories each time. Diffs and search results are only in memory.
+- **Conversations** are kept by Claude Code (in `~/.claude/`) and Codex. RepoWatch has the id, and lets them load it.
+- **Logins** are kept by Claude Code, Codex and SSH.
+
+### When it is saved
+
+There is no button for it. A tab is written a second after something changed, and at least every ten seconds or so while things change all
+the time, such as when you scroll. A page and a description are written a second after you stop typing. For a page that is only its
+`.repowatch` file. The Markdown file itself is only written when you save it, while a description is saved to its `.md` by itself.
+
+The `.ini` and `.repowatch` files, pages and sets are written to a new file first, which then replaces the old one. So a crash or a power
+cut leaves the one from before, and you lose the last seconds. When a file can not be written, such as with a full disk, only pages with text that is not saved tell you when you close
+them. The rest says nothing.
+
+### A restart, and what is lost otherwise
+
+| | **Restart** in RepoWatch, also to a newer one | Close and start it again | A crash or a power cut |
+|---|---|---|---|
+| Tabs, places, comments, text that is not saved | Stay | Stay | Stay, up to the last seconds |
+| Programs in terminals, and what is on the screen | Go on | End, after a question | End |
+| The terminals themselves | Stay | A new shell in the same folder | A new shell in the same folder |
+| Claude Code and Codex in a terminal | Go on | Go on with their session | Go on with their session |
+| Chats | What they do now is stopped, after a question. The conversation stays | The same | The same, without a question |
+| Programs with windows, from another computer | Go on | End, after a question | End |
+
+For a restart, RepoWatch first starts the new program with `--version`, and stays as it is when that fails. Then it saves everything and
+is replaced by the new program *in the same process*, so the shells still belong to it. The open terminals and what is on their screens
+are handed over in memory, and on Linux never get to the disk. When the new program does not take them, the system closes them and what runs in
+them ends.
+
+### Between versions
+
+**The files have no version number.** Each value has a name. A version that does not know a name leaves it alone, and one that misses a
+value uses what is normal for it. A number that is out of range is changed to the nearest one that makes sense. That gives this:
+
+| | What happens |
+|---|---|
+| A newer RepoWatch with older files | They open. What is new starts with its normal value |
+| An older RepoWatch with newer files | They open, without what it does not know. When it saves, single values that it does not know stay, but those *inside a list*, such as something new about each repository or comment, are gone |
+| A value that got another name or meaning | The old one is not used any more, unless there is code to convert it. So far there is one such case: chats that were among the terminals before they had their own panel. When **Side by Side** got more styles, the old choice was just forgotten |
+| Restart to a version with another format for terminals | That format has a number. When only the one for the screens differs, the programs go on and the screen starts empty. When the one for the whole list does, they end |
+| Two computers with different versions | The connection has a number too, and it has to be the same. If not, you are told so. What they say to each other first never changes, so the older one can still be updated from there |
+| Markdown, descriptions, `words.txt` | Plain text, which works with everything |
+
+This is what the code does, and a test opens a file with values that are missing, unknown and out of range. But RepoWatch is new, so there
+is no experience yet with files that are years old. When you change the code: give a value with another meaning a new name, keep the
+meaning of the old one, and only add to the end of what is saved as a number.
+
+### How it moves
+
+- **To an agent in a terminal, or one that uses the commands:** over the local socket, only when **Agents** is on, and only what it asks
+  for or you send. What you send is also what it sees.
+- **To a chat:** what you write, with its files and pictures, goes to the program for it on this computer, which sends it to Anthropic
+  or OpenAI as in a terminal.
+- **To your other computer:** all of it goes through SSH. The work computer has the state. The other one gets a copy of what is open in a
+  tab, sends back what you do, and keeps the copy in a temporary folder. How large the parts are, the zoom and the tab in front are not
+  sent, as each window has its own. When both changed something while the connection was lost, what the work computer has counts, and
+  comments, repositories, chats and text that you wrote are added to it instead of being lost. Files that you add to a chat are copied
+  there, and a newer AppImage in the direction that you choose.
+- **To all in the network:** the name of the computer and of your user, only while **Show in Network** is on.
+- **From GitHub:** once a day whether there is a newer version, see [Updates](#updates). Nothing is sent but the request.
+- **To nobody else.** There are no statistics and no reports of crashes. The log stays in its folder.
+
+### To move, copy or remove it
+
+- **Start from the beginning:** close RepoWatch and remove or rename the folder. One tab: remove its file in `tabs/`.
+- **Backup, or another computer:** close RepoWatch and copy the folder. All paths in it are absolute, so your repositories and your home
+  folder have to be at the same places there. For the repositories alone a [repository set](#repository-sets) is better, as its paths
+  can be relative.
+- **A folder that was moved or renamed** is another one for RepoWatch. Its tab opens with an error at the repository, and when you add
+  it at its new place it starts without what was remembered. The same goes for a description when the branch gets another name. The old
+  file is still there, and can be renamed or copied from.
+- **What is never removed by itself:** the files of tabs with repositories that you closed, so that Home can open them as they were, also
+  when the repository is not there any more, and the descriptions, also when the branch is gone. They are small, but they get more over the
+  years. Look in `tabs/` and `descriptions/` now and then, and remove what is old while RepoWatch is closed. The files of pages and other
+  computers are removed when you close their tab, and old logs by themselves.
+- **Who can read it:** the files have the normal rights of your system, which often lets other users of the same computer read them.
+  Comments with lines of code and text that is not saved are in them. Only the log, the socket and the pictures are just for you.
+- **A `.repowatch` file from somebody else** opens without its agents, chats and terminals, so that it can not start anything.
 
 ## For agents
 

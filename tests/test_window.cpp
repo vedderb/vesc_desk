@@ -364,6 +364,38 @@ private slots:
         }
     }
 
+    // What README.md says about the files of other versions
+    void otherVersions()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"a.txt"_s, "a\n");
+        const QString file = home.dir.path() + u"/tab.repowatch"_s;
+        {
+            QSettings state(file, QSettings::IniFormat);
+            state.beginWriteArray(u"repositories"_s, 1);
+            state.setArrayIndex(0);
+            state.setValue("path"_L1, repo.path);
+            state.setValue("fromLater"_L1, 1);
+            state.endArray();
+            state.setValue("fromLater"_L1, u"as it is"_s);
+            state.setValue("sides"_L1, 99);
+        }
+        {
+            Workspace window(file);
+            window.show();
+            QCOMPARE(window.model()->repos().size(), 1);
+            QCOMPARE(window.viewer()->sidesOf(false), Sides::Aligned); // The last one that there is
+            QVERIFY(window.follow() && !window.agents()->allowed());
+            window.saveAll();
+        }
+        const QSettings state(file, QSettings::IniFormat);
+        QCOMPARE(state.value("fromLater"_L1).toString(), u"as it is"_s);
+        QCOMPARE(state.value("sides"_L1).toInt(), int(Sides::Aligned));
+        QCOMPARE(state.value("repositories/1/path"_L1).toString(), repo.path);
+        QVERIFY(!state.contains("repositories/1/fromLater"_L1));
+    }
+
     // A long one gets several lines of about the same length
     void linesOfTooltips()
     {
