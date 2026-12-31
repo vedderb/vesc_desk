@@ -38,10 +38,12 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QStandardPaths>
 #include <QShortcut>
 #include <QStyledItemDelegate>
 #include <QStyle>
+#include <QWheelEvent>
 
 using namespace Qt::StringLiterals;
 
@@ -290,6 +292,12 @@ void StartPage::changeEvent(QEvent *event)
     if (event->type() == QEvent::FontChange) {
         mContent->setMaximumWidth(qRound(maxWidth * textZoom()));
     }
+}
+
+// The list is the only thing here that scrolls, so it does that from everywhere
+void StartPage::wheelEvent(QWheelEvent *event)
+{
+    QCoreApplication::sendEvent(mList->verticalScrollBar(), event);
 }
 
 void StartPage::setFolder(const QString &folder)

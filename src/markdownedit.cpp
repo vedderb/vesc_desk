@@ -332,6 +332,12 @@ void MarkdownEdit::resizeEvent(QResizeEvent *event)
     QPlainTextEdit::resizeEvent(event);
 }
 
+bool MarkdownEdit::event(QEvent *event)
+{
+    // Beside the text, where Qt does nothing with it
+    return event->type() == QEvent::Wheel ? viewportEvent(event) : QPlainTextEdit::event(event);
+}
+
 void MarkdownEdit::changeEvent(QEvent *event)
 {
     QPlainTextEdit::changeEvent(event);

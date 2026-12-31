@@ -65,6 +65,7 @@ signals:
 
 protected:
     void changeEvent(QEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
 
 private:
     void fill(const QList<RepoSetFile> &sets);

@@ -2268,6 +2268,31 @@ private slots:
         QTest::keyClick(list, Qt::Key_Return);
         QCOMPARE(QFileInfo(chosen).fileName(), u"set.md"_s);
     }
+
+    // The wheel scrolls the sets from beside them too
+    void scrollStart()
+    {
+        TempHome home;
+        QTemporaryDir dir;
+        TempRepo repo;
+        repo.write(u"a.txt"_s, "a\n");
+        for (int i = 0; i < 40; i++) {
+            QFile file(dir.filePath(u"set%1.md"_s.arg(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("# A Set\n\n- [a](" + repo.path.toUtf8() + "): One\n");
+        }
+        const QString before = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(dir.path())); // It looks around the working folder
+        StartPage page;
+        QDir::setCurrent(before);
+        page.resize(2600, 600);
+        page.find();
+        page.show();
+        const QScrollBar *bar = page.findChild<QListWidget *>()->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 0);
+        QTest::wheelEvent(page.windowHandle(), QPointF(50, 300), QPoint(0, -120));
+        QTRY_VERIFY(bar->value() > 0);
+    }
 };
 
 QTEST_MAIN(TestWindow)

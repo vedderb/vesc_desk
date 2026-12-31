@@ -507,6 +507,31 @@ private slots:
     }
 #endif
 
+    // The text is not wider than what is easy to read, and beside it there is nothing but room
+    void wheelBesideText()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"a.md"_s, QByteArray("Some text\n\n").repeated(300));
+        PageTab page(PageTab::newState(repo.path + u"/a.md"_s));
+        page.resize(3000, 600);
+        page.show();
+        auto scrolls = [](QAbstractScrollArea *area) {
+            const QRect text = area->viewport()->geometry();
+            bool isRight = text.left() > 100 && text.right() < area->width() - 100;
+            for (const int x : {text.left() / 2, text.center().x(), text.right() + 50}) {
+                const QPoint pos(x, 300);
+                const int before = area->verticalScrollBar()->value();
+                QTest::wheelEvent(area->window()->windowHandle(), area->mapTo(area->window(), pos), QPoint(0, -120));
+                isRight = isRight && area->verticalScrollBar()->value() > before;
+            }
+            return isRight;
+        };
+        QVERIFY(scrolls(page.view()));
+        page.setMode(PageTab::Edit);
+        QTRY_VERIFY(scrolls(page.edit())); // It gets its size later
+    }
+
     // All text gets another size at once, also where fonts of their own are set
     void zoom()
     {

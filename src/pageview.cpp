@@ -472,6 +472,8 @@ bool PageView::event(QEvent *event)
         const QString link = anchorAt(viewport()->mapFrom(this, help->pos()));
         link.isEmpty() ? QToolTip::hideText() : QToolTip::showText(help->globalPos(), link.toHtmlEscaped(), this);
         return true;
+    } else if (event->type() == QEvent::Wheel) {
+        return viewportEvent(event); // Beside the text, where Qt does nothing with it
     }
     return QTextBrowser::event(event);
 }

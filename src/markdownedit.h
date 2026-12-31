@@ -50,6 +50,7 @@ public:
     SpellCheck *spelling() const { return mSpelling; }
 
 protected:
+    bool event(QEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void insertFromMimeData(const QMimeData *source) override;
     void keyPressEvent(QKeyEvent *event) override;
