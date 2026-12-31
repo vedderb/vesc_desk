@@ -38,6 +38,7 @@
 #include "placelabel.h"
 #include "temprepo.h"
 #include "toolsdialog.h"
+#include "tooltips.h"
 #include "sidesplitter.h"
 #include "theme.h"
 #include "workspace.h"
@@ -50,6 +51,7 @@
 #include <QAbstractItemModelTester>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QHelpEvent>
 #include <QListWidget>
 #include <QMenu>
 #include <QMimeData>
@@ -63,6 +65,7 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QTextBlock>
+#include <QToolTip>
 #include <QTreeView>
 
 using namespace Qt::StringLiterals;
@@ -359,6 +362,25 @@ private slots:
                 QVERIFY2(!button->toolTip().isEmpty(), qPrintable(button->text() + u' ' + QString::fromLatin1(button->metaObject()->className())));
             }
         }
+    }
+
+    // A long one gets several lines of about the same length
+    void linesOfTooltips()
+    {
+        QCOMPARE(inLines(u"Short"_s), u"Short"_s);
+        QCOMPARE(inLines(u"First\nSecond"_s), u"First\nSecond"_s);
+        const QString path = u"/folder/"_s.repeated(20);
+        QCOMPARE(inLines(path), path);
+        const QString text = u"Finds files, text and commits in all repositories of this tab. Letters can be left out."_s;
+        QCOMPARE(inLines(text), u"Finds files, text and commits in all repositories\nof this tab. Letters can be left out."_s);
+
+        QPushButton button(u"Search"_s);
+        button.setToolTip(text);
+        button.show();
+        QHelpEvent help(QEvent::ToolTip, QPoint(3, 3), button.mapToGlobal(QPoint(3, 3)));
+        QApplication::sendEvent(&button, &help);
+        QCOMPARE(QToolTip::text(), inLines(text));
+        QToolTip::hideText();
     }
 
     void dropAndChoose()
@@ -1028,6 +1050,7 @@ private slots:
         TempHome home;
         TempRepo repo;
         repo.write(u"a.txt"_s, "1\n");
+        repo.write(u"a.md"_s, "# A\n");
         MainWindow window;
         window.show();
         window.open({repo.path});
@@ -1081,6 +1104,20 @@ private slots:
         QCOMPARE(menu->focusWidget(), row(menu, u"Restart"_s));
         QTest::keyClick(menu, Qt::Key_Escape);
         QTRY_VERIFY(!menu);
+
+        // Each one says what it does
+        const PageTab *page = window.openPage(repo.path + u"/a.md"_s);
+        QVERIFY(page);
+        for (int i = 0; i < 3; i++) { // Home, the repository and the page
+            window.findChild<QTabBar *>(u"workspaces"_s)->setCurrentIndex(i);
+            menu = open(button);
+            const auto rows = menu->findChildren<MenuRow *>();
+            QVERIFY(rows.size() > 5);
+            for (const MenuRow *one : rows) {
+                QVERIFY2(one->toolTip().size() > 10, qPrintable(one->accessibleName()));
+            }
+            menu->close();
+        }
 
         // In Home there is only what is for the window
         auto *tabs = window.findChild<QTabBar *>(u"workspaces"_s);

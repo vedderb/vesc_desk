@@ -93,7 +93,7 @@ TerminalPanel::TerminalPanel(const RepoModel *model, QWidget *parent) : LowerPan
     mAgent = new QToolButton;
     mAgent->setIcon(symbolIcon(u"agent"_s));
     mAgent->setAccessibleName(tr("Start an Agent"));
-    mAgent->setToolTip(tr("Start Claude or Codex in the folder of this terminal, here or in a chat. It knows how to show you things in this window,\nand Agents is turned on for it."));
+    mAgent->setToolTip(tr("Start Claude or Codex in the folder of this terminal, here or in a chat. It knows how to show you things in this window, and Agents is turned on for it."));
     mReset = new QToolButton;
     mReset->setText(tr("One per Repository"));
     mReset->setToolTip(tr("Close the other terminals, so that each repository has one. Chats stay as they are."));

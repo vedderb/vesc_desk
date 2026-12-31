@@ -38,6 +38,7 @@ public:
         QAction *action; // Or the one to the left, when there are several in the row
         QAction *middle = nullptr;
         QAction *next = nullptr;
+        QString help = {}; // Of a row with several. One has it as the tooltip of its action, as it can change.
     };
     QList<Entry> entries() const
     {
@@ -51,18 +52,21 @@ public:
 
     void startGroup(const QString &title) { mGroup = title; } // For those that are added after it
 
+    // The help is the tooltip: what it does, for those who do not know it. Empty only when the text says everything.
     template<typename Function>
-    QAction *add(const QString &symbol, const QString &text, const QKeySequence &keys, Function function)
+    QAction *add(const QString &symbol, const QString &text, const QString &help, const QKeySequence &keys, Function function)
     {
         QAction *action = make(text, keys, function);
+        action->setToolTip(help);
         mEntries.append({mGroup, symbol, text, keys.toString(QKeySequence::NativeText), action});
         return action;
     }
 
     // Two that belong together, such as next and previous, and what can be between them. The keys are for both.
-    void addRow(const QString &symbol, const QString &text, const QString &keys, QAction *previous, QAction *middle, QAction *next)
+    void addRow(const QString &symbol, const QString &text, const QString &help, const QString &keys, QAction *previous, QAction *middle,
+                QAction *next)
     {
-        mEntries.append({mGroup, symbol, text, keys, previous, middle, next});
+        mEntries.append({mGroup, symbol, text, keys, previous, middle, next, help});
     }
 
     template<typename Function>

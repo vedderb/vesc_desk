@@ -226,10 +226,12 @@ RemoteTab::RemoteTab(const QString &stateFile, QWidget *parent) : Tab(parent), m
     connect(new QShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_W, mStack, nullptr, nullptr, Qt::WidgetWithChildrenShortcut), &QShortcut::activated,
             this, [this]() { closeTerminal(mTabs->currentIndex()); });
     mProgramCommands.startGroup(tr("Programs from %1").arg(mAddress));
-    QAction *smaller = mProgramCommands.make(tr("Smaller. Start the programs again to see it in all of them."), QKeySequence(), [this]() { stepProgramTextSize(-1); });
+    QAction *smaller = mProgramCommands.make(tr("Smaller"), QKeySequence(), [this]() { stepProgramTextSize(-1); });
     mProgramText = mProgramCommands.make(tr("As on This Computer"), QKeySequence(), [this]() { setProgramTextSize(0); });
-    QAction *larger = mProgramCommands.make(tr("Larger. Start the programs again to see it in all of them."), QKeySequence(), [this]() { stepProgramTextSize(1); });
-    mProgramCommands.addRow(u"window"_s, tr("Text Size in Programs"), QString(), smaller, mProgramText, larger);
+    QAction *larger = mProgramCommands.make(tr("Larger"), QKeySequence(), [this]() { stepProgramTextSize(1); });
+    mProgramCommands.addRow(u"window"_s, tr("Text Size in Programs"),
+                            tr("Of programs that run on the other computer and have their windows here. "
+                               "Start them again to see it in all of them."), QString(), smaller, mProgramText, larger);
     mProgramText->setIconText(tr("%1 %").arg(programTextSize() > 0 ? programTextSize() : WindowClient::usualTextSize()));
     mProgramTextTimer.setSingleShot(true);
     mProgramTextTimer.setInterval(600);
@@ -992,7 +994,9 @@ void RemoteTab::showAddMenu()
     owner->hide();
     Commands commands(owner);
     commands.startGroup(tr("New Tab from %1").arg(mAddress));
-    commands.add(u"plus"_s, tr("Repository, Folder or Markdown…"), QKeySequence(), [this]() {
+    commands.add(u"plus"_s, tr("Repository, Folder or Markdown…"),
+                 tr("Choose something on the other computer, and open it in a new tab here and there"),
+                 QKeySequence(), [this]() {
         auto *dialog = new BrowseDialog(mSource, tr("New Tab from %1").arg(mAddress), mBrowsed, true, this);
         connect(dialog, &BrowseDialog::chosen, this, [this](const QString &path, const QString &in) {
             mBrowsed = in;
@@ -1002,7 +1006,7 @@ void RemoteTab::showAddMenu()
     });
     commands.startGroup(tr("Opened Before or Nearby"));
     for (const RemotePlace &before : std::as_const(mBefore)) {
-        commands.add(u"tabs"_s, before.title, QKeySequence(), [this, path = before.id]() { open(path); })->setToolTip(plainTip(before.place));
+        commands.add(u"tabs"_s, before.title, plainTip(before.place), QKeySequence(), [this, path = before.id]() { open(path); });
     }
     auto *menu = new MainMenu(commands.entries(), QString(), this);
     connect(menu, &QObject::destroyed, owner, &QObject::deleteLater);

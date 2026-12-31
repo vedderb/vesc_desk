@@ -182,14 +182,14 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     mOthersHint->setTextFormat(Qt::PlainText);
     mOthersHint->setWordWrap(true);
     for (QWidget *widget : {static_cast<QWidget *>(mOthers), static_cast<QWidget *>(mOthersHint)}) {
-        widget->setToolTip(tr("RepoWatch on another computer can show the repositories and terminals of this one and work in them. Only who can log in here with\n"
+        widget->setToolTip(tr("RepoWatch on another computer can show the repositories and terminals of this one and work in them. Only who can log in here with "
                               "SSH can do that, so its server has to run on this computer. RepoWatch itself can not be reached from the network."));
         widget->hide();
     }
     mAnnounce = new QPushButton(tr("Show in Network"));
     mAnnounce->setCheckable(true);
-    mAnnounce->setToolTip(tr("RepoWatch on other computers in the same network lists this one on its Home tab, so that you do not have to write its\n"
-                             "address. For that the names of this computer and of your user are sent to all in the network, and nothing else.\n"
+    mAnnounce->setToolTip(tr("RepoWatch on other computers in the same network lists this one on its Home tab, so that you do not have to write its "
+                             "address. For that the names of this computer and of your user are sent to all in the network, and nothing else. "
                              "It is off again when RepoWatch is closed."));
     mAnnounce->hide();
     connect(mOthers, &QCheckBox::toggled, this, &StartPage::othersAllowed);

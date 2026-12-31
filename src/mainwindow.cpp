@@ -302,18 +302,27 @@ void MainWindow::lookForUpdates()
 void MainWindow::makeCommands()
 {
     mAddCommands.startGroup(tr("New Tab"));
-    mAddCommands.add(u"plus"_s, tr("Repository or Folder…"), QKeySequence(), [this]() { chooseFolder(); });
-    mAddCommands.add(u"list"_s, tr("Repository Set or Markdown…"), QKeySequence(), [this]() { chooseFile(); });
+    mAddCommands.add(u"plus"_s, tr("Repository or Folder…"),
+                     tr("A git repository or worktree, or a folder with several of them, to see what changes in it"),
+                     QKeySequence(), [this]() { chooseFolder(); });
+    mAddCommands.add(u"list"_s, tr("Repository Set or Markdown…"),
+                     tr("A Markdown page to read or edit. When it is a list of repositories they can be opened together. "
+                        "A tab that was saved with Save a Copy is opened here too."),
+                     QKeySequence(), [this]() { chooseFile(); });
 #ifdef HAS_TERMINAL
-    mAddCommands.add(u"terminal"_s, tr("Another Computer…"), QKeySequence(), [this]() { chooseComputer(); });
+    mAddCommands.add(u"terminal"_s, tr("Another Computer…"),
+                     tr("What is open in RepoWatch on another computer, with its terminals and chats, over SSH"),
+                     QKeySequence(), [this]() { chooseComputer(); });
 #endif
 
     Commands &menu = mCommands;
     menu.startGroup(QStringLiteral(APP_NAME));
-    menu.add(u"home"_s, tr("Home"), Qt::CTRL | Qt::Key_H, [this]() { mTabs->setCurrentIndex(0); });
-    menu.add(u"plus"_s, tr("New Tab…"), Qt::CTRL | Qt::Key_T, [this]() { showAddMenu(); });
+    menu.add(u"home"_s, tr("Home"), tr("The first tab, with what you opened before, other computers and the log"),
+             Qt::CTRL | Qt::Key_H, [this]() { mTabs->setCurrentIndex(0); });
+    menu.add(u"plus"_s, tr("New Tab…"), tr("Opens repositories, a page or another computer in a tab of its own"),
+             Qt::CTRL | Qt::Key_T, [this]() { showAddMenu(); });
     auto step = [this](int step) { mTabs->setCurrentIndex((mTabs->currentIndex() + step + mTabs->count()) % mTabs->count()); };
-    menu.addRow(u"tabs"_s, tr("Tab"), tr("Ctrl+Page"),
+    menu.addRow(u"tabs"_s, tr("Tab"), tr("Goes through the tabs at the top of the window"), tr("Ctrl+Page"),
                 menu.make(tr("Previous Tab"), Qt::CTRL | Qt::Key_PageUp, [step]() { step(-1); }), nullptr,
                 menu.make(tr("Next Tab"), Qt::CTRL | Qt::Key_PageDown, [step]() { step(1); }));
     QAction *smaller = menu.make(tr("Smaller Text"), Qt::CTRL | Qt::Key_Minus, [this]() { zoom(-1); });
@@ -324,8 +333,10 @@ void MainWindow::makeCommands()
     for (QAction *action : {smaller, mNormalSize, larger}) {
         action->setShortcutContext(Qt::ApplicationShortcut); // Also in dialogs
     }
-    menu.addRow(u"text"_s, tr("Text Size"), QString(), smaller, mNormalSize, larger);
-    QAction *light = menu.add(u"light"_s, tr("Light Colors"), QKeySequence(), [this](bool on) {
+    menu.addRow(u"text"_s, tr("Text Size"),
+                tr("Of everything in the window. Ctrl and the mouse wheel changes it too."), QString(), smaller, mNormalSize, larger);
+    QAction *light = menu.add(u"light"_s, tr("Light Colors"), tr("Dark text on a light background, instead of light text on a dark one"),
+                              QKeySequence(), [this](bool on) {
         setLightWanted(on);
         applyTheme(on, mZoom);
         mTabs->setTabIcon(0, symbolIcon(u"home"_s));
@@ -337,22 +348,26 @@ void MainWindow::makeCommands()
     light->setCheckable(true);
     light->setChecked(!colors().dark);
 #ifdef Q_OS_LINUX
-    mMenuEntry = menu.add(u"apps"_s, QString(), QKeySequence(), [this]() { isInMenu() ? removeFromMenu() : addToMenu(); });
+    mMenuEntry = menu.add(u"apps"_s, QString(), QString(), QKeySequence(), [this]() { isInMenu() ? removeFromMenu() : addToMenu(); });
     updateMenuEntry();
 #endif
-    menu.add(u"plug"_s, tr("Install and Log In…"), QKeySequence(), [this]() { showTools(); })
-        ->setToolTip(tr("Claude, SSH and other programs: which are here, and the commands to install them and to log in"));
+    menu.add(u"plug"_s, tr("Install and Log In…"),
+             tr("Claude, SSH and other programs: which are here, and the commands to install them and to log in"),
+             QKeySequence(), [this]() { showTools(); });
     if (Updater::isPossible()) {
-        QAction *updates = menu.add(u"update"_s, tr("Look for Updates"), QKeySequence(), [this](bool on) { mUpdates->updater()->setWanted(on); });
+        QAction *updates = menu.add(u"update"_s, tr("Look for Updates"), QString(), QKeySequence(), [this](bool on) { mUpdates->updater()->setWanted(on); });
         updates->setCheckable(true);
         updates->setChecked(Updater::isWanted());
         const auto showState = [this, updates]() {
-            updates->setToolTip(plainTip(tr("Asks GitHub once a day whether there is a newer one. It is only downloaded when you click Update.\n%1").arg(mUpdates->updater()->state())));
+            updates->setToolTip(plainTip(tr("Asks GitHub once a day whether there is a newer one. It is only downloaded when you click Update.\n%1")
+                                         .arg(mUpdates->updater()->state())));
         };
         connect(mUpdates->updater(), &Updater::checked, this, showState);
         showState();
     }
-    menu.add(u"restart"_s, tr("Restart"), QKeySequence(), [this]() { restart(); });
+    menu.add(u"restart"_s, tr("Restart"),
+             tr("Closes RepoWatch and starts it again with the same tabs, such as after a new version was built"),
+             QKeySequence(), [this]() { restart(); });
 }
 
 void MainWindow::showMenu(const QPoint &corner)
@@ -899,6 +914,10 @@ void MainWindow::updateMenuEntry()
 {
     if (mMenuEntry) {
         mMenuEntry->setText(isInMenu() ? tr("Remove from the Application Menu") : tr("Add to the Application Menu…"));
+        mMenuEntry->setToolTip(isInMenu() ? tr("%1 is not listed with the other programs of the computer then, and does not open Markdown files "
+                                               "from the file manager. The program itself and your tabs stay.").arg(QStringLiteral(APP_NAME))
+                                          : tr("Lists %1 with the other programs of the computer, so that it can be started from there. "
+                                               "It then asks if Markdown files should open with it too.").arg(QStringLiteral(APP_NAME)));
     }
 }
 

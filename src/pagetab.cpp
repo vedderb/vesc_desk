@@ -362,30 +362,46 @@ void PageTab::makeCommands()
 {
     Commands &menu = mCommands;
     menu.startGroup(tr("This Page"));
-    menu.add(u"save"_s, tr("Save"), QKeySequence::Save, [this]() { save(); });
-    menu.add(u"edit"_s, tr("Read or Edit"), Qt::CTRL | Qt::Key_E, [this]() {
+    menu.add(u"save"_s, tr("Save"), tr("Writes the file. What is not saved is still here after a restart."),
+             QKeySequence::Save, [this]() { save(); });
+    menu.add(u"edit"_s, tr("Read or Edit"), tr("Switches between the finished page and the text that makes it"),
+             Qt::CTRL | Qt::Key_E, [this]() {
         setMode(mMode == Read ? Mode(mSettings.value("lastEdit"_L1, int(Both)).toInt()) : Read);
     });
-    menu.add(u"find"_s, tr("Find in Text"), QKeySequence::Find, [this]() { startFind(); });
-    menu.add(u"agent"_s, tr("Ask an Agent…"), Qt::CTRL | Qt::Key_Return, [this]() { emit askWanted(); });
-    menu.addRow(u"history"_s, tr("Where You Were"), tr("Alt"),
+    menu.add(u"find"_s, tr("Find in Text"), tr("Finds text in this page"),
+             QKeySequence::Find, [this]() { startFind(); });
+    menu.add(u"agent"_s, tr("Ask an Agent…"),
+             tr("Tell an agent what to change, on all of the page or on the text that you select. What it changes is pointed out."),
+             Qt::CTRL | Qt::Key_Return, [this]() { emit askWanted(); });
+    menu.addRow(u"history"_s, tr("Where You Were"),
+                tr("Back to the pages that you came from through links, and forward again, as in a web browser"), tr("Alt"),
                 menu.make(tr("Back"), Qt::ALT | Qt::Key_Left, [this]() { visit(-1); }), nullptr,
                 menu.make(tr("Forward"), Qt::ALT | Qt::Key_Right, [this]() { visit(1); }));
-    menu.add(u"close"_s, tr("Close"), Qt::CTRL | Qt::Key_W, [this]() { emit closeWanted(); });
+    menu.add(u"close"_s, tr("Close"), tr("Closes this page"),
+             Qt::CTRL | Qt::Key_W, [this]() { emit closeWanted(); });
     menu.startGroup(tr("Text"));
-    auto addEdit = [this, &menu](const QString &symbol, const QString &text, const QKeySequence &keys, auto function) {
-        menu.add(symbol, text, keys, [this, function]() {
+    auto addEdit = [this, &menu](const QString &symbol, const QString &text, const QString &help, const QKeySequence &keys, auto function) {
+        menu.add(symbol, text, help, keys, [this, function]() {
             if (mMode != Read && mCannotEdit.isEmpty()) {
                 function();
             }
         });
     };
-    addEdit(u"bold"_s, tr("Bold"), Qt::CTRL | Qt::Key_B, [this]() { mEdit->mark(u"**"_s); });
-    addEdit(u"italic"_s, tr("Italic"), Qt::CTRL | Qt::Key_I, [this]() { mEdit->mark(u"*"_s); });
-    addEdit(u"code"_s, tr("Code"), Qt::CTRL | Qt::Key_QuoteLeft, [this]() { mEdit->mark(u"`"_s); });
-    addEdit(u"link"_s, tr("Link"), Qt::CTRL | Qt::Key_K, [this]() { mEdit->makeLink(); });
-    addEdit(u"spelling"_s, tr("Check Spelling"), Qt::Key_F7, [this]() { mEdit->spelling()->start(); });
-    QAction *typed = menu.add(u"spelling"_s, tr("Check While Typing"), QKeySequence(), [](bool on) {
+    addEdit(u"bold"_s, tr("Bold"),
+            tr("Puts ** around the word or what is selected, or takes it away. This and those below only work while you edit."),
+            Qt::CTRL | Qt::Key_B, [this]() { mEdit->mark(u"**"_s); });
+    addEdit(u"italic"_s, tr("Italic"), tr("Puts * around the word or what is selected, or takes it away"),
+            Qt::CTRL | Qt::Key_I, [this]() { mEdit->mark(u"*"_s); });
+    addEdit(u"code"_s, tr("Code"), tr("Puts ` around the word or what is selected, or takes it away"),
+            Qt::CTRL | Qt::Key_QuoteLeft, [this]() { mEdit->mark(u"`"_s); });
+    addEdit(u"link"_s, tr("Link"), tr("Makes a link of what is selected. An address that is pasted on selected text does that too."),
+            Qt::CTRL | Qt::Key_K, [this]() { mEdit->makeLink(); });
+    addEdit(u"spelling"_s, tr("Check Spelling"),
+            tr("Checks all of the page or what is selected, and underlines what it finds. Right-click there for suggestions."),
+            Qt::Key_F7, [this]() { mEdit->spelling()->start(); });
+    QAction *typed = menu.add(u"spelling"_s, tr("Check While Typing"),
+                              tr("Underlines words that may be wrong while you write. Right-click on one for suggestions."),
+                              QKeySequence(), [](bool on) {
         Spelling::setMode(on ? Spelling::WithDictionary : Spelling::NoCheck);
     });
     typed->setCheckable(true);

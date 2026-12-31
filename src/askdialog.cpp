@@ -267,7 +267,7 @@ void AskDialog::setCopied(bool copied)
         mCopy->setText(tr("Close"));
         mCopy->setToolTip(QString());
     } else {
-        mHint->setToolTip(tr("What you paste tells it what you want and how to connect. When it has done that,\n"
+        mHint->setToolTip(tr("What you paste tells it what you want and how to connect. When it has done that, "
                              "it is listed here and you can send to it without copying."));
         mCopy->setText(tr("Copy for an Agent"));
         mCopy->setToolTip(tr("Copies this with how to connect to this window, for any agent. This also turns on Agents."));

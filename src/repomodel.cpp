@@ -21,6 +21,7 @@
 #include "dialogs.h"
 #include "fileprogram.h"
 #include "theme.h"
+#include "tooltips.h"
 #include <QDateTime>
 #include <QDir>
 #include <QHelpEvent>
@@ -457,7 +458,7 @@ bool RepoTree::viewportEvent(QEvent *event)
         auto *help = static_cast<QHelpEvent *>(event);
         if (const QModelIndex index = iconAt(help->pos()); index.isValid()) {
             const QString name = programOf(index).name;
-            QToolTip::showText(help->globalPos(), plainTip(mSource->isLocal() ? tr("Open in %1").arg(name) : tr("Open in %1. It runs on the other computer, and its windows are here.").arg(name)),
+            QToolTip::showText(help->globalPos(), plainTip(inLines(mSource->isLocal() ? tr("Open in %1").arg(name) : tr("Open in %1. It runs on the other computer, and its windows are here.").arg(name))),
                                viewport(), iconRect(index));
             return true;
         }

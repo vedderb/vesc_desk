@@ -18,6 +18,7 @@
     */
 
 #include "theme.h"
+#include "tooltips.h"
 #include "config.h"
 #include "menus.h"
 #include <QApplication>
@@ -267,6 +268,7 @@ void applyTheme(bool light, double zoom)
         // So that has to be done before applyZoom() sets the font, which is then for all of them.
         qApp->setStyleSheet(u"* {}"_s);
         setUpMenus();
+        setUpTooltips();
     }
     current = makeColors(light);
     QGuiApplication::styleHints()->setColorScheme(light ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark); // The frame

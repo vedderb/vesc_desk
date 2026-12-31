@@ -70,7 +70,7 @@ add_library(core STATIC
     src/tabbar.cpp src/tabbar.h
     src/pagetab.cpp src/pagetab.h
     src/pageview.cpp src/pageview.h
-    src/mainmenu.cpp src/mainmenu.h src/menus.cpp src/menus.h
+    src/mainmenu.cpp src/mainmenu.h src/menus.cpp src/menus.h src/tooltips.cpp src/tooltips.h
     src/markdownedit.cpp src/markdownedit.h
     src/git.cpp src/git.h
     src/diff.cpp src/diff.h

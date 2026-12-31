@@ -19,6 +19,7 @@
 
 #include "diffview.h"
 #include "theme.h"
+#include "tooltips.h"
 #include <QAbstractTextDocumentLayout>
 #include <QMenu>
 #include <QMimeData>
@@ -67,7 +68,7 @@ protected:
             const auto *help = static_cast<QHelpEvent *>(event);
             const auto [line, place] = mView->buttonUnder(help->pos());
             const auto buttons = mView->buttonsAt(line);
-            QToolTip::showText(help->globalPos(), line < 0 ? QString() : mView->moreTip(line, place == 0 ? buttons.first : buttons.second), this,
+            QToolTip::showText(help->globalPos(), line < 0 ? QString() : inLines(mView->moreTip(line, place == 0 ? buttons.first : buttons.second)), this,
                                mView->moreButton(line, place));
             return true;
         }

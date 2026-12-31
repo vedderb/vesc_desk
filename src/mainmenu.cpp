@@ -47,7 +47,7 @@ MenuRow::MenuRow(const Commands::Entry &entry, QWidget *parent) : QAbstractButto
 {
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_Hover);
-    setToolTip(entry.action->toolTip() == entry.action->text() || entry.next ? QString() : entry.action->toolTip());
+    setToolTip(entry.next ? entry.help : entry.action->toolTip() == entry.action->text() ? QString() : entry.action->toolTip());
     setAccessibleName(entry.text);
     const QAction *action = entry.action;
     if (!entry.next) {
