@@ -19,6 +19,7 @@
 
 #include "shell.h"
 #include "keptterminals.h"
+#include "processes.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -87,8 +88,7 @@ void endChild(qint64 process, int ms)
 
 static QString programName(qint64 process)
 {
-    QFile file(u"/proc/%1/comm"_s.arg(process));
-    const QString name = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
+    const QString name = processes::name(process);
     return name.isEmpty() ? Shell::tr("a program") : name;
 }
 
@@ -189,18 +189,17 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
     }
     fcntl(terminal, F_SETFD, FD_CLOEXEC);
     fcntl(terminal, F_SETFL, O_NONBLOCK);
-    const winsize size = toWinsize(cells);
-    ioctl(terminal, TIOCSWINSZ, &size);
 
     mProcess = new QProcess;
     // Only what is allowed between fork and exec
-    mProcess->setChildProcessModifier([other = QByteArray(name), withPipes]() {
+    mProcess->setChildProcessModifier([other = QByteArray(name), size = toWinsize(cells), withPipes]() {
         setsid();
         const int file = open(other.constData(), O_RDWR);
         if (file < 0) {
             _exit(127);
         }
         ioctl(file, TIOCSCTTY, 0);
+        ioctl(file, TIOCSWINSZ, &size); // Here, as macOS forgets what was set before it was opened
         for (int i = withPipes ? 2 : 0; i < 3; i++) {
             dup2(file, i);
         }
@@ -317,9 +316,8 @@ bool Shell::isIdle() const
 
 QString Shell::inBackground() const
 {
-    QFile file(u"/proc/%1/task/%1/children"_s.arg(mShell));
-    const QByteArray children = mShell > 0 && file.open(QIODevice::ReadOnly) ? file.readAll().trimmed() : QByteArray();
-    return children.isEmpty() ? QString() : programName(children.split(' ').first().toLongLong());
+    const QList<qint64> children = mShell > 0 ? processes::children(mShell) : QList<qint64>();
+    return children.isEmpty() ? QString() : programName(children.first());
 }
 
 QString Shell::running() const
@@ -332,6 +330,6 @@ QString Shell::running() const
 
 QString Shell::folder() const
 {
-    const QString now = mShell > 0 ? QFile::symLinkTarget(u"/proc/%1/cwd"_s.arg(mShell)) : QString();
+    const QString now = mShell > 0 ? processes::folder(mShell) : QString();
     return QFileInfo(now).isDir() ? now : mFolder;
 }

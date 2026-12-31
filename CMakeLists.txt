@@ -34,6 +34,7 @@ if(WITH_TERMINAL)
     target_include_directories(vterm PUBLIC terminal/libvterm/include)
     set_target_properties(vterm PROPERTIES C_STANDARD 99)
     set(terminal $<TARGET_OBJECTS:vterm>
+        src/processes.cpp src/processes.h
         src/shell.cpp src/shell.h
         src/codingagents.cpp src/codingagents.h
         src/keptterminals.cpp src/keptterminals.h

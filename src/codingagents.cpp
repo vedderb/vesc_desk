@@ -19,6 +19,7 @@
 
 #include "codingagents.h"
 #include "agentclient.h"
+#include "processes.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -55,14 +56,16 @@ QString claudeFolder()
 }
 
 // Empty when it does not run
-QJsonObject claudeProcess(const QString &process)
+QJsonObject claudeProcess(qint64 process)
 {
-    const QJsonObject file = QJsonDocument::fromJson(readFile(u"%1/sessions/%2.json"_s.arg(claudeFolder(), process))).object();
-    // The file can be from an earlier process with the same number. When it was started is the 20th field after the name.
-    const QByteArray stat = readFile(u"/proc/%1/stat"_s.arg(process));
-    const QByteArray started = stat.mid(stat.lastIndexOf(')') + 2).split(' ').value(19);
+    if (processes::name(process).isEmpty()) {
+        return QJsonObject();
+    }
+    const QJsonObject file = QJsonDocument::fromJson(readFile(u"%1/sessions/%2.json"_s.arg(claudeFolder()).arg(process))).object();
+    // The file can be from an earlier process with the same number
+    const QString started = processes::startTime(process);
     const QString expected = file.value("procStart"_L1).toString();
-    return !stat.isEmpty() && (expected.isEmpty() || expected == QString::fromLatin1(started)) ? file : QJsonObject();
+    return started.isEmpty() || expected.isEmpty() || expected == started ? file : QJsonObject();
 }
 
 QList<QJsonObject> claudeInBackground()
@@ -70,7 +73,7 @@ QList<QJsonObject> claudeInBackground()
     QList<QJsonObject> list;
     const QStringList files = QDir(claudeFolder() + u"/sessions"_s).entryList({u"*.json"_s}, QDir::Files);
     for (const QString &file : files) {
-        const QJsonObject process = claudeProcess(file.chopped(5));
+        const QJsonObject process = claudeProcess(file.chopped(5).toLongLong());
         if (process.value("kind"_L1).toString() == "bg"_L1) {
             list.append(process);
         }
@@ -112,13 +115,13 @@ bool isCopyOf(const QString &id, const QString &original)
     return false;
 }
 
-QString claudeSession(const QString &process, const QString &before)
+QString claudeSession(qint64 process, const QString &before)
 {
     const QList<QJsonObject> background = claudeInBackground();
     const QJsonObject own = claudeProcess(process);
     if (own.isEmpty()) {
         // It only shows a session in the background, and was started with the ID of it or the first part of that
-        const QStringList arguments = QString::fromUtf8(readFile(u"/proc/%1/cmdline"_s.arg(process))).split(QChar(0));
+        const QStringList arguments = processes::arguments(process);
         const QString wanted = arguments.value(arguments.indexOf(arguments.contains(u"attach"_s) ? u"attach"_s : u"--resume"_s) + 1);
         for (const QJsonObject &other : background) {
             const QString id = other.value("sessionId"_L1).toString();
@@ -150,12 +153,10 @@ QString claudeSession(const QString &process, const QString &before)
 // ---- Codex ----
 
 // Codex has the file with its session open, and the id is at the end of the name
-QString codexSession(const QString &process)
+QString codexSession(qint64 process)
 {
-    const QDir folder(u"/proc/%1/fd"_s.arg(process));
-    const auto files = folder.entryInfoList(QDir::Files | QDir::System);
-    for (const QFileInfo &file : files) {
-        const QString name = QFileInfo(file.symLinkTarget()).completeBaseName();
+    for (const QString &file : processes::openFiles(process)) {
+        const QString name = QFileInfo(file).completeBaseName();
         if (name.startsWith("rollout-"_L1) && isId(name.right(36))) {
             return name.right(36);
         }
@@ -173,16 +174,15 @@ bool isCodingAgent(const QString &program)
 
 AgentSession findAgent(qint64 process, const AgentSession &before)
 {
-    QStringList processes{QString::number(process)};
+    QList<qint64> all{process};
     constexpr int most = 20;
-    for (int i = 0; i < processes.size() && i < most; i++) {
-        const QString folder = u"/proc/"_s + processes[i];
-        const QString name = QString::fromUtf8(readFile(folder + u"/comm"_s)).trimmed();
+    for (int i = 0; i < all.size() && i < most; i++) {
+        const QString name = processes::name(all[i]);
         if (isCodingAgent(name)) {
-            const QString id = name == "claude"_L1 ? claudeSession(processes[i], before.id) : name == "codex"_L1 ? codexSession(processes[i]) : QString();
+            const QString id = name == "claude"_L1 ? claudeSession(all[i], before.id) : name == "codex"_L1 ? codexSession(all[i]) : QString();
             return {name, isId(id) ? id : QString()};
         }
-        processes += QString::fromLatin1(readFile(folder + u"/task/"_s + processes[i] + u"/children"_s)).split(u' ', Qt::SkipEmptyParts);
+        all += processes::children(all[i]);
     }
     return AgentSession();
 }
