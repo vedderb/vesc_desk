@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -208,9 +208,9 @@ private slots:
         QCOMPARE(output.code, 0);
         QVERIFY(output.out.contains(run + u" show src/net.cpp"_s));
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        env.insert(u"REPOWATCH_TAB"_s, tabIdFor(mSettings));
+        env.insert(u"VESC_DESK_TAB"_s, tabIdFor(mSettings));
         QCOMPARE(shell(run + u" status"_s, env).code, 0);
-        env.insert(u"REPOWATCH_TAB"_s, u"nothere"_s);
+        env.insert(u"VESC_DESK_TAB"_s, u"nothere"_s);
         QCOMPARE(shell(run + u" status"_s, env).code, 1);
     }
 
@@ -334,7 +334,7 @@ private slots:
         Output output = shell(line);
         QCOMPARE(output.err, QString());
         QVERIFY(output.out.contains(u"selected: lines 10-12"_s));
-        QVERIFY(output.out.contains(u"repowatch wait"_s));
+        QVERIFY(output.out.contains(u"vesc_desk wait"_s));
 
         // Then it waits and gets what is sent
         QProcess waiting;
@@ -470,7 +470,7 @@ private slots:
     // A saved tab can come from anybody
     void savedTabFromElsewhere()
     {
-        const QString file = mDir.filePath(u"given.repowatch"_s);
+        const QString file = mDir.filePath(u"given.vesc_desk"_s);
         {
             QSettings state(file, QSettings::IniFormat);
             state.setValue("title"_L1, u"Given"_s);
@@ -568,9 +568,9 @@ private slots:
         QVERIFY(run({}, {}).err.contains(u"No repositories are open"_s));
         QVERIFY(run({mRepo->path + u"/../two.md"_s}, u" status"_s).err.contains(u"has not allowed"_s));
         // As if the user had turned it on
-        const QStringList states = QDir(home.path() + u"/RepoWatch/tabs"_s).entryList({u"two-*"_s});
+        const QStringList states = QDir(home.path() + u"/vesc_desk/tabs"_s).entryList({u"two-*"_s});
         QCOMPARE(states.size(), 1);
-        QSettings(home.path() + u"/RepoWatch/tabs/"_s + states[0], QSettings::IniFormat).setValue(u"agents"_s, true);
+        QSettings(home.path() + u"/vesc_desk/tabs/"_s + states[0], QSettings::IniFormat).setValue(u"agents"_s, true);
         QCOMPARE(run({}, u" show src/net.cpp:20 --note Here"_s).code, 0);
         const QString status = run({}, {}).out;
         QVERIFY2(status.contains(u"net.cpp line 20"_s) && status.contains(mTree), qPrintable(status));

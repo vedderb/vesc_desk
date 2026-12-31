@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -98,7 +98,7 @@ void AgentServer::handle(QLocalSocket *socket, const QJsonObject &request)
         Agents::answer(socket, false, u"No tab with the ID %1 is open. Go on without it, or leave out --tab to use the one with the "
                                       "repository that you are in."_s.arg(tab));
     } else {
-        Agents::answer(socket, false, u"No repositories are open in RepoWatch. Open some with: %1 <folder> or <file>.md"_s
+        Agents::answer(socket, false, u"No repositories are open in VESC Desk. Open some with: %1 <folder> or <file>.md"_s
                        .arg(shellQuoted(programPath())));
     }
 }

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -788,7 +788,7 @@ void Workspace::showDescription()
             mDescription->saveAll();
             delete mDescription;
         }
-        const QString state = file.chopped(2) + u"repowatch"_s;
+        const QString state = file.chopped(2) + u"vesc_desk"_s;
         QSettings saved(state, QSettings::IniFormat);
         if (!saved.contains("page"_L1)) {
             saved.setValue("page"_L1, file);
@@ -1410,11 +1410,11 @@ QString Workspace::place() const
 void Workspace::saveCopy()
 {
     QString file = QFileDialog::getSaveFileName(this, tr("Save a Copy of This Tab"), settings().value("lastFolder"_L1).toString(),
-                                                tr("%1 tabs (*.repowatch)").arg(QStringLiteral(APP_NAME)));
+                                                tr("%1 tabs (*.vesc_desk)").arg(QStringLiteral(APP_NAME)));
     if (file.isEmpty()) {
         return;
     }
-    file += file.endsWith(".repowatch"_L1) ? QString() : u".repowatch"_s;
+    file += file.endsWith(".vesc_desk"_L1) ? QString() : u".vesc_desk"_s;
     saveAll();
     if (QFileInfo(file) == QFileInfo(mSettings.fileName())) {
         return; // It is where it was saved just now

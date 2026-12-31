@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -28,7 +28,7 @@
 
 class QIODevice;
 
-// A RepoWatch, here or on another computer. They tell each other which one they are when they connect, also when their versions do not
+// A VESC Desk, here or on another computer. They tell each other which one they are when they connect, also when their versions do not
 // fit together, so that the user can let the older one be replaced by the newer one over the same connection. This part of what they
 // say can not change, as any version has to understand it.
 struct Program

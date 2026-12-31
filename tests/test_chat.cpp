@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -328,7 +328,7 @@ private slots:
         QVERIFY(refuses.open(QIODevice::WriteOnly));
         first.send({u"the first one"_s});
         QTRY_COMPARE(first.state(), AgentChat::LoggedOut);
-        QVERIFY(first.entries().isEmpty() && !first.session().isEmpty()); // It is not lost when RepoWatch is closed now
+        QVERIFY(first.entries().isEmpty() && !first.session().isEmpty()); // It is not lost when VESC Desk is closed now
         QVERIFY(refuses.remove());
         old.open(old.session()); // Without anything that waits
         QTRY_COMPARE(old.state(), AgentChat::Idle);

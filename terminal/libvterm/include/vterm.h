@@ -245,7 +245,7 @@ typedef enum {
   VTERM_ATTR_BACKGROUND, // color:  40-49 100-107
   VTERM_ATTR_SMALL,      // bool:   73, 74, 75
   VTERM_ATTR_BASELINE,   // number: 73, 74, 75
-  VTERM_ATTR_DIM,        // bool:   2, 22 (RepoWatch)
+  VTERM_ATTR_DIM,        // bool:   2, 22 (VESC Desk)
 
   VTERM_N_ATTRS
 } VTermAttr;
@@ -261,7 +261,7 @@ typedef enum {
   VTERM_PROP_CURSORSHAPE,       // number
   VTERM_PROP_MOUSE,             // number
   VTERM_PROP_FOCUSREPORT,       // bool
-  VTERM_PROP_SYNCOUTPUT,        // bool: DEC mode 2026 (RepoWatch)
+  VTERM_PROP_SYNCOUTPUT,        // bool: DEC mode 2026 (VESC Desk)
 
   VTERM_N_PROPS
 } VTermProp;
@@ -511,7 +511,7 @@ typedef struct {
     unsigned int dhl       : 2; /* On a DECDHL line (1=top 2=bottom) */
     unsigned int small     : 1;
     unsigned int baseline  : 2;
-    unsigned int dim       : 1; /* RepoWatch */
+    unsigned int dim       : 1; /* VESC Desk */
 } VTermScreenCellAttrs;
 
 enum {
@@ -600,7 +600,7 @@ int vterm_screen_get_attrs_extent(const VTermScreen *screen, VTermRect *extent, 
 
 int vterm_screen_get_cell(const VTermScreen *screen, VTermPos pos, VTermScreenCell *cell);
 
-/* RepoWatch: to make another terminal that goes on where this one is */
+/* VESC Desk: to make another terminal that goes on where this one is */
 int vterm_is_between_sequences(const VTerm *vt); // And characters
 int vterm_screen_get_cell_of(VTermScreen *screen, int altscreen, VTermPos pos, VTermScreenCell *cell);
 int vterm_state_is_continuation(const VTermState *state, int altscreen, int row);

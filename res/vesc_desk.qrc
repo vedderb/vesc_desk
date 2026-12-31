@@ -1,6 +1,6 @@
 <RCC>
     <qresource prefix="/">
-        <file>repowatch.png</file>
+        <file>vesc_desk.png</file>
         <file>check.png</file>
         <file>check@2x.png</file>
         <file>close.png</file>

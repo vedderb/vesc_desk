@@ -283,13 +283,13 @@ static int on_text(const char bytes[], size_t len, void *user)
 
   VTermEncodingInstance *encoding =
     state->gsingle_set     ? &state->encoding[state->gsingle_set] :
-    /* RepoWatch: always the same one for UTF-8, as it remembers the start of a character that is cut */
+    /* VESC Desk: always the same one for UTF-8, as it remembers the start of a character that is cut */
     !(bytes[eaten] & 0x80) && state->encoding[state->gl_set].enc != state->encoding_utf8.enc ? &state->encoding[state->gl_set] :
     state->vt->mode.utf8   ? &state->encoding_utf8 :
                              &state->encoding[state->gr_set];
 
   (*encoding->enc->decode)(encoding->enc, encoding->data,
-      codepoints, &npoints, state->gsingle_set ? 1 : maxpoints - 1, /* RepoWatch: UTF-8 can write one more */
+      codepoints, &npoints, state->gsingle_set ? 1 : maxpoints - 1, /* VESC Desk: UTF-8 can write one more */
       bytes, &eaten, len);
 
   /* There's a chance an encoding (e.g. UTF-8) hasn't found enough bytes yet
@@ -578,7 +578,7 @@ static void savecursor(VTermState *state, int save)
     VTermPos oldpos = state->pos;
 
     state->pos = state->saved.pos;
-    /* RepoWatch: the size can be smaller than when it was saved */
+    /* VESC Desk: the size can be smaller than when it was saved */
     if(state->pos.row >= state->rows)
       state->pos.row = state->rows - 1;
     if(state->pos.col >= state->cols)
@@ -840,7 +840,7 @@ static void set_dec_mode(VTermState *state, int num, int val)
     state->mode.bracketpaste = val;
     break;
 
-  case 2026: // Synchronized output (RepoWatch)
+  case 2026: // Synchronized output (VESC Desk)
     state->mode.sync_output = val;
     settermprop_bool(state, VTERM_PROP_SYNCOUTPUT, val);
     break;
@@ -920,7 +920,7 @@ static void request_dec_mode(VTermState *state, int num)
       reply = state->mode.bracketpaste;
       break;
 
-    case 2026: // RepoWatch
+    case 2026: // VESC Desk
       reply = state->mode.sync_output;
       break;
 
@@ -952,7 +952,7 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
     switch(leader[0]) {
     case '?':
     case '>':
-    case '<': // RepoWatch: for the fallbacks
+    case '<': // VESC Desk: for the fallbacks
     case '=':
       leader_byte = leader[0];
       break;
@@ -1251,7 +1251,7 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
     count = CSI_ARG_COUNT(args[0]);
     col = state->pos.col + count;
     UBOUND(col, row_width);
-    /* RepoWatch: there can be nothing with a width before it, and half of a wide one can be left */
+    /* VESC Desk: there can be nothing with a width before it, and half of a wide one can be left */
     if (state->combine_width < 1)
       break;
     while (state->pos.col < col && state->pos.col + state->combine_width <= row_width) {
@@ -2004,7 +2004,7 @@ static int on_resize(int rows, int cols, void *user)
     UBOUND(state->scrollregion_bottom, state->rows);
   if(state->scrollregion_right > -1)
     UBOUND(state->scrollregion_right, state->cols);
-  /* RepoWatch: nothing of them can be left */
+  /* VESC Desk: nothing of them can be left */
   if((state->scrollregion_bottom > -1 ? state->scrollregion_bottom : state->rows) <= state->scrollregion_top) {
     state->scrollregion_top = 0;
     state->scrollregion_bottom = -1;
@@ -2101,7 +2101,7 @@ VTermState *vterm_obtain_state(VTerm *vt)
 
 void vterm_state_reset(VTermState *state, int hard)
 {
-  if(hard) { /* RepoWatch: these stayed on in the screen */
+  if(hard) { /* VESC Desk: these stayed on in the screen */
     state->resets++;
     if(state->mode.alt_screen)
       settermprop_bool(state, VTERM_PROP_ALTSCREEN, 0);
@@ -2229,7 +2229,7 @@ int vterm_state_set_termprop(VTermState *state, VTermProp prop, VTermValue *val)
   switch(prop) {
   case VTERM_PROP_TITLE:
   case VTERM_PROP_ICONNAME:
-  case VTERM_PROP_SYNCOUTPUT: // RepoWatch
+  case VTERM_PROP_SYNCOUTPUT: // VESC Desk
     // we don't store these, just transparently pass through
     return 1;
   case VTERM_PROP_CURSORVISIBLE:

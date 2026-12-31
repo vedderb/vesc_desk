@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -198,7 +198,7 @@ void ReviewPanel::fill(const QList<Commit> &commits)
 
     if (mItems->rowCount() == 0) {
         mItems->appendRow(makeItem(Description, tr("Description"),
-                                   tr("What this branch is for, as the text of the pull request. It is kept by RepoWatch and not in the repository.")));
+                                   tr("What this branch is for, as the text of the pull request. It is kept by VESC Desk and not in the repository.")));
         mItems->appendRow(makeItem(AllChanges, QString(), tr("Everything that is different, also what is not committed")));
     }
     mItems->item(1)->setText(tr("All Changes"));

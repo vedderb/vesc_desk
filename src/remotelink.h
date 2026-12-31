@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -25,12 +25,12 @@
 #include <QObject>
 #include <QSize>
 
-// What a RepoWatch on another computer and the one here send each other, see RemoteHost and RemoteTab. The other one starts
-// "repowatch link" here with SSH, which only connects its input and output to the local socket. So SSH does all that has to do with
+// What a VESC Desk on another computer and the one here send each other, see RemoteHost and RemoteTab. The other one starts
+// "vesc_desk link" here with SSH, which only connects its input and output to the local socket. So SSH does all that has to do with
 // who may connect, and no other port is open. The first thing in each direction is a line with JSON, and then messages come.
 
 constexpr int linkVersion = 7; // Both have to have the same one
-constexpr char linkStart[] = "\nrepowatch link\n"; // What the shell there writes before it is not for us
+constexpr char linkStart[] = "\nvesc_desk link\n"; // What the shell there writes before it is not for us
 
 QString linkProgram(); // A link to this program, at a place that the other computer knows
 int runLink();

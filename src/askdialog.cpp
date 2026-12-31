@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -252,7 +252,7 @@ QString AskDialog::text() const
     }
     text += others;
     if (!about.isEmpty()) {
-        text += u"This is about what I have open in RepoWatch, a window that shows the changes in git repositories:\n"_s + about;
+        text += u"This is about what I have open in VESC Desk, a window that shows the changes in git repositories:\n"_s + about;
     }
     if (!comments.isEmpty()) {
         text += u"I have comments on these lines. The files can have changed since, so look for the lines when the numbers do not "

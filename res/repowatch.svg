@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <!-- A V as in VESC, drawn as the graph of two branches. The ring at the newest commit is the one that is watched. -->
-  <rect x="4" y="4" width="120" height="120" rx="27" fill="#19181c"/>
-  <rect x="5" y="5" width="118" height="118" rx="26" fill="none" stroke="#3a3940" stroke-width="2"/>
-  <path d="M31 53 L57 95 L93 37" fill="none" stroke="#f05a22" stroke-width="16" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="31" cy="53" r="12" fill="#f05a22"/>
-  <circle cx="93" cy="37" r="19" fill="#f05a22"/>
-  <circle cx="93" cy="37" r="9" fill="#19181c"/>
-</svg>

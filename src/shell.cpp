@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -62,7 +62,7 @@ QProcessEnvironment shellEnvironment()
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(u"TERM"_s, u"xterm-256color"_s);
     env.insert(u"COLORTERM"_s, u"truecolor"_s);
-    env.insert(u"TERM_PROGRAM"_s, QStringLiteral(APP_NAME));
+    env.insert(u"TERM_PROGRAM"_s, QStringLiteral(PROGRAM_NAME));
     // From the terminal or the agent that this was started from, and from the AppImage that this can run in
     for (const char *name : {"TERM_PROGRAM_VERSION", "VTE_VERSION", "WINDOWID", "COLUMNS", "LINES", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT",
                              "CLAUDE_CODE_SSE_PORT", "APPIMAGE", "APPDIR", "ARGV0", "OWD"}) {
@@ -216,7 +216,7 @@ bool Shell::start(const QString &folder, QSize cells, const QStringList &command
         mProcess->setInputChannelMode(QProcess::ForwardedInputChannel);
     }
     QProcessEnvironment env = mEnvironment.isEmpty() ? shellEnvironment() : mEnvironment;
-    env.insert(u"REPOWATCH_TAB"_s, mTab); // See runAgentCommand()
+    env.insert(u"VESC_DESK_TAB"_s, mTab); // See runAgentCommand()
     mProcess->setProcessEnvironment(env);
     mFolder = QFileInfo(folder).isDir() ? folder : QDir::homePath();
     mProcess->setWorkingDirectory(mFolder);

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -113,7 +113,7 @@ FolderNow RepoSource::folder(const QString &path, bool withFiles, const CancelFl
     for (const QString &name : folders) {
         now.entries.append({name, QFileInfo::exists(folder.filePath(name) + "/.git"_L1) ? FolderNow::Repository : FolderNow::Folder});
     }
-    const QStringList files = withFiles ? folder.entryList({u"*.md"_s, u"*.markdown"_s, u"*.repowatch"_s}, QDir::Files, QDir::Name | QDir::IgnoreCase | QDir::LocaleAware) : QStringList();
+    const QStringList files = withFiles ? folder.entryList({u"*.md"_s, u"*.markdown"_s, u"*.vesc_desk"_s}, QDir::Files, QDir::Name | QDir::IgnoreCase | QDir::LocaleAware) : QStringList();
     for (const QString &name : files) {
         now.entries.append({name, FolderNow::File});
     }

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -312,8 +312,8 @@ void Agents::handle(QLocalSocket *socket, const QJsonObject &request)
         answer(socket, true, u"The places were removed"_s);
     } else if (command == "attach"_L1) {
         setLastAction(tr("%1 connected").arg(name));
-        answer(socket, true, u"You are connected to a tab in RepoWatch.\n\n%1\nUse the commands below with %2 and add --tab %3\n\n%4"_s
-               .arg(status(), shellQuoted(programPath()), mTabId, helpText(u"repowatch"_s)));
+        answer(socket, true, u"You are connected to a tab in VESC Desk.\n\n%1\nUse the commands below with %2 and add --tab %3\n\n%4"_s
+               .arg(status(), shellQuoted(programPath()), mTabId, helpText(u"vesc_desk"_s)));
         emit changed();
     } else if (command == "wait"_L1) {
         mUnanswered.removeOne(socket); // It is with the others that wait
@@ -585,7 +585,7 @@ QString Agents::connectText() const
     if (mIsCopy) {
         return mConnectText;
     }
-    return u"You can work on the files without RepoWatch. To see what I have open now and to show me places in its window, "
+    return u"You can work on the files without VESC Desk. To see what I have open now and to show me places in its window, "
            "connect to it with:\n%1 attach %2\nThen run this in the background, so that I can send you more from the window. It ends when I do:\n%3\nIf that does not work, for example in a sandbox, go on without it.\n"_s
            .arg(shellQuoted(programPath()), mTabId, command(u"wait"_s));
 }

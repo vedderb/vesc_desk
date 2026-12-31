@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -65,7 +65,7 @@ void Nearby::setAnnounced(bool announced)
 void Nearby::announce()
 {
     const passwd *user = getpwuid(getuid());
-    const QJsonObject message{{u"repowatch"_s, mId}, {u"name"_s, QSysInfo::machineHostName()}, {u"user"_s, QString::fromLocal8Bit(user ? user->pw_name : "")}};
+    const QJsonObject message{{u"vesc_desk"_s, mId}, {u"name"_s, QSysInfo::machineHostName()}, {u"user"_s, QString::fromLocal8Bit(user ? user->pw_name : "")}};
     const QByteArray bytes = QJsonDocument(message).toJson(QJsonDocument::Compact);
     QList<QHostAddress> all = targets;
     if (all.isEmpty()) {
@@ -117,7 +117,7 @@ void Nearby::read()
             continue;
         }
         const QJsonObject message = QJsonDocument::fromJson(datagram.data()).object();
-        const QString id = message["repowatch"_L1].toString();
+        const QString id = message["vesc_desk"_L1].toString();
         const QString address = message["user"_L1].toString() + u'@' + datagram.senderAddress().toString();
         const QString name = message["name"_L1].toString().simplified();
         if (id.isEmpty() || id == mId || name.isEmpty() || address.count(u'@') != 1 || !RemoteTab::isAddress(address)

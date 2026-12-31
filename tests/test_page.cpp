@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -87,7 +87,7 @@ private slots:
     void initTestCase()
     {
         applyTheme(false);
-        QApplication::setWindowIcon(QIcon(u":/repowatch.png"_s));
+        QApplication::setWindowIcon(QIcon(u":/vesc_desk.png"_s));
     }
 
     void render()
@@ -482,27 +482,27 @@ private slots:
             QTimer::singleShot(1000, qApp, []() { QApplication::activeModalWidget()->close(); });
         }
         (*action)->trigger();
-        const QByteArray entry = read(data.path() + u"/applications/repowatch.desktop"_s);
+        const QByteArray entry = read(data.path() + u"/applications/vesc_desk.desktop"_s);
         QVERIFY(entry.contains("MimeType=text/markdown;"));
         QVERIFY(entry.contains(QCoreApplication::applicationFilePath().toUtf8()));
-        QVERIFY(QFile::exists(data.path() + u"/icons/hicolor/256x256/apps/repowatch.png"_s));
+        QVERIFY(QFile::exists(data.path() + u"/icons/hicolor/256x256/apps/vesc_desk.png"_s));
         if (hasMime) {
             QProcess mime;
             mime.start(u"xdg-mime"_s, {u"query"_s, u"default"_s, u"text/markdown"_s});
             QVERIFY(mime.waitForFinished());
-            QCOMPARE(mime.readAllStandardOutput().trimmed(), "repowatch.desktop");
+            QCOMPARE(mime.readAllStandardOutput().trimmed(), "vesc_desk.desktop");
         }
 
         // And it can be taken out again, with nothing else changed
         QCOMPARE((*action)->text(), u"Remove from the Application Menu"_s);
         const QString defaults = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/mimeapps.list"_s;
-        write(defaults, "[Default Applications]\ntext/html=repowatch.desktop\ntext/markdown=repowatch.desktop\n"
-                        "[Added Associations]\ntext/markdown=repowatch.desktop;other.desktop;\n");
+        write(defaults, "[Default Applications]\ntext/html=vesc_desk.desktop\ntext/markdown=vesc_desk.desktop\n"
+                        "[Added Associations]\ntext/markdown=vesc_desk.desktop;other.desktop;\n");
         answer(QMessageBox::Ok);
         (*action)->trigger();
-        QVERIFY(!QFile::exists(data.path() + u"/applications/repowatch.desktop"_s));
-        QVERIFY(!QFile::exists(data.path() + u"/icons/hicolor/256x256/apps/repowatch.png"_s));
-        QCOMPARE(read(defaults), "[Default Applications]\ntext/html=repowatch.desktop\n[Added Associations]\ntext/markdown=other.desktop;\n");
+        QVERIFY(!QFile::exists(data.path() + u"/applications/vesc_desk.desktop"_s));
+        QVERIFY(!QFile::exists(data.path() + u"/icons/hicolor/256x256/apps/vesc_desk.png"_s));
+        QCOMPARE(read(defaults), "[Default Applications]\ntext/html=vesc_desk.desktop\n[Added Associations]\ntext/markdown=other.desktop;\n");
         QVERIFY((*action)->text().startsWith(u"Add to"_s));
         qputenv("XDG_DATA_HOME", before);
     }

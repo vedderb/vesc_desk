@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -183,7 +183,7 @@ bool WindowHost::handle(const QString &id, MessageLink::Type type, const QByteAr
         return false;
     } else if (type == MessageLink::CanShowWindows) {
         computer->isKnown = readMessage(bytes, computer->canShow);
-        qint32 dpi = 0; // An older RepoWatch does not tell it
+        qint32 dpi = 0; // An older VESC Desk does not tell it
         computer->dpi = readMessage(bytes, computer->canShow, dpi) && dpi >= smallestDpi && dpi <= largestDpi ? dpi : 0;
         if (!mIsShown) {
             show(id);

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -59,7 +59,7 @@ QStringList sshCommand(const QString &address, const QStringList &options)
     if (!match.captured(4).isEmpty()) {
         command << u"-p"_s << match.captured(4);
     }
-    return command << u"--"_s << computer << u"exec ~/.local/share/repowatch/repowatch link"_s;
+    return command << u"--"_s << computer << u"exec ~/.local/share/vesc_desk/vesc_desk link"_s;
 }
 
 Computers::Computers(QObject *parent) : QObject(parent)
@@ -147,7 +147,7 @@ void Computers::askAll()
     }
 }
 
-// It does not say which version it has, so RepoWatch there only answers which one it is and ends the connection
+// It does not say which version it has, so VESC Desk there only answers which one it is and ends the connection
 void Computers::ask(const QString &address)
 {
     QStringList options{u"BatchMode=yes"_s, u"ConnectTimeout=5"_s, u"ControlMaster=no"_s};

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -218,14 +218,14 @@ void AgentChat::start()
     }
     setState(Starting);
     QProcessEnvironment environment = shellEnvironment();
-    environment.insert(u"REPOWATCH_TAB"_s, mTab); // See runAgentCommand()
+    environment.insert(u"VESC_DESK_TAB"_s, mTab); // See runAgentCommand()
     const QString program = tools::programFile(agent);
     if (!program.isEmpty() && !environment.contains(agent.variable)) {
         environment.insert(agent.variable, program); // Instead of one that comes with the adapter
     }
     mRpc.start(adapter, environment, mFolder);
     const QJsonObject capabilities{{u"elicitation"_s, QJsonObject{{u"form"_s, QJsonObject()}}}, {u"session"_s, QJsonObject{{u"notices"_s, QJsonObject()}}}};
-    const QJsonObject client{{u"name"_s, QStringLiteral(APP_NAME)}, {u"title"_s, QStringLiteral(APP_NAME)}, {u"version"_s, QString::fromUtf8(buildVersion())}};
+    const QJsonObject client{{u"name"_s, QStringLiteral(PROGRAM_NAME)}, {u"title"_s, QStringLiteral(APP_NAME)}, {u"version"_s, QString::fromUtf8(buildVersion())}};
     mRpc.call(u"initialize"_s, {{u"protocolVersion"_s, protocol}, {u"clientCapabilities"_s, capabilities}, {u"clientInfo"_s, client}},
               [this](const QJsonObject &result, const QJsonObject &error) {
         if (!error.isEmpty() || result.value("protocolVersion"_L1).toInt() != protocol) {

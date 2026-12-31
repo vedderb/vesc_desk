@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -48,7 +48,7 @@ class TabBar;
 class Terminal;
 class Workspace;
 
-// The tabs with repositories and pages of a RepoWatch that runs on another computer, and the terminals, see RemoteHost for its side. All of it is
+// The tabs with repositories and pages of a VESC Desk that runs on another computer, and the terminals, see RemoteHost for its side. All of it is
 // there and goes on without this, and what is open is the same in both windows. Each of them has its own tab in front and its own sizes.
 // SSH makes the connection. What it asks, such as for a password, is asked in a terminal of its own, and only SSH gets the answer.
 class RemoteTab : public Tab

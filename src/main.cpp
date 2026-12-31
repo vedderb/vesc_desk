@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -79,7 +79,7 @@ constexpr int otherMs = 10000;
 // restart is set to the program that comes after this one, if any
 static int run(int argc, char *argv[], QString &restart)
 {
-    QCoreApplication::setApplicationName(QStringLiteral(APP_NAME));
+    QCoreApplication::setApplicationName(QStringLiteral(PROGRAM_NAME));
 
     // The commands do not need a display
     if (argc > 1) {
@@ -96,7 +96,7 @@ static int run(int argc, char *argv[], QString &restart)
         if (help || first == "--version"_L1 || first == "link"_L1 || isAgentCommand(first)) {
             QCoreApplication app(argc, argv);
             if (help) {
-                fputs(helpText(u"repowatch"_s).toUtf8().constData(), stdout);
+                fputs(helpText(u"vesc_desk"_s).toUtf8().constData(), stdout);
                 return 0;
             } else if (first == "--version"_L1) {
                 printf("%s %s\n", APP_NAME, buildVersion());
@@ -113,15 +113,15 @@ static int run(int argc, char *argv[], QString &restart)
     }
 
     QApplication app(argc, argv);
-    QApplication::setWindowIcon(QIcon(u":/repowatch.png"_s));
-    QApplication::setDesktopFileName(u"repowatch"_s);
+    QApplication::setWindowIcon(QIcon(u":/vesc_desk.png"_s));
+    QApplication::setDesktopFileName(u"vesc_desk"_s);
     QStringList paths;
     const QStringList arguments = QApplication::arguments().mid(1);
     for (const QString &argument : arguments) {
         const QFileInfo info(argument);
-        const bool isFile = info.isFile() && (isMarkdown(argument) || argument.endsWith(".repowatch"_L1));
+        const bool isFile = info.isFile() && (isMarkdown(argument) || argument.endsWith(".vesc_desk"_L1));
         if (!isFile && !info.isDir()) {
-            fprintf(stderr, "%s is not a folder, a .md file or a .repowatch file. See --help.\n", qPrintable(argument));
+            fprintf(stderr, "%s is not a folder, a .md file or a .vesc_desk file. See --help.\n", qPrintable(argument));
             return 1;
         }
         paths.append(QDir::cleanPath(info.absoluteFilePath()));

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -29,11 +29,11 @@
 
 class QProcess;
 
-// How SSH opens RepoWatch on another computer. With its own settings, so that names, keys and ports from ~/.ssh/config work.
+// How SSH opens VESC Desk on another computer. With its own settings, so that names, keys and ports from ~/.ssh/config work.
 QStringList sshCommand(const QString &address, const QStringList &options);
 
 // The computers that were used before, and which of them answer while Home is open. Only SSH is asked. It logs in with a key where that
-// worked before without any question, and sees if RepoWatch is open there. At the others it does not log in, so it is only known that
+// worked before without any question, and sees if VESC Desk is open there. At the others it does not log in, so it is only known that
 // they are on. Nothing is ever asked for that.
 class Computers : public QObject
 {

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -660,7 +660,7 @@ private slots:
         QTemporaryDir dir;
         QFile script(dir.filePath(u"claude"_s));
         QVERIFY(script.open(QIODevice::WriteOnly));
-        script.write("#!/bin/sh\nprintf '%s|' \"$REPOWATCH_TAB\" \"$PWD\" \"$@\" > \"$(dirname \"$0\")/started\"\nread line\n");
+        script.write("#!/bin/sh\nprintf '%s|' \"$VESC_DESK_TAB\" \"$PWD\" \"$@\" > \"$(dirname \"$0\")/started\"\nread line\n");
         script.close();
         script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         qputenv("SHELL", "/bin/sh");
@@ -735,12 +735,12 @@ private slots:
         QCOMPARE(tools::adapterFile(tools::agent(u"codex"_s)), dir.filePath(u"npm/bin/codex-acp"_s));
 
         // One that is still being unpacked is not there yet
-        QVERIFY(QDir(dir.path()).mkpath(u"repowatch/agents/.new"_s));
-        write(u"repowatch/agents/.new/claude-agent-acp"_s, "#!/bin/sh\n");
+        QVERIFY(QDir(dir.path()).mkpath(u"vesc_desk/agents/.new"_s));
+        write(u"vesc_desk/agents/.new/claude-agent-acp"_s, "#!/bin/sh\n");
         QCOMPARE(tools::adapterFile(tools::agent(u"claude"_s)), QString());
-        QVERIFY(QDir(dir.path()).mkpath(u"repowatch/agents/new"_s));
-        write(u"repowatch/agents/new/claude-agent-acp"_s, "#!/bin/sh\n"); // It has a Claude Code that can log in
-        QCOMPARE(tools::task(u"claude/login"_s).command, shellQuoted(dir.filePath(u"repowatch/agents/new/claude-agent-acp"_s)) + u" --cli auth login"_s);
+        QVERIFY(QDir(dir.path()).mkpath(u"vesc_desk/agents/new"_s));
+        write(u"vesc_desk/agents/new/claude-agent-acp"_s, "#!/bin/sh\n"); // It has a Claude Code that can log in
+        QCOMPARE(tools::task(u"claude/login"_s).command, shellQuoted(dir.filePath(u"vesc_desk/agents/new/claude-agent-acp"_s)) + u" --cli auth login"_s);
         {
             RepoModel model;
             QSplitter splitter(Qt::Vertical);
@@ -756,7 +756,7 @@ private slots:
             QVERIFY(!panel->startTask(u"unknown"_s, QString(), dir.path()));
             const Terminal *terminal = panel->startTask(u"claude"_s, QString(), dir.path());
             QVERIFY(terminal);
-            QTRY_COMPARE(panel->shared().last().writtenBy, u"RepoWatch"_s);
+            QTRY_COMPARE(panel->shared().last().writtenBy, u"VESC Desk"_s);
             QTRY_VERIFY(QString(terminal->text()).remove(u'\n').contains(u"claude.ai/install.sh | bash"_s));
             QVERIFY(terminal->text().startsWith(u"This command installs Claude Code"_s));
             QTest::qWait(300);

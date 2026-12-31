@@ -1,7 +1,10 @@
-# RepoWatch
+# VESC Desk
 
 A desktop program that shows what changes in several git repositories and worktrees while it happens, for example when coding
 agents work in them.
+
+It is made for working on [VESC Tool](https://github.com/vedderb/vesc_tool) and the [VESC firmware](https://github.com/vedderb/bldc),
+which gave it the name, but it works with any git repositories.
 
 ![The changes of two worktrees](doc/window.png)
 
@@ -20,7 +23,7 @@ It never stages, commits or fetches anything. In your folders it only writes the
 
 **Where all of this is saved, and how it moves**, is in [State and data](#state-and-data).
 
-RepoWatch is new and mostly used on Linux. There are packages for Windows and macOS too, but without terminals and chats on
+VESC Desk is new and mostly used on Linux. There are packages for Windows and macOS too, but without terminals and chats on
 Windows, and hardly tested. Please open an issue when something does not work.
 
 ## How it was made
@@ -32,7 +35,7 @@ let another computer use it.
 
 That is different from the [VESC firmware](https://github.com/vedderb/bldc) and [VESC Tool](https://github.com/vedderb/vesc_tool). I will
 probably use agents a lot there too, but in those it matters much more to me that I understand the code. [The rules](agents/AGENTS.md)
-here are mainly for them. RepoWatch follows them as well, but it is built around agents, and I count on those to maintain it for now.
+here are mainly for them. VESC Desk follows them as well, but it is built around agents, and I count on those to maintain it for now.
 
 It is also not that important. I have not spent much time on it, and as fast as software changes now I expect it to be obsolete relatively
 soon. What should last is around it: the rules, the way of working, and the files that it [leaves with
@@ -43,24 +46,21 @@ you](#state-and-data).
 This is mainly a tool for me, to adapt my way of working to using agents.
 
 - **I want to see exactly what is changed**, also when changes happen across many files and repositories. Many of the functions come
-  from my particular way of working: I start on something, realize that it depends on other things, go and do those, and then return to
-  the first. The first repository then often has a set of older files and a set of newer files. That is why there are tools to put older
-  files away, to leave out files that are not checked in, and so on.
-- **I am often not at the computer that does the work.** It is connected to the PCBs and the hardware that I work on, and I start a task
-  with agents that takes a long or unknown time. I can not move or disconnect that computer then. So I made it possible to connect to it
-  from my laptop. I can go and do something else, look at the work now and then, and take the decisions that the agents need from me to
-  go on with the longer tasks. To take them I often have to run VESC Tool and terminal commands on that computer, which is why RepoWatch
-  makes it easy to run terminals and programs with windows on the other computer.
+  from how I work: I start on something, realize that it depends on other things, do those first and then return. So there are often
+  unfinished changes in several repositories at once.
+- **I am often not at the computer that does the work.** It is connected to the hardware that I work on, and agents can be busy on it
+  for a long time, so I can not take it with me. From my laptop I can look at the work now and then and answer what the agents ask.
+  I often need VESC Tool or a terminal on the other computer to do that, so both can be used from the laptop too.
 - **I often change screens and sitting positions** when I work like that. Therefore all text can be resized quickly while everything is
   open. It is the same with programs from the other computer, which can be started for another text size and screen resolution. There is
   less emphasis on getting the sizes perfect from the start, and more on being able to adapt them quickly.
-- **I find things that bother me all the time**, and change them while I use RepoWatch. So it is central that it can save the state of
+- **I find things that bother me all the time**, and change them while I use VESC Desk. So it is central that it can save the state of
   the entire application and its tasks, be fixed, and be restarted to get back to where I was, with the new work in it. That includes not
-  restarting the terminals. It is also why RepoWatch on the other computer can be updated with the latest AppImage from the
+  restarting the terminals. It is also why VESC Desk on the other computer can be updated with the latest AppImage from the
   connection itself, and goes on from there.
 - **I want to get going quickly on a new computer**, with the way that I work. That is why the rules that I give to agents are here
   too, see [A new computer](#a-new-computer).
-- **The agent is a part that can be replaced.** RepoWatch uses all that Claude Code can do, as that is what I work with, and holds nothing
+- **The agent is a part that can be replaced.** VESC Desk uses all that Claude Code can do, as that is what I work with, and holds nothing
   back to suit others. But what I have, what I know and how I work is in plain files that I own, and does not depend on what a company
   decides next. See [Another agent](#another-agent).
 
@@ -69,10 +69,10 @@ This is mainly a tool for me, to adapt my way of working to using agents.
 Take the package for your system from the [release page](../../releases/latest). They are built from the latest `main`, and the
 ☰ menu shows from which commit and day yours is.
 
-- **Linux:** make `RepoWatch-x86_64.AppImage` executable and start it. **Add to the Application Menu** in the ☰ menu makes it start
+- **Linux:** make `vesc_desk-x86_64.AppImage` executable and start it. **Add to the Application Menu** in the ☰ menu makes it start
   like other programs.
-- **Windows:** unpack `RepoWatch-win64.zip` and start `repowatch.exe`.
-- **macOS:** open `RepoWatch-macos.dmg`. It is not signed, so macOS asks before it opens it the first time.
+- **Windows:** unpack `vesc_desk-win64.zip` and start `vesc_desk.exe`.
+- **macOS:** open `vesc_desk-macos.dmg`. It is not signed, so macOS asks before it opens it the first time.
 
 Or [build it](#build-it) yourself.
 
@@ -87,7 +87,7 @@ for each one that is missing. **In a Terminal** writes it in a terminal, where i
 |---|---|---|
 | Everything | git 2.31 or later | `sudo apt install git` |
 | Claude in a terminal | Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` |
-| The chat with Claude | [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp/releases), which has a Claude Code with it | Unpack its archive to `~/.local/share/repowatch/agents/` |
+| The chat with Claude | [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp/releases), which has a Claude Code with it | Unpack its archive to `~/.local/share/vesc_desk/agents/` |
 | Codex in a terminal | [Codex](https://github.com/openai/codex) | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` |
 | The chat with Codex | [codex-acp](https://github.com/agentclientprotocol/codex-acp), which needs Node.js | `npm install -g @agentclientprotocol/codex-acp` |
 | Opening another computer | SSH, and its server on the work computer | `sudo apt install openssh-server` |
@@ -96,19 +96,19 @@ for each one that is missing. **In a Terminal** writes it in a terminal, where i
 **To log in to Claude**, click **Log In** where the chat or that window says that you are not logged in, or run `claude auth login` in a
 terminal. It opens a page in the browser, or shows the address of it, which you can open on any computer. When the page gives you a code,
 paste that in the terminal. The login is kept by Claude Code and is the same for the terminals and the chat. For Codex it is `codex login`.
-RepoWatch does not see your login.
+VESC Desk does not see your login.
 
 ### A new computer
 
 1. Get the package and start it, as above.
 2. Open **Install and Log In**, which has a command for all that is missing.
-3. Get this repository and run `agents/setup.sh` in it, with the name of the agent when it is not Claude Code. Then it follows the same rules
-   as mine: `agents/AGENTS.md` is about code that I can follow, [state and data](#state-and-data), how I like the work done, git, and
+3. Get this repository and run `agents/setup.sh` in it, with the name of the agent when it is not Claude Code. Then it follows the same
+   rules as mine: `agents/AGENTS.md` is about code that I can follow, [state and data](#state-and-data), how I like the work done, git, and
    no advertisement for the agent in my repositories. Read it first, and change what you want to have in another way. For Claude Code,
    [agents/claude](agents/claude/README.md) has the settings that turn the advertisement off in the program itself, and tells which kind
    of rule belongs where, as one in the wrong place is easily ignored. The script never overwrites rules that you have already, it shows the
    differences, and other settings stay. It makes copies, so run it again after a change here.
-4. Open your [repository sets](#repository-sets), which are the part of RepoWatch that is made to be shared between computers. For everything
+4. Open your [repository sets](#repository-sets), which are the part of VESC Desk that is made to be shared between computers. For everything
    else see [To move, copy or remove it](#to-move-copy-or-remove-it).
 
 ### Updates
@@ -124,8 +124,9 @@ Choose **Add Folder** on the Home tab, or drop a folder on the window. It can be
 Click a file in the list to see its changes. Every control has a tooltip, and the ☰ menu has all shortcuts. There are only a few, for what
 is used often, and most are as in other programs.
 
-| ![Home](doc/start.png) | ![The menu with all shortcuts](doc/menu.png) |
-|---|---|
+![Home](doc/start.png)
+
+![The menu with all shortcuts](doc/menu.png)
 
 ## The parts of the window
 
@@ -268,7 +269,7 @@ and shows the message of each commit that you click then.
 
 ### Markdown
 
-Markdown opens as a page in a tab of its own: from **Open File** on Home, by dropping it on the window, with `repowatch page.md`, or
+Markdown opens as a page in a tab of its own: from **Open File** on Home, by dropping it on the window, with `vesc_desk page.md`, or
 with **Page** above a file in a repository. It looks as on GitHub, with tables, task lists, notes and the colors of code, also of
 LispBM. Pictures are only shown when they are on this computer, so that nobody is told what you read.
 
@@ -278,7 +279,7 @@ saved is still there after a restart. When another program changes the file it i
 changed it too.
 
 To open Markdown from the file manager on Linux, choose **Add to the Application Menu** in the ☰ menu and answer yes to the question
-about it. The same place takes it out again. On Windows choose RepoWatch with **Open with** for a `.md` file.
+about it. The same place takes it out again. On Windows choose VESC Desk with **Open with** for a `.md` file.
 
 ![A page and its text](doc/page.png)
 
@@ -307,14 +308,14 @@ the two to divide the width. One that is dragged to the edge is hidden until you
 
 ![Claude asks before it changes a file](doc/chat.png)
 
-- **Its questions** have buttons, with the change or the command that they are about. RepoWatch never answers for you. The button
+- **Its questions** have buttons, with the change or the command that they are about. VESC Desk never answers for you. The button
   with the mode, such as **Manual**, has what it does without asking, and Claude Code starts with the mode in its settings.
 - **Paste or drop** pictures and files to send them along. `/` lists the commands. Enter sends, and what you write while it works
   is sent when it is done. Esc stops it. While the panel is hidden the button **Chat** tells when it asks you something.
 - **What you look at** is known to it when it needs that, so "why is this so slow?" works for the lines that you selected.
 - **Earlier conversations** in the same folder are listed in a new chat, also those from the terminal. Do not go on with one that is
   still open somewhere else.
-- **After a restart** the conversation is there again. What it was doing is stopped, so RepoWatch asks before that.
+- **After a restart** the conversation is there again. What it was doing is stopped, so VESC Desk asks before that.
 
 The chat uses the Claude Code that you have, with its login and settings, through the
 [Agent Client Protocol](https://agentclientprotocol.com). When something is missing for that it says so, with a button that
@@ -331,12 +332,12 @@ hidden. Each repository has one, **+** or Ctrl+Shift+T adds more, and **One per 
 
 - **To start Claude Code or Codex** in one, click the star beside **+**, or right-click a repository. It is told how to show you
   things in this window, and **Agents** is turned on for it. When it is not installed, you get the command that does that.
-- **After a restart** of RepoWatch everything in the terminals goes on. When you close the tab or RepoWatch the programs end, after a
+- **After a restart** of VESC Desk everything in the terminals goes on. When you close the tab or VESC Desk the programs end, after a
   question. As in other terminals, those that were started with `nohup` do not.
-- **Claude Code and Codex** that ran when RepoWatch was closed, or when the computer was turned off, go on with their session when
+- **Claude Code and Codex** that ran when VESC Desk was closed, or when the computer was turned off, go on with their session when
   you see their terminal again. When it is not known which session it was, the latest one of the folder is used. This only works
   on Linux.
-- **A conversation that Claude Code moved to the background** goes on too. It does not end with the terminal or with RepoWatch, which
+- **A conversation that Claude Code moved to the background** goes on too. It does not end with the terminal or with VESC Desk, which
   tells you so when you close it.
 - **Agents can write a command** at the prompt when **Agents** is on. It says who wrote it, and it only runs when you press Enter, so
   read it first.
@@ -354,7 +355,7 @@ keys, what goes on after a restart, and how terminals and programs with windows 
 
 ### Another computer
 
-Go on with what is open on your work computer from another one, such as a laptop on the sofa. RepoWatch has to be open on both, and
+Go on with what is open on your work computer from another one, such as a laptop on the sofa. VESC Desk has to be open on both, and
 the work computer needs Linux and an SSH server that you can log in to (`sudo apt install openssh-server`).
 
 1. On the work computer, turn on **Other computers** at the bottom of its Home tab. It is off until you do that.
@@ -363,9 +364,9 @@ the work computer needs Linux and an SSH server that you can log in to (`sudo ap
 
 With **Show in Network** on the work computer the other one lists it on its Home tab after a few seconds, and a click opens it. For that
 the names of the computer and of your user are sent to all computers in the network, but no names of repositories. It is off each time
-that RepoWatch starts. Anybody in the network can send such a name, so look at the question of SSH the first time that you open one.
+that VESC Desk starts. Anybody in the network can send such a name, so look at the question of SSH the first time that you open one.
 
-The computers that you used before are on the Home tab too, also when they do not show themselves. A green dot means that RepoWatch is
+The computers that you used before are on the Home tab too, also when they do not show themselves. A green dot means that VESC Desk is
 open there, a green ring that the computer is on, and a gray one that it does not answer. While Home is in front they are asked over
 SSH about once a minute. That logs in only where your key was enough the last time, and otherwise just sees that SSH answers, so
 nothing asks you for a password. Remove one with a right-click.
@@ -382,19 +383,19 @@ nothing asks you for a password. Remove one with a right-click.
   text or both. Only the work computer reads and saves the file, and tells both when it was changed there.
 - **Chats go on in either window.** You can write, answer questions, start and close them in both, and begin a message in one and
   finish it in the other. Files and pictures that you add on the other computer are copied to the work computer, 32 MB for each
-  message, and are removed there when RepoWatch is closed or restarted.
+  message, and are removed there when VESC Desk is closed or restarted.
 - **The two bars on its tab** are the processor and the memory of the work computer, and a bar is yellow from 90 %. Click
   them for the last minutes, each core and the programs that take the most, which is updated while it is open.
-- **With a key it just connects.** Otherwise SSH asks for your password in the tab. RepoWatch does not keep it.
+- **With a key it just connects.** Otherwise SSH asks for your password in the tab. VESC Desk does not keep it.
 - **It is the same terminal in both windows**, and everything runs on the work computer. A terminal can only have one size, which is
   that of the window you typed in last. In the other one there is empty space beside it, or a part of it can not be seen.
 - **Updating one is enough.** When one of the two is newer, the tab has the button **Update Here** or **Update There**. After a question
-  the newer AppImage is copied over SSH and replaces the other one when it starts. RepoWatch on the work computer then starts again as soon
+  the newer AppImage is copied over SSH and replaces the other one when it starts. VESC Desk on the work computer then starts again as soon
   as no chat is working, and what runs in its terminals goes on. Here you restart it yourself. This is only for AppImages on Linux.
 - **When the connection is lost** the programs go on. All of it is gray until it is back, and then shows what is open on the work
   computer and what was written meanwhile. What you sent to an agent just before arrives then, and only once.
-- **Agents are kept out.** Only a RepoWatch that the SSH server of the computer started is let in, so that nothing but you presses
-  Enter. That is for agents that use the commands of RepoWatch. It does not stop a program that runs as you and wants to get around
+- **Agents are kept out.** Only a VESC Desk that the SSH server of the computer started is let in, so that nothing but you presses
+  Enter. That is for agents that use the commands of VESC Desk. It does not stop a program that runs as you and wants to get around
   it, for example one that can log in with SSH itself, as that one can change your files and run what it wants anyway.
 - **The description of a pull request** is a tab of its own when you open it from the other computer, in both windows. It is saved by
   itself there too, and **Copy** puts it in the clipboard of the computer where you click it.
@@ -404,18 +405,18 @@ nothing asks you for a password. Remove one with a right-click.
 **Read this before you turn on Other computers.** Who gets in can type in your terminals. That is the same as sitting at the computer as
 your user, with all your files, keys and what is connected to it. And this is a program [that I have not reviewed much](#how-it-was-made).
 I know SSH, networks and Linux well enough to find that acceptable for my own use, in my own network. Decide for yourself, and leave it
-off if you are not sure. All else in RepoWatch works without it.
+off if you are not sure. All else in VESC Desk works without it.
 
-- **SSH is the lock.** RepoWatch has no password and no encryption of its own, and opens no port that one can connect to. It lets in who
+- **SSH is the lock.** VESC Desk has no password and no encryption of its own, and opens no port that one can connect to. It lets in who
   can log in as your user with SSH. So your SSH server has to be set up well: log in with keys, turn off passwords, and keep it updated.
   Who has the other computer gets in too, so give the key a password.
-- **The SSH server is there in every network.** It normally answers in all networks that the computer is in, also when RepoWatch is closed
+- **The SSH server is there in every network.** It normally answers in all networks that the computer is in, also when VESC Desk is closed
   and also on the Wi-Fi of a café. On a laptop that you take with you, stop it or block it with a firewall there.
-- **Do not open a port to the internet for this**, in the router or in a firewall. RepoWatch is made for a network at home that you trust
+- **Do not open a port to the internet for this**, in the router or in a firewall. VESC Desk is made for a network at home that you trust
   more than the rest. To reach it from somewhere else, use a VPN to your home, or an SSH tunnel through a computer that is set up for
   that. Then only that has to stand against the internet.
 - **Show in Network only sends names**, and only in local networks. But a public Wi-Fi is a local network too, so leave it off there.
-  RepoWatch listens for such names while Home is in front, on UDP port 47653. It ignores what comes from the internet, and what it hears
+  VESC Desk listens for such names while Home is in front, on UDP port 47653. It ignores what comes from the internet, and what it hears
   is only shown as an address to try.
 
 #### Programs with windows
@@ -429,7 +430,7 @@ of its windows, such as the board and the 3D viewer, is one of its own that you 
 
 This is done with [Xpra](https://xpra.org), which has to be installed on both computers. When it is missing on one of them, there is a
 button with a window beside the terminals that says where, and has the command that installs it. The package also turns on a service
-that can be reached from the network. RepoWatch does not need it, so the command turns that off first.
+that can be reached from the network. VESC Desk does not need it, so the command turns that off first.
 
 - **The terminals open programs where you are.** A small window in the tab of a terminal says that it does. When you open the terminals
   on the other computer, those that were opened on the work computer are cleared and get a new shell in the same folder for that.
@@ -439,31 +440,31 @@ that can be reached from the network. RepoWatch does not need it, so the command
   computer. They all move together.
 - **Their text is as large as on this computer.** The menu in the upper left corner has other sizes, in **Text Size in Programs**.
   Many programs only look at that when they start, so start them again after a change.
-- **The programs go on** when the connection is lost and when RepoWatch is restarted, and their windows come back after that. When
-  RepoWatch is closed on the work computer they are closed with it, after a question with the titles of the windows.
+- **The programs go on** when the connection is lost and when VESC Desk is restarted, and their windows come back after that. When
+  VESC Desk is closed on the work computer they are closed with it, after a question with the titles of the windows.
 - **Some programs only run once**, such as Nautilus and most browsers. When one is open on the work computer already, the new window
   opens there. `nautilus -q; nautilus` ends that one first, with its windows. To look at files, the Nautilus on the computer where
   you sit is simpler: press Ctrl+L there and write `sftp://name@computer/`, as for SSH.
 - **Graphics are drawn by the processor** of the work computer. That is fine for VESC Tool and for a small board in KiCad,
   where the 3D viewer is slower, but not for games or large 3D models. For those you can install [VirtualGL](https://virtualgl.org) on
-  the work computer and start the program with `vglrun -d egl0 <program>`, which uses its graphics card. RepoWatch has nothing to do
+  the work computer and start the program with `vglrun -d egl0 <program>`, which uses its graphics card. VESC Desk has nothing to do
   with that. VESC Tool was slower with it in a large window, large models were not measured, and a Flatpak or a Snap may not work with it.
 - **Memory:** about 350 MB on the work computer and 250 MB on the other one while it is used. Within a minute after the last
   program and terminal that use it are closed, that is given back.
 
 ### The log
 
-RepoWatch writes down what you search for, open and use, so that an agent can find out what to improve, such as a search that had
+VESC Desk writes down what you search for, open and use, so that an agent can find out what to improve, such as a search that had
 the wrong things first. **Nothing is sent anywhere.** It has the names of files and what you searched for, but not what you write to
 agents. Home shows how large it is, with a button to clear it and a switch to turn it off.
 
-There is one file for each time that it runs, at most 100 files and about 20 MB, in `~/.config/RepoWatch/logs/` on Linux,
-`~/Library/Preferences/RepoWatch/logs/` on macOS and `%LOCALAPPDATA%\RepoWatch\logs\` on Windows. `repowatch log` tells which
+There is one file for each time that it runs, at most 100 files and about 20 MB, in `~/.config/vesc_desk/logs/` on Linux,
+`~/Library/Preferences/vesc_desk/logs/` on macOS and `%LOCALAPPDATA%\vesc_desk\logs\` on Windows. `vesc_desk log` tells which
 searches did not have the right thing first.
 
 ## Repository sets
 
-A Markdown file can describe repositories that belong together. RepoWatch opens all of them in one tab, and the same file tells
+A Markdown file can describe repositories that belong together. VESC Desk opens all of them in one tab, and the same file tells
 people and agents what is what:
 
 ```markdown
@@ -481,7 +482,7 @@ Everything else is for the reader. Build the firmware before the app.
 - The text after the link says what it is.
 - The first heading is the name of the tab. Other text, and links that are not at the start of a list item, are ignored.
 
-Open the set with `repowatch kettle.md`, from Home or by dropping it on the window. Home lists the sets that you opened before and
+Open the set with `vesc_desk kettle.md`, from Home or by dropping it on the window. Home lists the sets that you opened before and
 those around the working folder. **Save as Repository Set** in the menu makes one of the repositories in a tab, and
 **Edit** opens it as a page.
 
@@ -489,18 +490,18 @@ those around the working folder. **Save as Repository Set** in the menu makes on
 
 Which agent is the best, what it costs and who may use it changes all the time. So it should take an hour to move to another one, and not
 weeks. All that matters is in files that are yours: the code in git, the rules in `agents/AGENTS.md`, and [the state](#state-and-data) of
-RepoWatch in one folder.
+VESC Desk in one folder.
 
-RepoWatch is made for Claude Code first and there is no common layer that all agents have to fit in, as that would make it worse with each
+VESC Desk is made for Claude Code first and there is no common layer that all agents have to fit in, as that would make it worse with each
 of them. This is what works with which one today:
 
-| In RepoWatch | Claude Code | Codex | Others, such as Antigravity |
+| In VESC Desk | Claude Code | Codex | Others, such as Antigravity |
 |---|---|---|---|
 | Changes, files, search, review, pages, terminals, another computer | Yes | Yes | Yes, also with none at all |
-| The commands [for agents](#for-agents), such as `repowatch show` | Yes | Yes | Yes, for all that can run a command |
+| The commands [for agents](#for-agents), such as `vesc_desk show` | Yes | Yes | Yes, for all that can run a command |
 | Comments and **Ask** | Yes | Yes | Yes, written in its terminal, or with **Copy for an Agent** |
-| The star that starts it in a terminal | Yes | Yes | No. Start it yourself, and give it what `repowatch guide` prints |
-| Goes on with its session after RepoWatch was closed | Yes | Yes | No. A **Restart** keeps it running, as all in the terminals |
+| The star that starts it in a terminal | Yes | Yes | No. Start it yourself, and give it what `vesc_desk guide` prints |
+| Goes on with its session after VESC Desk was closed | Yes | Yes | No. A **Restart** keeps it running, as all in the terminals |
 | The chat | Yes | Built, but not tried | No |
 
 The chat uses an open protocol, the [Agent Client Protocol](https://agentclientprotocol.com), and Antigravity has it too (`agy acp`). So
@@ -519,7 +520,7 @@ documentation in December 2026. I have not moved, so it is not tried:
    remove one of the two. Rules of a single project, hooks, permissions and what Claude Code remembered do not come along.
 4. What it remembered is in Markdown files in `~/.claude/projects/<folder>/memory/`. Tell the new agent to read `MEMORY.md` there, and to keep
    what still counts.
-5. Start it in a terminal in RepoWatch with `agy -i "$(repowatch guide)"` and turn on **Agents**. `agy -c` goes on with the latest
+5. Start it in a terminal in VESC Desk with `agy -i "$(vesc_desk guide)"` and turn on **Agents**. `agy -c` goes on with the latest
    conversation in the folder.
 6. There is no setting for advertisement in commits in its documentation. The rule in `GEMINI.md` asks for it, so look at the first commits.
 
@@ -533,25 +534,25 @@ left in a file as it goes, and not first when you want to leave, as you may not 
 Over many years of development I have realized that clever, clean code often is much less important than the decisions about where state
 and data is and how it moves, both between places and over time, as a project is developed and maintained for long. So this is all of it.
 
-In short: **everything that RepoWatch remembers is in one folder, in text files that you can read.** Your repositories, git, the
+In short: **everything that VESC Desk remembers is in one folder, in text files that you can read.** Your repositories, git, the
 conversations with agents and logins are not in it, only the names of where they are.
 
 ### Where it is
 
-The folder is `~/.config/RepoWatch/` on Linux (or in `$XDG_CONFIG_HOME`), `~/Library/Preferences/RepoWatch/` on macOS and
-`%LOCALAPPDATA%\RepoWatch\` on Windows.
+The folder is `~/.config/vesc_desk/` on Linux (or in `$XDG_CONFIG_HOME`), `~/Library/Preferences/vesc_desk/` on macOS and
+`%LOCALAPPDATA%\vesc_desk\` on Windows.
 
 | In that folder | What it has |
 |---|---|
-| `RepoWatch.ini` | What is for the whole window: which tabs are open and in which order, its size and place, text size, colors, the choices that new tabs start with, the addresses of other computers, and whether they are let in |
-| `tabs/<name>-<id>.repowatch` | A tab with repositories. The id is made from the path of the folder or set that was opened |
-| `tabs/page-<id>.repowatch` | A tab with a Markdown page |
-| `tabs/computer-<id>.repowatch` | A tab with another computer |
-| `descriptions/<repository>-<branch>-<id>.md` | The description of a pull request. The id is made from the path of the repository and the branch. The `.repowatch` beside it is how the page was shown |
+| `vesc_desk.ini` | What is for the whole window: which tabs are open and in which order, its size and place, text size, colors, the choices that new tabs start with, the addresses of other computers, and whether they are let in |
+| `tabs/<name>-<id>.vesc_desk` | A tab with repositories. The id is made from the path of the folder or set that was opened |
+| `tabs/page-<id>.vesc_desk` | A tab with a Markdown page |
+| `tabs/computer-<id>.vesc_desk` | A tab with another computer |
+| `descriptions/<repository>-<branch>-<id>.md` | The description of a pull request. The id is made from the path of the repository and the branch. The `.vesc_desk` beside it is how the page was shown |
 | `words.txt` | The words that you added to the spelling check, one in each line |
-| `logs/*.jsonl` | [The log](#the-log), one file for each time that RepoWatch ran |
+| `logs/*.jsonl` | [The log](#the-log), one file for each time that VESC Desk ran |
 
-The `.ini` and `.repowatch` files are the INI format of Qt, with names and values in text. What is in those of the tabs:
+The `.ini` and `.vesc_desk` files are the INI format of Qt, with names and values in text. What is in those of the tabs:
 
 - **Repositories:** the paths, what each is compared with, the folder that it is limited to, its color, and whether it and its older
   files are open in the list. Also the order of the files, what counts as older, and whether files that git does not track are shown.
@@ -571,35 +572,35 @@ A few things are in other places, on Linux:
 | Where | What | When it goes |
 |---|---|---|
 | Markdown files and repository sets | What you write in them, where you saved them | They are yours |
-| `<anything>.repowatch` | A tab that you saved with **Save a Copy**. When you open it, it is itself the state of that tab, and goes on being saved there | They are yours |
-| `~/.local/share/repowatch/agents/` | The program for chats with Claude, when you installed it from RepoWatch. Each version has its own folder, and the newest is used | Remove old ones yourself |
-| `~/.local/share/repowatch/repowatch` | A link to the program, so that SSH finds it | When you turn off **Other computers** |
+| `<anything>.vesc_desk` | A tab that you saved with **Save a Copy**. When you open it, it is itself the state of that tab, and goes on being saved there | They are yours |
+| `~/.local/share/vesc_desk/agents/` | The program for chats with Claude, when you installed it from VESC Desk. Each version has its own folder, and the newest is used | Remove old ones yourself |
+| `~/.local/share/vesc_desk/vesc_desk` | A link to the program, so that SSH finds it | When you turn off **Other computers** |
 | `~/.local/share/applications/` and `icons/`, `~/.config/mimeapps.list` | The entry in the application menu, and that Markdown opens with it | **Remove from the Application Menu** |
-| `/run/user/<id>/repowatch.socket` | The socket for `repowatch` commands and for SSH, and a lock so that it only runs once | When it ends |
-| `/run/user/<id>/repowatch-windows-*/` | For the screen that programs with windows are on | With the last of those programs. After a crash when you log out |
-| `/tmp/RepoWatch-*/` | Files that you add to a chat from another computer, and the copy of the tabs that such a window shows | When RepoWatch ends or restarts. After a crash they stay until `/tmp` is emptied, which most systems do when they start |
-| `/tmp/repowatch-*.png` | Pictures of the window that an agent took | When the agent removes them, or with `/tmp` |
+| `/run/user/<id>/vesc_desk.socket` | The socket for `vesc_desk` commands and for SSH, and a lock so that it only runs once | When it ends |
+| `/run/user/<id>/vesc_desk-windows-*/` | For the screen that programs with windows are on | With the last of those programs. After a crash when you log out |
+| `/tmp/vesc_desk-*/` | Files that you add to a chat from another computer, and the copy of the tabs that such a window shows | When VESC Desk ends or restarts. After a crash they stay until `/tmp` is emptied, which most systems do when they start |
+| `/tmp/vesc_desk-*.png` | Pictures of the window that an agent took | When the agent removes them, or with `/tmp` |
 | `<the AppImage>.new` | A newer version while it is copied. It replaces the old one, which is not kept | At the end. If that was interrupted, at the next update |
 
-And some of what you see belongs to other programs. RepoWatch asks them for it, and does not save it:
+And some of what you see belongs to other programs. VESC Desk asks them for it, and does not save it:
 
 - **Changes, files, commits and branches** are read from the repositories each time. Diffs and search results are only in memory.
-- **Conversations** are kept by Claude Code (in `~/.claude/`) and Codex. RepoWatch has the id, and lets them load it.
+- **Conversations** are kept by Claude Code (in `~/.claude/`) and Codex. VESC Desk has the id, and lets them load it.
 - **Logins** are kept by Claude Code, Codex and SSH.
 
 ### When it is saved
 
 There is no button for it. A tab is written a second after something changed, and at least every ten seconds or so while things change all
 the time, such as when you scroll. A page and a description are written a second after you stop typing. For a page that is only its
-`.repowatch` file. The Markdown file itself is only written when you save it, while a description is saved to its `.md` by itself.
+`.vesc_desk` file. The Markdown file itself is only written when you save it, while a description is saved to its `.md` by itself.
 
-The `.ini` and `.repowatch` files, pages and sets are written to a new file first, which then replaces the old one. So a crash or a power
+The `.ini` and `.vesc_desk` files, pages and sets are written to a new file first, which then replaces the old one. So a crash or a power
 cut leaves the one from before, and you lose the last seconds. When a file can not be written, such as with a full disk, only pages with text that is not saved tell you when you close
 them. The rest says nothing.
 
 ### A restart, and what is lost otherwise
 
-| | **Restart** in RepoWatch, also to a newer one | Close and start it again | A crash or a power cut |
+| | **Restart** in VESC Desk, also to a newer one | Close and start it again | A crash or a power cut |
 |---|---|---|---|
 | Tabs, places, comments, text that is not saved | Stay | Stay | Stay, up to the last seconds |
 | Programs in terminals, and what is on the screen | Go on | End, after a question | End |
@@ -608,7 +609,7 @@ them. The rest says nothing.
 | Chats | What they do now is stopped, after a question. The conversation stays | The same | The same, without a question |
 | Programs with windows, from another computer | Go on | End, after a question | End |
 
-For a restart, RepoWatch first starts the new program with `--version`, and stays as it is when that fails. Then it saves everything and
+For a restart, VESC Desk first starts the new program with `--version`, and stays as it is when that fails. Then it saves everything and
 is replaced by the new program *in the same process*, so the shells still belong to it. The open terminals and what is on their screens
 are handed over in memory, and on Linux never get to the disk. When the new program does not take them, the system closes them and what runs in
 them ends.
@@ -620,14 +621,14 @@ value uses what is normal for it. A number that is out of range is changed to th
 
 | | What happens |
 |---|---|
-| A newer RepoWatch with older files | They open. What is new starts with its normal value |
-| An older RepoWatch with newer files | They open, without what it does not know. When it saves, single values that it does not know stay, but those *inside a list*, such as something new about each repository or comment, are gone |
+| A newer VESC Desk with older files | They open. What is new starts with its normal value |
+| An older VESC Desk with newer files | They open, without what it does not know. When it saves, single values that it does not know stay, but those *inside a list*, such as something new about each repository or comment, are gone |
 | A value that got another name or meaning | The old one is not used any more, unless there is code to convert it. So far there is one such case: chats that were among the terminals before they had their own panel. When **Side by Side** got more styles, the old choice was just forgotten |
 | Restart to a version with another format for terminals | That format has a number. When only the one for the screens differs, the programs go on and the screen starts empty. When the one for the whole list does, they end |
 | Two computers with different versions | The connection has a number too, and it has to be the same. If not, you are told so. What they say to each other first never changes, so the older one can still be updated from there |
 | Markdown, descriptions, `words.txt` | Plain text, which works with everything |
 
-This is what the code does, and a test opens a file with values that are missing, unknown and out of range. But RepoWatch is new, so there
+This is what the code does, and a test opens a file with values that are missing, unknown and out of range. But VESC Desk is new, so there
 is no experience yet with files that are years old. When you change the code: give a value with another meaning a new name, keep the
 meaning of the old one, and only add to the end of what is saved as a number.
 
@@ -648,43 +649,43 @@ meaning of the old one, and only add to the end of what is saved as a number.
 
 ### To move, copy or remove it
 
-- **Start from the beginning:** close RepoWatch and remove or rename the folder. One tab: remove its file in `tabs/`.
-- **Backup, or another computer:** close RepoWatch and copy the folder. All paths in it are absolute, so your repositories and your home
+- **Start from the beginning:** close VESC Desk and remove or rename the folder. One tab: remove its file in `tabs/`.
+- **Backup, or another computer:** close VESC Desk and copy the folder. All paths in it are absolute, so your repositories and your home
   folder have to be at the same places there. For the repositories alone a [repository set](#repository-sets) is better, as its paths
   can be relative.
-- **A folder that was moved or renamed** is another one for RepoWatch. Its tab opens with an error at the repository, and when you add
+- **A folder that was moved or renamed** is another one for VESC Desk. Its tab opens with an error at the repository, and when you add
   it at its new place it starts without what was remembered. The same goes for a description when the branch gets another name. The old
   file is still there, and can be renamed or copied from.
 - **What is never removed by itself:** the files of tabs with repositories that you closed, so that Home can open them as they were, also
   when the repository is not there any more, and the descriptions, also when the branch is gone. They are small, but they get more over the
-  years. Look in `tabs/` and `descriptions/` now and then, and remove what is old while RepoWatch is closed. The files of pages and other
+  years. Look in `tabs/` and `descriptions/` now and then, and remove what is old while VESC Desk is closed. The files of pages and other
   computers are removed when you close their tab, and old logs by themselves.
 - **Who can read it:** the files have the normal rights of your system, which often lets other users of the same computer read them.
   Comments with lines of code and text that is not saved are in them. Only the log, the socket and the pictures are just for you.
-- **A `.repowatch` file from somebody else** opens without its agents, chats and terminals, so that it can not start anything.
+- **A `.vesc_desk` file from somebody else** opens without its agents, chats and terminals, so that it can not start anything.
 
 ## For agents
 
-This is what you need to set up RepoWatch for a user and to use it. `repowatch --help` has the same. When `repowatch` is not in
-the path use the whole path of the program, such as `build/repowatch` here.
+This is what you need to set up VESC Desk for a user and to use it. `vesc_desk --help` has the same. When `vesc_desk` is not in
+the path use the whole path of the program, such as `build/vesc_desk` here.
 
 To make a repository set:
 
 1. Find the repositories that belong together. `git -C <folder> worktree list` shows the worktrees of one.
 2. Write a `.md` file as above, one list item for each, beside the repositories or in the one that the others belong to. Say in
    the text after each link what it is and how it depends on the others. Do not guess that, read their README files.
-3. Run `repowatch check <file>.md`. It says for each one whether it was found, and ends with an error when something is wrong.
-4. Run `repowatch <file>.md` in the background, or tell the user to. It opens the window, or a new tab when it is open.
+3. Run `vesc_desk check <file>.md`. It says for each one whether it was found, and ends with an error when something is wrong.
+4. Run `vesc_desk <file>.md` in the background, or tell the user to. It opens the window, or a new tab when it is open.
 
 To work with the user, who has to turn on **Agents** in the tab first:
 
 ```
-repowatch status                 What the user sees: file, lines, selection and repositories
-repowatch show src/net.cpp:120-134 --note "The retry is here" src/net.h:20 --note "The limit"
-repowatch show src               The changes in this folder, and only those. With . all of the repository again
-repowatch screenshot             A picture of the window, when the user means something that they see
-repowatch type "make test"       Writes a command in a terminal, in the folder that you are in. The user reads it and presses Enter
-repowatch wait                   Ends when the user sends something, and prints it
+vesc_desk status                 What the user sees: file, lines, selection and repositories
+vesc_desk show src/net.cpp:120-134 --note "The retry is here" src/net.h:20 --note "The limit"
+vesc_desk show src               The changes in this folder, and only those. With . all of the repository again
+vesc_desk screenshot             A picture of the window, when the user means something that they see
+vesc_desk type "make test"       Writes a command in a terminal, in the folder that you are in. The user reads it and presses Enter
+vesc_desk wait                   Ends when the user sends something, and prints it
 ```
 
 - Run them in the repository that you work in. They go to the tab that has it.
@@ -693,11 +694,11 @@ repowatch wait                   Ends when the user sends something, and prints 
 - `screenshot` prints the name of a file, which you can remove when you have seen it. The user has to turn on **Pictures** for it.
 - When a command says that agents are not allowed or that it can not be reached, go on without the window.
 
-To improve the search of RepoWatch itself, start with `repowatch log`.
+To improve the search of VESC Desk itself, start with `vesc_desk log`.
 
 The commands talk to the window over a local socket that only the same user can open. They can change what the window shows, but
 not files or repositories, and they can not run anything. A command from `type` is only written at the prompt of a terminal that
-nobody used yet, and RepoWatch refuses one with more than a line or with characters that can not be seen. `repowatch page.md`
+nobody used yet, and VESC Desk refuses one with more than a line or with characters that can not be seen. `vesc_desk page.md`
 opens a page for the user to read.
 
 ## Build it
@@ -706,7 +707,7 @@ It needs Qt 6.8 or later, CMake 3.21 or later, a compiler for C++20 and git.
 
 ```
 QT_DIR=/opt/Qt/6.12.0/gcc_64 scripts/build.sh --test
-build/repowatch
+build/vesc_desk
 ```
 
 `scripts/package_linux.sh`, `package_windows.sh` and `package_macos.sh` make the packages in `dist/`, and
@@ -731,11 +732,11 @@ Markdown is read by [md4c](https://github.com/mity/md4c), which follows CommonMa
 `spelling/` is the spelling check of [VESC Tool](https://github.com/vedderb/vesc_tool). They need little or nothing of the rest, so
 that VESC Tool can use what is made better here.
 
-The terminal is drawn by RepoWatch from what [libvterm](https://www.leonerd.org.uk/code/libvterm/) 0.3.3 makes of the control
-sequences. It is in `terminal/libvterm`, with some additions that are marked with RepoWatch there.
+The terminal is drawn by VESC Desk from what [libvterm](https://www.leonerd.org.uk/code/libvterm/) 0.3.3 makes of the control
+sequences. It is in `terminal/libvterm`, with some additions that are marked with VESC Desk there.
 
-For another computer, SSH runs `repowatch link` there, which only connects its input and output to the local socket that also the commands
-of agents use. RepoWatch opens no port for that, and should not get one: a way in from the internet goes through a VPN or an SSH tunnel,
+For another computer, SSH runs `vesc_desk link` there, which only connects its input and output to the local socket that also the commands
+of agents use. VESC Desk opens no port for that, and should not get one: a way in from the internet goes through a VPN or an SSH tunnel,
 see [Who can get in](#who-can-get-in). Its only port is the one for UDP that hears the names in the network. The bytes that a program
 writes go to both windows. One that can not follow gets how the terminal looks instead, so the program never waits for it. Repositories
 are only read on the computer where they are: the other window asks for each diff, list, folder and search. Large answers are sent in

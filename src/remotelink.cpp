@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -37,7 +37,7 @@ using namespace Qt::StringLiterals;
 
 QString linkProgram()
 {
-    return QDir::homePath() + u"/.local/share/repowatch/repowatch"_s;
+    return QDir::homePath() + u"/.local/share/vesc_desk/vesc_desk"_s;
 }
 
 static bool writeAll(int file, const char *bytes, size_t count)
@@ -65,7 +65,7 @@ int runLink()
     address.sun_family = AF_UNIX;
     qstrncpy(address.sun_path, path.constData(), sizeof(address.sun_path));
     if (path.size() >= qsizetype(sizeof(address.sun_path)) || connect(window, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
-        const char answer[] = "{\"ok\":false,\"text\":\"RepoWatch is not open there.\"}\n";
+        const char answer[] = "{\"ok\":false,\"text\":\"VESC Desk is not open there.\"}\n";
         writeAll(STDOUT_FILENO, answer, strlen(answer));
         return 1;
     }

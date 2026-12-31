@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -272,7 +272,7 @@ private slots:
         TempRepo repo;
         fill(repo);
         TempHome home;
-        const QString state = home.dir.path() + u"/one.repowatch"_s;
+        const QString state = home.dir.path() + u"/one.vesc_desk"_s;
         const auto listOf = [](Workspace &window) { return window.findChild<LogPanel *>()->findChild<RepoTree *>(); };
         {
             Workspace window(state);
@@ -451,7 +451,7 @@ private slots:
             repo.git({"commit", "-q", "--allow-empty", "-m", "Commit " + QByteArray::number(i)});
         }
         TempHome home;
-        Workspace window(home.dir.path() + u"/one.repowatch"_s);
+        Workspace window(home.dir.path() + u"/one.vesc_desk"_s);
         window.resize(1000, 400);
         window.addRepo(repo.path);
         window.show();

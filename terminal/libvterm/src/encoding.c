@@ -95,7 +95,7 @@ static void decode_utf8(VTermEncoding *enc, void *data_,
         if((data->this_cp >= 0xD800 && data->this_cp <= 0xDFFF) ||
            data->this_cp == 0xFFFE ||
            data->this_cp == 0xFFFF ||
-           data->this_cp < 0xA0 || data->this_cp > 0x10FFFF) /* RepoWatch: they have no width */
+           data->this_cp < 0xA0 || data->this_cp > 0x10FFFF) /* VESC Desk: they have no width */
           data->this_cp = UNICODE_INVALID;
 #ifdef DEBUG_PRINT_UTF8
         printf(" char: U+%04x\n", data->this_cp);

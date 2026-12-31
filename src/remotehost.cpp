@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -212,7 +212,7 @@ void RemoteHost::take(QLocalSocket *socket, const QJsonObject &request)
         takeProgram(socket, request);
         return;
     } else if (request["version"_L1].toInt() != linkVersion) {
-        answer({{u"ok"_s, false}, {u"text"_s, tr("The two computers have different versions of RepoWatch. Use the latest one on both.")},
+        answer({{u"ok"_s, false}, {u"text"_s, tr("The two computers have different versions of VESC Desk. Use the latest one on both.")},
                 {u"program"_s, program.now().toJson()}});
         socket->disconnectFromServer();
         return;
@@ -262,7 +262,7 @@ void RemoteHost::sendProgram(QLocalSocket *socket)
 {
     startCopy(socket);
     const QByteArray hash = program.system.isEmpty() ? QByteArray() : FileSender::hashOf(program.file);
-    const QJsonObject object{{u"ok"_s, !hash.isEmpty()}, {u"text"_s, tr("RepoWatch there can not be read.")},
+    const QJsonObject object{{u"ok"_s, !hash.isEmpty()}, {u"text"_s, tr("VESC Desk there can not be read.")},
                              {u"size"_s, QFileInfo(program.file).size()}, {u"hash"_s, QString::fromLatin1(hash.toHex())}};
     socket->write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
     if (hash.isEmpty()) {
@@ -293,7 +293,7 @@ void RemoteHost::takeProgram(QLocalSocket *socket, const QJsonObject &request)
     Program newer = Program::from(request["program"_L1].toObject());
     newer.size = about["size"_L1].toInteger();
     if (!newer.canReplace(program)) {
-        refuse(tr("RepoWatch there is not older, or it can not be replaced."));
+        refuse(tr("VESC Desk there is not older, or it can not be replaced."));
         return;
     } else if (mReceiver) {
         refuse(tr("Another one is being copied there already. Try again when that is done."));
@@ -991,7 +991,7 @@ void RemoteHost::open(Client *client, const QString &path, bool asPage)
         opened(client, mWindow->tabForFolders({path})); // The other window adds the repositories, as there can be a question about them
     } else if (file.isFile() && isMarkdown(path)) {
         opened(client, asPage ? mWindow->openPage(path, false) : mWindow->openFile(path, false));
-    } else if (file.isFile() && file.suffix() == "repowatch"_L1 && !asPage) {
+    } else if (file.isFile() && file.suffix() == "vesc_desk"_L1 && !asPage) {
         opened(client, mWindow->openFile(path, false));
     } else {
         notOpened(client, path);

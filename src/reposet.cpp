@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -127,7 +127,7 @@ bool addToRepoSet(const QString &fileName, const QList<RepoSet::Entry> &repos, Q
         before.close(); // Windows does not replace it otherwise
         text += text.isEmpty() || text.endsWith('\n') ? "" : "\n";
     } else {
-        text = u"# %1\n\nThese repositories belong together. RepoWatch opens them from this file. The text after a link says "
+        text = u"# %1\n\nThese repositories belong together. VESC Desk opens them from this file. The text after a link says "
                "what the\nrepository is, for you and for agents.\n\n"_s.arg(info.completeBaseName()).toUtf8();
     }
     const QList<RepoSet::Entry> known = readRepoSet(fileName).repos;
@@ -181,7 +181,7 @@ QList<RepoSetFile> findRepoSets(const QString &folder, const CancelFlag &cancel)
         }
     };
 
-    const QFileInfoList opened = QDir(configFolder() + "/tabs"_L1).entryInfoList({u"*.repowatch"_s}, QDir::Files);
+    const QFileInfoList opened = QDir(configFolder() + "/tabs"_L1).entryInfoList({u"*.vesc_desk"_s}, QDir::Files);
     for (const QFileInfo &file : opened) {
         QSettings state(file.filePath(), QSettings::IniFormat);
         const QString set = state.value("set"_L1).toString();

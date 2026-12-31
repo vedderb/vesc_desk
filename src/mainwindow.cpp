@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -77,12 +77,12 @@ constexpr int refreshWhenActiveMs = 10000;
 
 QString menuFile()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/applications/repowatch.desktop"_s;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/applications/vesc_desk.desktop"_s;
 }
 
 QString menuIcon()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/icons/hicolor/256x256/apps/repowatch.png"_s;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/icons/hicolor/256x256/apps/vesc_desk.png"_s;
 }
 
 // With the rules for quoting in these files: first those for commands, and then every backslash is written twice
@@ -312,7 +312,7 @@ void MainWindow::makeCommands()
                      QKeySequence(), [this]() { chooseFile(); });
 #ifdef HAS_TERMINAL
     mAddCommands.add(u"terminal"_s, tr("Another Computer…"),
-                     tr("What is open in RepoWatch on another computer, with its terminals and chats, over SSH"),
+                     tr("What is open in VESC Desk on another computer, with its terminals and chats, over SSH"),
                      QKeySequence(), [this]() { chooseComputer(); });
 #endif
 
@@ -367,7 +367,7 @@ void MainWindow::makeCommands()
         showState();
     }
     menu.add(u"restart"_s, tr("Restart"),
-             tr("Closes RepoWatch and starts it again with the same tabs, such as after a new version was built"),
+             tr("Closes VESC Desk and starts it again with the same tabs, such as after a new version was built"),
              QKeySequence(), [this]() { restart(); });
 }
 
@@ -753,7 +753,7 @@ void MainWindow::chooseComputer()
     const QStringList before = Computers::addresses();
     bool ok = false;
     const QString address = QInputDialog::getItem(this, tr("Another Computer"), tr("Its address for SSH, such as name@192.168.1.20 or a "
-        "name from ~/.ssh/config.\nRepoWatch has to be open there, with Other Computers turned on at its Home tab."), before, 0, true, &ok).trimmed();
+        "name from ~/.ssh/config.\nVESC Desk has to be open there, with Other Computers turned on at its Home tab."), before, 0, true, &ok).trimmed();
     if (ok && RemoteTab::isAddress(address)) {
         openComputer(address);
     } else if (ok && !address.isEmpty()) {
@@ -837,7 +837,7 @@ void MainWindow::chooseFolder()
 void MainWindow::chooseFile()
 {
     const QString file = QFileDialog::getOpenFileName(this, tr("Open"), settings().value("lastFolder"_L1).toString(),
-                                                      tr("Markdown and saved tabs (*.md *.markdown *.repowatch)"));
+                                                      tr("Markdown and saved tabs (*.md *.markdown *.vesc_desk)"));
     if (!file.isEmpty()) {
         settings().setValue("lastFolder"_L1, QFileInfo(file).path());
         openFile(file);
@@ -877,7 +877,7 @@ void MainWindow::addToMenu()
     if (ok) {
         file.write(u"[Desktop Entry]\nType=Application\nName=%1\nComment=Shows the changes in git repositories while they "
                    "are made\n%2\nIcon=%3\nTerminal=false\nCategories=Development;RevisionControl;\n"
-                   "StartupWMClass=repowatch\nMimeType=text/markdown;\n"_s.arg(QStringLiteral(APP_NAME), menuCommand(), icon).toUtf8());
+                   "StartupWMClass=vesc_desk\nMimeType=text/markdown;\n"_s.arg(QStringLiteral(APP_NAME), menuCommand(), icon).toUtf8());
         ok = file.flush();
     }
     if (!ok) {
@@ -888,7 +888,7 @@ void MainWindow::addToMenu()
     const bool isWanted = confirm(this, tr("Application Menu"), tr("%1 is in the application menu now. Do this again if "
         "you move the program.\n\nShould Markdown files open with it from now on, such as from the file manager?")
         .arg(QStringLiteral(APP_NAME)));
-    if (isWanted && QProcess::execute(u"xdg-mime"_s, {u"default"_s, u"repowatch.desktop"_s, u"text/markdown"_s}) != 0) {
+    if (isWanted && QProcess::execute(u"xdg-mime"_s, {u"default"_s, u"vesc_desk.desktop"_s, u"text/markdown"_s}) != 0) {
         warn(this, tr("Markdown"), tr("That did not work here. You can choose it in the file manager, where you "
                              "select with which program a file opens."));
     }
@@ -908,10 +908,10 @@ void MainWindow::removeFromMenu()
     if (defaults.open(QIODevice::ReadOnly)) {
         const QByteArray before = defaults.readAll();
         QList<QByteArray> lines = before.split('\n');
-        lines.removeIf([](const QByteArray &line) { return line.startsWith("text/markdown=") && line.trimmed().endsWith("=repowatch.desktop"); });
+        lines.removeIf([](const QByteArray &line) { return line.startsWith("text/markdown=") && line.trimmed().endsWith("=vesc_desk.desktop"); });
         for (QByteArray &line : lines) {
             if (line.startsWith("text/markdown=")) {
-                line.replace("=repowatch.desktop;", "=").replace(";repowatch.desktop;", ";");
+                line.replace("=vesc_desk.desktop;", "=").replace(";vesc_desk.desktop;", ";");
             }
         }
         const QByteArray after = lines.join('\n');
@@ -1102,7 +1102,7 @@ void MainWindow::dropEvent(QDropEvent *event)
     Workspace *workspace = current();
     for (const QUrl &url : urls) {
         const QFileInfo info(url.toLocalFile());
-        if (info.suffix() == "repowatch"_L1 || (info.isFile() && isMarkdown(info.filePath()))) {
+        if (info.suffix() == "vesc_desk"_L1 || (info.isFile() && isMarkdown(info.filePath()))) {
             openFile(info.filePath());
         } else {
             folders.append(info.isDir() ? info.filePath() : info.path());

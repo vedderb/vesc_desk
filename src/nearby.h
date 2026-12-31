@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -28,7 +28,7 @@
 
 class QUdpSocket;
 
-// Finds RepoWatch on other computers in the same network. One that wants to be found sends its name again and again to all others,
+// Finds VESC Desk on other computers in the same network. One that wants to be found sends its name again and again to all others,
 // and does not listen to anything. That is off each time the program starts. The others only listen while Home is open.
 // Anybody in the network can send such a name, so it is only an address to try. SSH checks that it is the right computer.
 class Nearby : public QObject

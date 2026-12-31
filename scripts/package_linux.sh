@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# package_linux.sh: makes RepoWatch-x86_64.AppImage in dist/ of what build.sh made. It runs on distributions that are at
+# package_linux.sh: makes vesc_desk-x86_64.AppImage in dist/ of what build.sh made. It runs on distributions that are at
 # least as new as the one it is built on, see docker_linux.sh.
 # APPIMAGETOOL and APPIMAGE_RUNTIME can be files that are here already. Otherwise they are downloaded once, to tools in the build folder.
 set -euo pipefail
@@ -31,8 +31,8 @@ fi
 
 rm -rf "$APP"
 DESTDIR="$PWD/$APP" cmake --install "$BUILD_DIR" --prefix /usr --strip
-cp res/repowatch.desktop res/repowatch.png "$APP/"
-ln -s usr/bin/repowatch "$APP/AppRun"
+cp res/vesc_desk.desktop res/vesc_desk.png "$APP/"
+ln -s usr/bin/vesc_desk "$APP/AppRun"
 
 # Only the plugins that are used
 for plugin in platforms/libqxcb.so platforms/libqwayland.so platforms/libqoffscreen.so platformthemes/libqgtk3.so \
@@ -61,4 +61,4 @@ chmod +x "$APPIMAGETOOL"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream --runtime-file "$APPIMAGE_RUNTIME" "$APP" \
     dist/new.AppImage
 APPIMAGE_EXTRACT_AND_RUN=1 dist/new.AppImage --version
-mv dist/new.AppImage dist/RepoWatch-x86_64.AppImage # The old one can be running, which goes on when its file is replaced
+mv dist/new.AppImage dist/vesc_desk-x86_64.AppImage # The old one can be running, which goes on when its file is replaced

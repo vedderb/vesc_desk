@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -32,12 +32,12 @@ static QString shortHash(const QString &text)
 
 QString configFolder()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u'/' + QStringLiteral(APP_NAME);
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u'/' + QStringLiteral(PROGRAM_NAME);
 }
 
 QString settingsFile()
 {
-    return configFolder() + u'/' + QStringLiteral(APP_NAME) + u".ini"_s;
+    return configFolder() + u'/' + QStringLiteral(PROGRAM_NAME) + u".ini"_s;
 }
 
 QSettings settings()
@@ -48,11 +48,11 @@ QSettings settings()
 QString stateFileFor(const QString &opened)
 {
     const QString path = QFileInfo(opened).absoluteFilePath();
-    if (path.endsWith(".repowatch"_L1)) {
+    if (path.endsWith(".vesc_desk"_L1)) {
         return path;
     }
     const QString name = QFileInfo(path).completeBaseName();
-    return u"%1/tabs/%2-%3.repowatch"_s.arg(configFolder(), name.isEmpty() ? u"tab"_s : name, shortHash(path));
+    return u"%1/tabs/%2-%3.vesc_desk"_s.arg(configFolder(), name.isEmpty() ? u"tab"_s : name, shortHash(path));
 }
 
 QString tabIdFor(const QString &stateFile)

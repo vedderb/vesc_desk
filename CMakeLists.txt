@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(RepoWatch LANGUAGES C CXX) # There are no version numbers, see cmake/buildversion.cmake
-string(TOLOWER ${PROJECT_NAME} PROGRAM)
+project(vesc_desk LANGUAGES C CXX) # There are no version numbers, see cmake/buildversion.cmake
+set(PROGRAM ${PROJECT_NAME}) # Also for its folders and files
+set(APP_NAME "VESC Desk")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
@@ -23,7 +24,7 @@ add_custom_target(buildversion
 add_library(spelling OBJECT spelling/spelling.cpp spelling/spelling.h spelling/spellcheck.cpp spelling/spellcheck.h)
 target_include_directories(spelling PRIVATE src)
 target_link_libraries(spelling PRIVATE Qt6::Widgets)
-target_compile_definitions(spelling PRIVATE APP_NAME="${PROJECT_NAME}")
+target_compile_definitions(spelling PRIVATE APP_NAME="${APP_NAME}")
 
 # Pseudo terminals are something else on Windows
 option(WITH_TERMINAL "Terminals, chats with agents and other computers" ${UNIX})
@@ -116,7 +117,7 @@ add_library(core STATIC
     src/programcopy.cpp src/programcopy.h
     src/tools.cpp src/tools.h src/toolsdialog.cpp src/toolsdialog.h
     src/updater.cpp src/updater.h src/updatebar.cpp src/updatebar.h
-    res/repowatch.qrc
+    res/vesc_desk.qrc
     src/version.h ${CMAKE_BINARY_DIR}/version.cpp)
 add_dependencies(core buildversion)
 set_source_files_properties(${CMAKE_BINARY_DIR}/version.cpp PROPERTIES SKIP_AUTOMOC ON)
@@ -126,29 +127,29 @@ if(WITH_TERMINAL)
     target_include_directories(core PUBLIC terminal/libvterm/include)
     target_compile_definitions(core PUBLIC HAS_TERMINAL)
 endif()
-set(UPDATE_REPOSITORY "$ENV{GITHUB_REPOSITORY}" CACHE STRING "On GitHub, such as name/repowatch, where the program looks for newer builds. Empty in all builds but the automatic ones.")
+set(UPDATE_REPOSITORY "$ENV{GITHUB_REPOSITORY}" CACHE STRING "On GitHub, such as name/vesc_desk, where the program looks for newer builds. Empty in all builds but the automatic ones.")
 if(UPDATE_REPOSITORY)
     set_source_files_properties(src/updater.cpp PROPERTIES COMPILE_DEFINITIONS UPDATE_REPOSITORY="${UPDATE_REPOSITORY}")
 endif()
-target_compile_definitions(core PUBLIC APP_NAME="${PROJECT_NAME}" QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
+target_compile_definitions(core PUBLIC APP_NAME="${APP_NAME}" PROGRAM_NAME="${PROGRAM}" QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 target_compile_options(core PUBLIC $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 add_executable(${PROGRAM} WIN32 src/main.cpp)
 if(WIN32)
     enable_language(RC)
-    target_sources(${PROGRAM} PRIVATE res/repowatch.rc)
+    target_sources(${PROGRAM} PRIVATE res/vesc_desk.rc)
 endif()
 target_link_libraries(${PROGRAM} PRIVATE core)
 if(APPLE)
-    target_sources(${PROGRAM} PRIVATE res/repowatch.icns)
-    set_source_files_properties(res/repowatch.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-    set_target_properties(${PROGRAM} PROPERTIES MACOSX_BUNDLE ON MACOSX_BUNDLE_BUNDLE_NAME ${PROJECT_NAME}
-        MACOSX_BUNDLE_GUI_IDENTIFIER com.vesc-project.repowatch MACOSX_BUNDLE_ICON_FILE repowatch.icns)
+    target_sources(${PROGRAM} PRIVATE res/vesc_desk.icns)
+    set_source_files_properties(res/vesc_desk.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(${PROGRAM} PROPERTIES MACOSX_BUNDLE ON MACOSX_BUNDLE_BUNDLE_NAME ${APP_NAME}
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.vesc-project.vesc-desk MACOSX_BUNDLE_ICON_FILE vesc_desk.icns)
 endif()
 install(TARGETS ${PROGRAM} BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 set(licenses licenses)
 if(UNIX AND NOT APPLE)
-    set(licenses share/doc/repowatch)
+    set(licenses share/doc/vesc_desk)
 endif()
 install(FILES LICENSE DESTINATION ${licenses} COMPONENT licenses)
 install(FILES markdown/md4c/LICENSE.md DESTINATION ${licenses} RENAME LICENSE-md4c.md COMPONENT licenses)
@@ -159,8 +160,8 @@ if(UNIX AND NOT APPLE)
     # The package has the libraries in lib. The older kind of path is also used for the libraries that those need.
     set_target_properties(${PROGRAM} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
     target_link_options(${PROGRAM} PRIVATE -Wl,--disable-new-dtags)
-    install(FILES res/repowatch.desktop DESTINATION share/applications)
-    install(FILES res/repowatch.png DESTINATION share/icons/hicolor/256x256/apps)
+    install(FILES res/vesc_desk.desktop DESTINATION share/applications)
+    install(FILES res/vesc_desk.png DESTINATION share/icons/hicolor/256x256/apps)
 endif()
 
 option(BUILD_TESTING "Build the tests" ON)

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- The V of VESC on a desk with drawers -->
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="#19181c"/>
+  <rect x="5" y="5" width="118" height="118" rx="26" fill="none" stroke="#3a3940" stroke-width="2"/>
+  <path transform="translate(33 15) scale(0.0905)" d="m441.9 61.9l-115.3 259.2c-15.8 35.4-66 35.4-81.7 0l-69.5-156.1c-15.8-35.4-66-35.4-81.7 0l-93.6 210.2h202c17.6 0 33.7 10.4 40.8 26.6l98.6 221.4c15.7 35.4 65.9 35.4 81.7 0l261.5-587.8h-201.9c-17.7 0-33.7 10.4-40.9 26.5z" fill="#f05a22"/>
+  <rect x="20" y="78" width="88" height="10" rx="3" fill="#e6e6e6"/>
+  <rect x="27" y="84" width="9" height="26" rx="2" fill="#e6e6e6"/>
+  <rect x="70" y="91" width="31" height="8" rx="2" fill="#e6e6e6"/>
+  <rect x="70" y="102" width="31" height="8" rx="2" fill="#e6e6e6"/>
+</svg>

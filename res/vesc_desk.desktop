@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=RepoWatch
+Name=VESC Desk
 Comment=Shows the changes in git repositories while they are made, and Markdown
-Exec=repowatch %F
-Icon=repowatch
+Exec=vesc_desk %F
+Icon=vesc_desk
 Terminal=false
 Categories=Development;RevisionControl;
 MimeType=text/markdown;
-StartupWMClass=repowatch
+StartupWMClass=vesc_desk

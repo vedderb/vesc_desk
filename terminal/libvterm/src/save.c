@@ -1,4 +1,4 @@
-/* RepoWatch: what is needed to make another terminal that goes on where this one is */
+/* VESC Desk: what is needed to make another terminal that goes on where this one is */
 
 #include "vterm_internal.h"
 

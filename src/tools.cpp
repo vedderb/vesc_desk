@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -131,7 +131,7 @@ Agent agent(const QString &id)
 
 QString adapterFolder()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/repowatch/agents"_s;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/vesc_desk/agents"_s;
 }
 
 // The archives can be unpacked there with a folder for each version
@@ -240,7 +240,7 @@ Tool tool(Id id)
                 find(u"npm"_s).isEmpty() ? QString() : u"npm install -g @agentclientprotocol/codex-acp"_s,
                 u"https://github.com/agentclientprotocol/codex-acp"_s, tr("It needs Node.js, which has npm.")};
     case Ssh:
-        return {u"SSH"_s, tr("To open RepoWatch on another computer"), find(u"ssh"_s), packageCommand(u"openssh-client"_s, u"openssh-clients"_s, u"openssh"_s),
+        return {u"SSH"_s, tr("To open VESC Desk on another computer"), find(u"ssh"_s), packageCommand(u"openssh-client"_s, u"openssh-clients"_s, u"openssh"_s),
                 u"https://www.openssh.com/portable.html"_s};
     case SshServer: {
         QString command = packageCommand(u"openssh-server"_s, u"openssh-server"_s, u"openssh"_s);

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -75,7 +75,7 @@ public:
 
     void setLoad(const ComputerLoad &load, const QList<LoadSample> &samples);
     void setDetails(const LoadDetails &details);
-    void showNoDetails(); // The RepoWatch there does not know them
+    void showNoDetails(); // The VESC Desk there does not know them
 
 private:
     static constexpr int rows = 8;

@@ -21,7 +21,7 @@
 
 #define INTERMED_MAX 16
 
-#define CSI_ARGS_MAX 32 /* RepoWatch: was 16 */
+#define CSI_ARGS_MAX 32 /* VESC Desk: was 16 */
 #define CSI_LEADER_MAX 16
 
 #define BUFIDX_PRIMARY   0
@@ -50,7 +50,7 @@ struct VTermPen
   unsigned int font:4; /* To store 0-9 */
   unsigned int small:1;
   unsigned int baseline:2;
-  unsigned int dim:1; /* RepoWatch */
+  unsigned int dim:1; /* VESC Desk */
 };
 
 struct VTermState
@@ -99,7 +99,7 @@ struct VTermState
 #define MOUSE_WANT_MOVE  0x04
 
   enum { MOUSE_X10, MOUSE_UTF8, MOUSE_SGR, MOUSE_RXVT } mouse_protocol;
-  int resets; /* RepoWatch: how often everything was reset */
+  int resets; /* VESC Desk: how often everything was reset */
 
   /* Last glyph output, for Unicode recombining purposes */
   uint32_t *combine_chars;
@@ -122,7 +122,7 @@ struct VTermState
     unsigned int leftrightmargin:1;
     unsigned int bracketpaste:1;
     unsigned int report_focus:1;
-    unsigned int sync_output:1; /* RepoWatch */
+    unsigned int sync_output:1; /* VESC Desk */
   } mode;
 
   VTermEncodingInstance encoding[4], encoding_utf8;

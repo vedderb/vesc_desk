@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -75,16 +75,16 @@ QJsonObject ask(QLocalSocket &socket, const QJsonObject &request, int timeout)
 
 QString connectError(QLocalSocket::LocalSocketError error)
 {
-    const QString start = u"Go on without the window, or ask the user to open RepoWatch with: %1"_s
+    const QString start = u"Go on without the window, or ask the user to open VESC Desk with: %1"_s
                               .arg(shellQuoted(programPath()));
     if (error == QLocalSocket::ServerNotFoundError || error == QLocalSocket::ConnectionRefusedError) {
         if (!QFileInfo(QFileInfo(socketPath()).path()).isReadable()) {
             return u"The folder of the socket, %1, can not be reached from here, for example as this runs in a sandbox. "
                    "Go on without the window, or run this outside of the sandbox."_s.arg(QFileInfo(socketPath()).path());
         }
-        return u"RepoWatch is not open. "_s + start;
+        return u"VESC Desk is not open. "_s + start;
     }
-    return u"RepoWatch is open, but it can not be reached from here, for example as this runs in a sandbox. "
+    return u"VESC Desk is open, but it can not be reached from here, for example as this runs in a sandbox. "
            "Go on without the window, or run this outside of the sandbox."_s;
 }
 
@@ -108,7 +108,7 @@ QString programPath()
 
 QString socketPath()
 {
-    const QString name = QStringLiteral(APP_NAME).toLower();
+    const QString name = QStringLiteral(PROGRAM_NAME);
 #ifdef Q_OS_UNIX
     // Only this user can open what is in this folder. The variable can be missing for an agent.
     QString folder = qEnvironmentVariable("XDG_RUNTIME_DIR");
@@ -146,7 +146,7 @@ QString helpText(const QString &program)
   %1 <folder>...        Open the repositories in these folders in a tab
   %1 <file>.md          Open a set of repositories, which a Markdown file describes, in a tab
   %1 <page>.md          Open any other Markdown file as a page, for the user to read or edit
-  %1 <file>.repowatch   Open a tab that was saved
+  %1 <file>.vesc_desk   Open a tab that was saved
 
 A set of repositories is a Markdown file with one list item for each, which starts with a link to its folder. The folder is
 relative to the file. The text after it says what the repository is, for the user and for agents. The rest is free text.
@@ -192,7 +192,7 @@ repository that you are in, or else to the one that is shown, and the user has t
 // For an agent that is started in a terminal of the window
 QString guideText(bool inChat)
 {
-    return uR"(You run in a %2 of RepoWatch, a window where the user sees the changes in git repositories while they are made. When they ask to see something, such as a file, the changes in a folder or where something is, show it in that window, and tell them in the %2 what it is. These commands only change what the window shows:
+    return uR"(You run in a %2 of VESC Desk, a window where the user sees the changes in git repositories while they are made. When they ask to see something, such as a file, the changes in a folder or where something is, show it in that window, and tell them in the %2 what it is. These commands only change what the window shows:
   %1 status    What the user sees and has selected now, for when they say this or here
   %1 show src/net.cpp:120-134 --note "The retry is here"    A place. Several can come after each other.
   %1 show src/net.cpp --changes    The changes of a file
@@ -258,7 +258,7 @@ int runAgentCommand(const QStringList &arguments)
         return arguments.size() == 2 ? checkSet(arguments[1]) : fail(u"check needs a .md file. See --help."_s);
     }
     const QString folder = QDir::currentPath();
-    QString tab = qEnvironmentVariable("REPOWATCH_TAB"); // In a terminal of the window
+    QString tab = qEnvironmentVariable("VESC_DESK_TAB"); // In a terminal of the window
     QString name = qEnvironmentVariableIsSet("CLAUDECODE") ? u"Claude"_s : u"An agent"_s;
     QJsonArray places;
     QString toType;
@@ -344,7 +344,7 @@ int runAgentCommand(const QStringList &arguments)
         return fail(text);
     }
     if (command == "screenshot"_L1) {
-        QTemporaryFile file(QDir::tempPath() + u"/repowatch-XXXXXX.png"_s); // Only this user can read it
+        QTemporaryFile file(QDir::tempPath() + u"/vesc_desk-XXXXXX.png"_s); // Only this user can read it
         file.setAutoRemove(false);
         const QByteArray picture = QByteArray::fromBase64(answer.value("picture"_L1).toString().toLatin1());
         if (!file.open() || file.write(picture) != picture.size() || !file.flush()) {

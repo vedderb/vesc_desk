@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -47,7 +47,7 @@ class Shell;
 class Terminal;
 class Workspace;
 
-// Lets a RepoWatch on another computer show the tabs with repositories and pages and the terminals of this one, and work in them, see RemoteTab for
+// Lets a VESC Desk on another computer show the tabs with repositories and pages and the terminals of this one, and work in them, see RemoteTab for
 // its side. The programs only know this one: they go on when the other one is gone, and never wait for it.
 // Agents can open the same socket, but they must not press Enter. So this is off until the user turns it on, and only a program that
 // the SSH server of the system started is let in.

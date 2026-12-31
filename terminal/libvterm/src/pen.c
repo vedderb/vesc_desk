@@ -171,7 +171,7 @@ INTERNAL void vterm_state_resetpen(VTermState *state)
 {
   state->pen.bold = 0;      setpenattr_bool(state, VTERM_ATTR_BOLD, 0);
   state->pen.underline = 0; setpenattr_int (state, VTERM_ATTR_UNDERLINE, 0);
-  state->pen.dim = 0;       setpenattr_bool(state, VTERM_ATTR_DIM, 0); // RepoWatch
+  state->pen.dim = 0;       setpenattr_bool(state, VTERM_ATTR_DIM, 0); // VESC Desk
   state->pen.italic = 0;    setpenattr_bool(state, VTERM_ATTR_ITALIC, 0);
   state->pen.blink = 0;     setpenattr_bool(state, VTERM_ATTR_BLINK, 0);
   state->pen.reverse = 0;   setpenattr_bool(state, VTERM_ATTR_REVERSE, 0);
@@ -203,7 +203,7 @@ INTERNAL void vterm_state_savepen(VTermState *state, int save)
     setpenattr_int (state, VTERM_ATTR_FONT,      state->pen.font);
     setpenattr_bool(state, VTERM_ATTR_SMALL,     state->pen.small);
     setpenattr_int (state, VTERM_ATTR_BASELINE,  state->pen.baseline);
-    setpenattr_bool(state, VTERM_ATTR_DIM,       state->pen.dim); // RepoWatch
+    setpenattr_bool(state, VTERM_ATTR_DIM,       state->pen.dim); // VESC Desk
 
     setpenattr_col( state, VTERM_ATTR_FOREGROUND, state->pen.fg);
     setpenattr_col( state, VTERM_ATTR_BACKGROUND, state->pen.bg);
@@ -303,7 +303,7 @@ INTERNAL void vterm_state_setpen(VTermState *state, const long args[], int argco
       break;
     }
 
-    case 2: // Dim on (RepoWatch)
+    case 2: // Dim on (VESC Desk)
       state->pen.dim = 1;
       setpenattr_bool(state, VTERM_ATTR_DIM, 1);
       break;
@@ -366,7 +366,7 @@ INTERNAL void vterm_state_setpen(VTermState *state, const long args[], int argco
       setpenattr_int(state, VTERM_ATTR_UNDERLINE, state->pen.underline);
       break;
 
-    case 22: // Bold off, and dim (RepoWatch)
+    case 22: // Bold off, and dim (VESC Desk)
       state->pen.bold = 0;
       setpenattr_bool(state, VTERM_ATTR_BOLD, 0);
       state->pen.dim = 0;
@@ -441,7 +441,7 @@ INTERNAL void vterm_state_setpen(VTermState *state, const long args[], int argco
       setpenattr_col(state, VTERM_ATTR_BACKGROUND, state->pen.bg);
       break;
 
-    case 58: { // Color of the underline, which is not used but has numbers that are something else on their own (RepoWatch)
+    case 58: { // Color of the underline, which is not used but has numbers that are something else on their own (VESC Desk)
       VTermColor unused = state->pen.fg;
       if(argcount - argi < 2)
         return;
@@ -616,7 +616,7 @@ int vterm_state_get_penattr(const VTermState *state, VTermAttr attr, VTermValue 
     val->number = state->pen.baseline;
     return 1;
 
-  case VTERM_ATTR_DIM: // RepoWatch
+  case VTERM_ATTR_DIM: // VESC Desk
     val->boolean = state->pen.dim;
     return 1;
 

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -126,7 +126,7 @@ private slots:
         QVERIFY(log.readAll().contains("-p 2222 -- ben@::1 exec"));
 
         // A file from somebody else does not connect to anything
-        QSettings state(mDir.path() + u"/computer-x.repowatch"_s, QSettings::IniFormat);
+        QSettings state(mDir.path() + u"/computer-x.vesc_desk"_s, QSettings::IniFormat);
         state.setValue("address"_L1, u"desk"_s);
         state.sync();
         QVERIFY(RemoteTab::addressIn(state.fileName()).isEmpty());
@@ -150,12 +150,12 @@ private slots:
 
         // What others can send
         QUdpSocket socket;
-        for (const QByteArray &bytes : {"x"_ba, "{}"_ba, "{\"repowatch\":\"1\",\"name\":\"bad\",\"user\":\"-oProxyCommand=x\"}"_ba,
-                                        "{\"repowatch\":\"2\",\"name\":\"bad\",\"user\":\"a@b\"}"_ba, "{\"repowatch\":\"3\",\"name\":\"\",\"user\":\"a\"}"_ba}) {
+        for (const QByteArray &bytes : {"x"_ba, "{}"_ba, "{\"vesc_desk\":\"1\",\"name\":\"bad\",\"user\":\"-oProxyCommand=x\"}"_ba,
+                                        "{\"vesc_desk\":\"2\",\"name\":\"bad\",\"user\":\"a@b\"}"_ba, "{\"vesc_desk\":\"3\",\"name\":\"\",\"user\":\"a\"}"_ba}) {
             socket.writeDatagram(bytes, here, port);
         }
         for (int i = 0; i < 20; i++) {
-            socket.writeDatagram("{\"repowatch\":\"n" + QByteArray::number(i) + "\",\"name\":\"many\",\"user\":\"a\"}", here, port);
+            socket.writeDatagram("{\"vesc_desk\":\"n" + QByteArray::number(i) + "\",\"name\":\"many\",\"user\":\"a\"}", here, port);
         }
         QTRY_COMPARE(other.computers().size(), 8);
         QVERIFY(std::none_of(other.computers().cbegin(), other.computers().cend(), [](const auto &one) { return one.name == "bad"_L1; }));
@@ -312,7 +312,7 @@ private slots:
         QVERIFY(!mTab->isConnected());
         QFile log(mDir.path() + u"/log"_s);
         QVERIFY(log.open(QIODevice::ReadOnly));
-        QVERIFY(log.readAll().contains("-p 2222 -- ben@desk exec ~/.local/share/repowatch/repowatch link\n"));
+        QVERIFY(log.readAll().contains("-p 2222 -- ben@desk exec ~/.local/share/vesc_desk/vesc_desk link\n"));
 
         for (QCheckBox *box : mMain->findChildren<QCheckBox *>()) {
             if (box->text() == "Other computers"_L1) {

@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -26,7 +26,7 @@
 #include <QMutex>
 #include <QWaitCondition>
 
-// The repositories of a RepoWatch on another computer. It is asked over the link and does the same there as RepoSource does here. When
+// The repositories of a VESC Desk on another computer. It is asked over the link and does the same there as RepoSource does here. When
 // the connection is lost those that wait go on waiting, and are asked again when it is back.
 class RemoteSource : public QObject, public RepoSource
 {

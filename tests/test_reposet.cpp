@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -141,7 +141,7 @@ private slots:
         TempRepo a(u"a"_s), b(u"b"_s), c(u"c"_s);
         QTemporaryDir dir;
         const QString file = dir.filePath(u"set.md"_s);
-        const QString settings = dir.filePath(u"set.repowatch"_s);
+        const QString settings = dir.filePath(u"set.vesc_desk"_s);
         const QString text = u"# Both\n- [a](%1): The first one\n- [b](%2)\n"_s;
         writeFile(file, text.arg(a.path, b.path));
         QSettings(settings, QSettings::IniFormat).setValue(u"set"_s, file);

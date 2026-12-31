@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -101,7 +101,7 @@ bool readFile(const QString &path, QByteArray *data)
 
 QString PageTab::newState(const QString &page)
 {
-    const QString file = u"%1/tabs/page-%2.repowatch"_s.arg(configFolder(), QUuid::createUuid().toString(QUuid::Id128).left(12));
+    const QString file = u"%1/tabs/page-%2.vesc_desk"_s.arg(configFolder(), QUuid::createUuid().toString(QUuid::Id128).left(12));
     QSettings(file, QSettings::IniFormat).setValue("page"_L1, QFileInfo(page).absoluteFilePath());
     return file;
 }
@@ -852,7 +852,7 @@ AskDialog *PageTab::ask(Workspace *workspace)
     const QString selected = (inPage ? mView->textCursor() : mEdit->textCursor()).selection().toPlainText().trimmed();
     const auto lines = inPage ? mView->selectedLines() : mEdit->selectedLines();
     const QString name = QFileInfo(mPath).fileName();
-    QString text = u"This is about the page %1, which I have open in RepoWatch.\n"_s.arg(mPath);
+    QString text = u"This is about the page %1, which I have open in VESC Desk.\n"_s.arg(mPath);
     if (isDescription()) {
         text += u"  It is the description of the pull request for the branch %1 in %2\n"_s.arg(mBranch, mRepo);
         const QList<Repo *> repos = workspace ? workspace->model()->repos() : QList<Repo *>();

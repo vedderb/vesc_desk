@@ -16,9 +16,9 @@ entry() { # <system> <file>
 }
 list() {
     echo "{\"version\": \"$(TZ=UTC git log -1 --date=format-local:%Y-%m-%d --format='%cd (%h)')\", \"time\": $(git log -1 --format=%ct), \"files\": {"
-    entry linux-x86_64 RepoWatch-x86_64.AppImage
-    COMMA=', ' entry windows RepoWatch-win64.zip
-    COMMA=', ' entry macos RepoWatch-macos.dmg
+    entry linux-x86_64 vesc_desk-x86_64.AppImage
+    COMMA=', ' entry windows vesc_desk-win64.zip
+    COMMA=', ' entry macos vesc_desk-macos.dmg
     echo '}}'
 }
 if [ "${1:-}" = --list ]; then # Only shows it

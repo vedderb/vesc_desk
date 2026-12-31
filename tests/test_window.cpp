@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -370,7 +370,7 @@ private slots:
         TempHome home;
         TempRepo repo;
         repo.write(u"a.txt"_s, "a\n");
-        const QString file = home.dir.path() + u"/tab.repowatch"_s;
+        const QString file = home.dir.path() + u"/tab.vesc_desk"_s;
         {
             QSettings state(file, QSettings::IniFormat);
             state.beginWriteArray(u"repositories"_s, 1);
@@ -591,7 +591,7 @@ private slots:
         repo.write(u"src/a.txt"_s, "b\n");
         repo.write(u"src/pump.board"_s, "b\n");
         QFile::remove(repo.path + u"/src/old.board"_s);
-        Workspace window(home.dir.path() + u"/one.repowatch"_s);
+        Workspace window(home.dir.path() + u"/one.vesc_desk"_s);
         window.resize(1000, 600);
         window.addRepo(repo.path);
         window.show();
@@ -1178,7 +1178,7 @@ private slots:
         repo.commit("Change a");
         repo.write(u"lib/b.txt"_s, "1\n2\n");
         repo.commit("Change b");
-        const QString settings = home.dir.path() + u"/folder.repowatch"_s;
+        const QString settings = home.dir.path() + u"/folder.vesc_desk"_s;
         auto close = [](Workspace &window) {
             const auto buttons = window.findChildren<QToolButton *>();
             for (QToolButton *button : buttons) {
@@ -1413,7 +1413,7 @@ private slots:
         repo.write(u"a.txt"_s, text);
         repo.commit("Start");
         repo.write(u"a.txt"_s, QByteArray(text).replace("line 30\n", "line 30 is new\n"));
-        Workspace window(home.dir.path() + u"/a.repowatch"_s);
+        Workspace window(home.dir.path() + u"/a.vesc_desk"_s);
         window.show();
         Repo *one = window.addRepo(repo.path);
         QTRY_VERIFY(one->hasState());
@@ -1452,7 +1452,7 @@ private slots:
         TempHome home;
         TempRepo repo;
         repo.write(u"a.txt"_s, "1\n2\n3\n");
-        Workspace window(home.dir.path() + u"/a.repowatch"_s);
+        Workspace window(home.dir.path() + u"/a.vesc_desk"_s);
         window.show();
         Repo *one = window.addRepo(repo.path);
         QTRY_VERIFY(one->hasState());
@@ -1492,7 +1492,7 @@ private slots:
         repo.write(u"src/b.txt"_s, "b\n");
         repo.commit("Add b");
         QString file;
-        const QString settings = home.dir.path() + u"/review.repowatch"_s;
+        const QString settings = home.dir.path() + u"/review.vesc_desk"_s;
         {
             Workspace window(settings);
             window.show();
@@ -1614,7 +1614,7 @@ private slots:
         repo.write(u"wrong.png"_s, "Still no picture\n");
         repo.write(u"d.svg"_s, drawing("#ffff00"));
         QVERIFY(QFile::remove(repo.path + u"/gone.png"_s));
-        Workspace window(home.dir.path() + u"/pictures.repowatch"_s);
+        Workspace window(home.dir.path() + u"/pictures.vesc_desk"_s);
         window.resize(1200, 600);
         window.show();
         Repo *one = window.addRepo(repo.path);
@@ -1703,7 +1703,7 @@ private slots:
         repo.write(u"doc.md"_s, QByteArray(before).replace("Paragraph 30 of it.\n", "Paragraph 30 is new, see [other](other.md).\n")
                    .replace("Paragraph 40 of it.\n\n", ""));
         repo.write(u"a.txt"_s, "b\n");
-        Workspace window(home.dir.path() + u"/page.repowatch"_s);
+        Workspace window(home.dir.path() + u"/page.vesc_desk"_s);
         window.resize(1200, 600);
         window.show();
         Repo *one = window.addRepo(repo.path);
@@ -1777,7 +1777,7 @@ private slots:
         repo.write(u"b.txt"_s, "same\n");
         repo.commit("Start");
         repo.write(u"a.txt"_s, numbered(1, 50) + "new\n" + numbered(51, 100) + "short\n" + numbered(121, 400));
-        const QString settings = home.dir.path() + u"/sides.repowatch"_s;
+        const QString settings = home.dir.path() + u"/sides.vesc_desk"_s;
         {
             Workspace window(settings);
             window.resize(1000, 500);
@@ -1889,7 +1889,7 @@ private slots:
     {
         applyTheme(false);
         TempHome home;
-        Workspace window(home.dir.path() + u"/narrow.repowatch"_s);
+        Workspace window(home.dir.path() + u"/narrow.vesc_desk"_s);
         window.resize(1200, 400);
         window.show();
         QPushButton *log = nullptr, *agents = nullptr;
@@ -1944,7 +1944,7 @@ private slots:
         };
         repo.write(u"src/a.txt"_s, change(before, {50, 100, 121, 200, 300}));
         repo.write(u"b.txt"_s, change(before, {50, 380}));
-        const QString state = home.dir.path() + u"/more.repowatch"_s;
+        const QString state = home.dir.path() + u"/more.vesc_desk"_s;
         int count = 0;
         {
             Workspace window(state);
@@ -2090,7 +2090,7 @@ private slots:
         repo.write(u"a.cpp"_s, "int a; // " + QByteArray("word ").repeated(100) + "\n");
         repo.commit("Start");
         repo.write(u"a.md"_s, page("word", 1, 30) + longer + "New\n\n" + page("word", 32, 60));
-        Workspace window(home.dir.path() + u"/wrap.repowatch"_s);
+        Workspace window(home.dir.path() + u"/wrap.vesc_desk"_s);
         window.setFollow(false); // It would go to what changes
         window.resize(1000, 500);
         window.show();
@@ -2194,7 +2194,7 @@ private slots:
         repo.write(u"build/out.txt"_s, "ignored\n");
         repo.write(u"src/main.cpp"_s, "int main;\nint more;\n");
         repo.write(u"src/new.cpp"_s, "int added;\n");
-        const QString settings = home.dir.path() + u"/files.repowatch"_s;
+        const QString settings = home.dir.path() + u"/files.vesc_desk"_s;
         const auto treeOf = [](Workspace &window) { return window.findChild<FilesPanel *>()->findChild<RepoTree *>(); };
         const auto rows = [](RepoTree *tree) { // Those that can be seen
             QStringList names;

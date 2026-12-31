@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -40,8 +40,8 @@ namespace {
 
 constexpr int lookMs = 5000; // The user can be installing it
 constexpr int endMs = 1000;
-constexpr char keptVariable[] = "REPOWATCH_XPRA";
-constexpr char programVariable[] = "REPOWATCH_WINDOWS"; // The folder of the screen, for all programs that have their windows there
+constexpr char keptVariable[] = "VESC_DESK_XPRA";
+constexpr char programVariable[] = "VESC_DESK_WINDOWS"; // The folder of the screen, for all programs that have their windows there
 
 // Only the windows, the keyboard, the mouse and the clipboard. Nothing can start programs, open files or print.
 const QStringList both{u"--audio=no"_s, u"--pulseaudio=no"_s, u"--mdns=no"_s, u"--printing=no"_s, u"--file-transfer=no"_s, u"--open-files=no"_s,
@@ -193,7 +193,7 @@ QString Xpra::installCommand(const QString &release)
 XpraServer::XpraServer(int dpi, QObject *parent) : QObject(parent), mDisplay(freeDisplay())
 {
     const QString place = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    QTemporaryDir folder((place.isEmpty() ? QDir::tempPath() : place) + u"/repowatch-windows-XXXXXX"_s); // Only for this user
+    QTemporaryDir folder((place.isEmpty() ? QDir::tempPath() : place) + u"/vesc_desk-windows-XXXXXX"_s); // Only for this user
     folder.setAutoRemove(false);
     mFolder = folder.path();
     // Those that may show something on it, and not the file of the desktop. Xpra only takes one that is there.
@@ -353,7 +353,7 @@ XpraServer *XpraServer::takeKept(bool *isShownHere, QObject *parent)
 XpraViewer::XpraViewer(const QString &socket, const QString &computer, int dpi, QObject *parent) : QObject(parent), mProcess(new QProcess)
 {
     QProcessEnvironment env = shellEnvironment();
-    keepLook(env); // Also here, for one that was started by an older RepoWatch
+    keepLook(env); // Also here, for one that was started by an older VESC Desk
     mProcess->setProcessEnvironment(env);
     mProcess->setProcessChannelMode(QProcess::MergedChannels);
     mProcess->setStandardOutputFile(QProcess::nullDevice());

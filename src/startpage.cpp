@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -107,7 +107,7 @@ namespace {
 
 constexpr int longestComputer = 170;
 
-// Filled where RepoWatch is open, a ring where the computer is on, and gray when it does not answer
+// Filled where VESC Desk is open, a ring where the computer is on, and gray when it does not answer
 QIcon stateIcon(int state)
 {
     constexpr int size = 16, scale = 2;
@@ -154,10 +154,10 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     add->setProperty("primary", true);
     auto *folder = addWay(tr("Open Working Folder…"), tr("The folder with your projects. Repository sets in it are listed below."),
                           tr("Looks for them in this folder and three levels down"));
-    auto *open = addWay(tr("Open File…"), tr("A Markdown page to read or edit, a repository set (.md) or a tab that you saved (.repowatch)."),
+    auto *open = addWay(tr("Open File…"), tr("A Markdown page to read or edit, a repository set (.md) or a tab that you saved (.vesc_desk)."),
                         tr("Opens in its own tab"));
 #ifdef HAS_TERMINAL
-    auto *computer = addWay(tr("Another Computer…"), tr("Go on with what is open in RepoWatch on another computer, over SSH."),
+    auto *computer = addWay(tr("Another Computer…"), tr("Go on with what is open in VESC Desk on another computer, over SSH."),
                             tr("What runs in them runs there, and goes on when you leave"));
     connect(computer, &QPushButton::clicked, this, &StartPage::computerWanted);
 #endif
@@ -186,16 +186,16 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     mOthersHint->setTextFormat(Qt::PlainText);
     mOthersHint->setWordWrap(true);
     for (QWidget *widget : {static_cast<QWidget *>(mOthers), static_cast<QWidget *>(mOthersHint)}) {
-        widget->setToolTip(tr("RepoWatch on another computer can show what is open on this one and work in it, also type in the terminals. "
+        widget->setToolTip(tr("VESC Desk on another computer can show what is open on this one and work in it, also type in the terminals. "
                               "Only who can log in here with SSH can do that.\n\nThis is for a network that you trust, such as the one at home. "
                               "Do not open SSH to the internet for it: use a VPN."));
         widget->hide();
     }
     mAnnounce = new QPushButton(tr("Show in Network"));
     mAnnounce->setCheckable(true);
-    mAnnounce->setToolTip(tr("RepoWatch on other computers in the same network lists this one, so that you do not have to write its address.\n\n"
+    mAnnounce->setToolTip(tr("VESC Desk on other computers in the same network lists this one, so that you do not have to write its address.\n\n"
                              "It sends the names of this computer and of your user to all in the network, so leave it off in a public one. "
-                             "It is off again when RepoWatch is closed."));
+                             "It is off again when VESC Desk is closed."));
     mAnnounce->hide();
     connect(mOthers, &QCheckBox::toggled, this, &StartPage::othersAllowed);
     connect(mAnnounce, &QPushButton::toggled, this, &StartPage::announceWanted);
@@ -234,7 +234,7 @@ StartPage::StartPage(QWidget *parent) : QWidget(parent), mFolder(QDir::currentPa
     switches->addWidget(mLogSize, 3, 2);
     switches->addWidget(mClearLogs, 3, 3);
     for (QWidget *widget : {static_cast<QWidget *>(mLog), static_cast<QWidget *>(logHint), static_cast<QWidget *>(mLogSize)}) {
-        widget->setToolTip(tr("What you search for, open and use, with one file for each time that RepoWatch runs. An agent can read "
+        widget->setToolTip(tr("What you search for, open and use, with one file for each time that VESC Desk runs. An agent can read "
                               "them to improve the search. They are only in %1").arg(QDir::toNativeSeparators(ActionLog::folder())));
     }
 
@@ -319,7 +319,7 @@ void StartPage::showOthers(bool allowed, const QStringList &connected)
 {
     const QSignalBlocker blocker(mOthers);
     mOthers->setChecked(allowed);
-    mOthersHint->setText(connected.isEmpty() ? tr("Let RepoWatch on your other computers go on with what is open here, over SSH.")
+    mOthersHint->setText(connected.isEmpty() ? tr("Let VESC Desk on your other computers go on with what is open here, over SSH.")
                                              : tr("Connected now: %1").arg(connected.join(", "_L1)));
     mAnnounce->setEnabled(allowed);
     if (!allowed) {
@@ -365,8 +365,8 @@ void StartPage::fill(ComputerRow *row, const QList<Computer> &computers)
             row->buttons->insertWidget(i, button);
         }
         const Computer &computer = computers[i];
-        const QString state = computer.state == Computers::Open ? tr("RepoWatch is open there.")
-                              : computer.state == Computers::On ? tr("It is on. Whether RepoWatch is open there is seen when you connect.")
+        const QString state = computer.state == Computers::Open ? tr("VESC Desk is open there.")
+                              : computer.state == Computers::On ? tr("It is on. Whether VESC Desk is open there is seen when you connect.")
                               : computer.state == Computers::Silent ? tr("It does not answer now.") : tr("It is not known yet if it is on.");
         auto *button = static_cast<QPushButton *>(row->buttons->itemAt(i)->widget());
         button->setText(buttonText(button->fontMetrics().elidedText(computer.name, Qt::ElideMiddle, qRound(longestComputer * textZoom()))));
@@ -407,6 +407,6 @@ void StartPage::fill(const QList<RepoSetFile> &sets)
         ? tr("Repositories that belong together can be opened at once with a Markdown file. None was found around %1.\n\n"
              "To make one, add the folders and choose Save as Repository Set in the menu. Or write a list with links to the folders:\n"
              "- [firmware](../firmware): What it is\n\n"
-             "Or ask an agent: “Make a RepoWatch set of these repositories, see %2 --help”").arg(folder, programPath())
+             "Or ask an agent: “Make a VESC Desk set of these repositories, see %2 --help”").arg(folder, programPath())
         : tr("Click one to open it. These were opened before or are repository sets around %1, the last changed first.").arg(folder));
 }

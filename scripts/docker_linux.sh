@@ -5,6 +5,6 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-docker build -t repowatch-build scripts
+docker build -t vesc_desk-build scripts
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e JOBS -e BUILD_DIR=build-docker -e QT_DIR=/opt/Qt/6.12.0/gcc_64 \
-    -v "$PWD:/src" repowatch-build bash -c '/src/scripts/build.sh --test && /src/scripts/package_linux.sh'
+    -v "$PWD:/src" vesc_desk-build bash -c '/src/scripts/build.sh --test && /src/scripts/package_linux.sh'

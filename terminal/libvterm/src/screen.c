@@ -27,7 +27,7 @@ typedef struct
   unsigned int font      : 4; /* 0 to 9 */
   unsigned int small     : 1;
   unsigned int baseline  : 2;
-  unsigned int dim       : 1; /* RepoWatch */
+  unsigned int dim       : 1; /* VESC Desk */
 
   /* Extra state storage that isn't strictly pen-related */
   unsigned int protected_cell : 1;
@@ -445,7 +445,7 @@ static int setpenattr(VTermAttr attr, VTermValue *val, void *user)
   case VTERM_ATTR_BASELINE:
     screen->pen.baseline = val->number;
     return 1;
-  case VTERM_ATTR_DIM: /* RepoWatch */
+  case VTERM_ATTR_DIM: /* VESC Desk */
     screen->pen.dim = val->boolean;
     return 1;
 
@@ -538,7 +538,7 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
   while(old_row >= 0) {
     int old_row_end = old_row;
     /* TODO: Stop if dwl or dhl */
-    /* RepoWatch: this was >= 0, and went to row -1 when the start of the line in row 0 was scrolled away */
+    /* VESC Desk: this was >= 0, and went to row -1 when the start of the line in row 0 was scrolled away */
     while(REFLOW && old_lineinfo && old_row > 0 && old_lineinfo[old_row].continuation)
       old_row--;
     int old_row_start = old_row;
@@ -600,7 +600,7 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
         new_row_start, new_row_end, old_row_start, old_row_end, width);
 #endif
 
-    /* RepoWatch: a line that does not fit was removed except for its first row. Now as many rows as needed go to the
+    /* VESC Desk: a line that does not fit was removed except for its first row. Now as many rows as needed go to the
      * scrollback buffer, and the rest of it stays */
     int is_last = new_row_start < 0;
     if(is_last) {
@@ -673,7 +673,7 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
 
   /* We really expect the cursor position to be set by now */
   if(active && (new_cursor.row == -1 || new_cursor.col == -1)) {
-    /* RepoWatch: this was abort(), and can happen when a wrapped line with the cursor is moved off the top */
+    /* VESC Desk: this was abort(), and can happen when a wrapped line with the cursor is moved off the top */
     new_cursor.row = 0;
     new_cursor.col = old_cursor.col < new_cols ? old_cursor.col : new_cols - 1;
   }
@@ -682,7 +682,7 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
     /* Push spare lines to scrollback buffer */
     if(screen->callbacks && screen->callbacks->sb_pushline) {
       ScreenCell *shown = screen->buffer;
-      screen->buffer = old_buffer; /* RepoWatch: the altscreen can be the one that is shown */
+      screen->buffer = old_buffer; /* VESC Desk: the altscreen can be the one that is shown */
       for(int row = 0; row <= old_row; row++)
         sb_pushline_from_row(screen, row);
       screen->buffer = shown;
@@ -718,7 +718,7 @@ static void resize_buffer(VTermScreen *screen, int bufidx, int new_rows, int new
         dst->pen.font      = src->attrs.font;
         dst->pen.small     = src->attrs.small;
         dst->pen.baseline  = src->attrs.baseline;
-        dst->pen.dim       = src->attrs.dim; /* RepoWatch */
+        dst->pen.dim       = src->attrs.dim; /* VESC Desk */
 
         dst->pen.fg = src->fg;
         dst->pen.bg = src->bg;
@@ -985,7 +985,7 @@ size_t vterm_screen_get_text(const VTermScreen *screen, char *str, size_t len, c
   return _get_chars(screen, 1, str, len, rect);
 }
 
-/* RepoWatch: also from the screen that is not shown */
+/* VESC Desk: also from the screen that is not shown */
 int vterm_screen_get_cell_of(VTermScreen *screen, int altscreen, VTermPos pos, VTermScreenCell *cell)
 {
   ScreenCell *shown = screen->buffer;
@@ -1020,7 +1020,7 @@ int vterm_screen_get_cell(const VTermScreen *screen, VTermPos pos, VTermScreenCe
   cell->attrs.font      = intcell->pen.font;
   cell->attrs.small     = intcell->pen.small;
   cell->attrs.baseline  = intcell->pen.baseline;
-  cell->attrs.dim       = intcell->pen.dim; /* RepoWatch */
+  cell->attrs.dim       = intcell->pen.dim; /* VESC Desk */
 
   cell->attrs.dwl = intcell->pen.dwl;
   cell->attrs.dhl = intcell->pen.dhl;

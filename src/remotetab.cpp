@@ -1,14 +1,14 @@
 /*
     Copyright 2026 Benjamin Vedder	benjamin@vedder.se
 
-    This file is part of RepoWatch.
+    This file is part of VESC Desk.
 
-    RepoWatch is free software: you can redistribute it and/or modify
+    VESC Desk is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
-    RepoWatch is distributed in the hope that it will be useful,
+    VESC Desk is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
@@ -79,7 +79,7 @@ constexpr qsizetype longestStart = 1 << 20;
 
 QString RemoteTab::newState(const QString &address)
 {
-    const QString file = u"%1/tabs/computer-%2.repowatch"_s.arg(configFolder(), QUuid::createUuid().toString(QUuid::Id128).left(12));
+    const QString file = u"%1/tabs/computer-%2.vesc_desk"_s.arg(configFolder(), QUuid::createUuid().toString(QUuid::Id128).left(12));
     QSettings(file, QSettings::IniFormat).setValue("address"_L1, address);
     return file;
 }
@@ -393,7 +393,7 @@ void RemoteTab::giveKeyboard(QWidget *widget, bool now)
 
 QString RemoteTab::place() const
 {
-    return tr("RepoWatch on %1").arg(mAddress);
+    return tr("VESC Desk on %1").arg(mAddress);
 }
 
 QString RemoteTab::iconHelp() const
@@ -522,7 +522,7 @@ void RemoteTab::readStart()
     mOther = Program::from(answer["program"_L1].toObject());
     offerUpdate();
     if (!answer["ok"_L1].toBool()) {
-        mError = mIsReplaced ? tr("RepoWatch is updated here. Restart it to connect to %1.").arg(mAddress) : answer["text"_L1].toString();
+        mError = mIsReplaced ? tr("VESC Desk is updated here. Restart it to connect to %1.").arg(mAddress) : answer["text"_L1].toString();
         process->closeWriteChannel(); // It ends then
         return;
     }
@@ -585,8 +585,8 @@ void RemoteTab::offerUpdate()
 {
     const bool canGet = mOther.canReplace(program), canPut = program.now().canReplace(mOther);
     mUpdate->setText(canGet ? tr("Update Here") : tr("Update There"));
-    mUpdate->setToolTip(plainTip(canGet ? tr("RepoWatch on %1 is newer than this one. Copy it from there.").arg(mAddress)
-                                        : tr("RepoWatch on %1 is older than this one. Copy this one there.").arg(mAddress)));
+    mUpdate->setToolTip(plainTip(canGet ? tr("VESC Desk on %1 is newer than this one. Copy it from there.").arg(mAddress)
+                                        : tr("VESC Desk on %1 is older than this one. Copy this one there.").arg(mAddress)));
     mUpdate->setVisible(canGet || canPut);
 }
 
@@ -598,13 +598,13 @@ void RemoteTab::updateProgram()
         return;
     }
     const QString size = QLocale().formattedDataSize(isGet ? mOther.size : here.size, 0);
-    const QString question = isGet ? tr("%1 has RepoWatch %2, and here is %3. Copy it from there (%4) and replace this file?\n\n%5\n\n"
+    const QString question = isGet ? tr("%1 has VESC Desk %2, and here is %3. Copy it from there (%4) and replace this file?\n\n%5\n\n"
                                         "It is used after a restart, which you can do when it suits you.")
                                      .arg(mAddress, mOther.version, here.version, size, here.file)
-                                   : tr("%1 has RepoWatch %2, and here is %3. Copy this one there (%4) and replace it?\n\nRepoWatch there is started "
+                                   : tr("%1 has VESC Desk %2, and here is %3. Copy this one there (%4) and replace it?\n\nVESC Desk there is started "
                                         "again after that. What runs in its terminals goes on.").arg(mAddress, mOther.version, here.version, size);
     const Copy wanted = isGet ? Get : Put;
-    if (confirm(this, tr("Update RepoWatch"), question) && mCopy == NoCopy) {
+    if (confirm(this, tr("Update VESC Desk"), question) && mCopy == NoCopy) {
         mCopy = wanted;
         connectNow(true);
         showState(tr("Connecting to %1…").arg(mAddress), false);
@@ -616,11 +616,11 @@ void RemoteTab::copyProgram(const QJsonObject &answer)
 {
     const bool isGood = answer["ok"_L1].toBool();
     if (!isGood || mCopying) { // The last answer
-        copyEnded(isGood ? QString() : answer["text"_L1].toString(tr("RepoWatch there does not know how to do that.")), answer["restarts"_L1].toBool(), answer["later"_L1].toBool());
+        copyEnded(isGood ? QString() : answer["text"_L1].toString(tr("VESC Desk there does not know how to do that.")), answer["restarts"_L1].toBool(), answer["later"_L1].toBool());
         return;
     }
     QProcess *process = mSsh->process();
-    const auto show = [this](int percent) { showState(tr("Copying RepoWatch… %1 %").arg(percent), false); };
+    const auto show = [this](int percent) { showState(tr("Copying VESC Desk… %1 %").arg(percent), false); };
     if (mCopy == Get) {
         Program newer = mOther;
         newer.size = answer["size"_L1].toInteger();
@@ -649,11 +649,11 @@ void RemoteTab::copyEnded(const QString &error, bool restarts, bool later)
     QTimer::singleShot(0, this, [this, copy, error, restarts, later]() { // It can come from the connection, which is ended now
         connectNow(false);
         if (!error.isEmpty()) {
-            showMessage(this, QMessageBox::Warning, tr("Update RepoWatch"), tr("RepoWatch is not updated. %1").arg(error));
+            showMessage(this, QMessageBox::Warning, tr("Update VESC Desk"), tr("VESC Desk is not updated. %1").arg(error));
         } else if (copy == Put && !restarts) {
-            showMessage(this, QMessageBox::Information, tr("Update RepoWatch"),
-                        (later ? tr("RepoWatch on %1 is updated. A chat is working there or something is asked, so it starts again when that is done.")
-                               : tr("RepoWatch on %1 is updated. It is used after a restart there, which was not done now as a chat is working or something is asked.")).arg(mAddress));
+            showMessage(this, QMessageBox::Information, tr("Update VESC Desk"),
+                        (later ? tr("VESC Desk on %1 is updated. A chat is working there or something is asked, so it starts again when that is done.")
+                               : tr("VESC Desk on %1 is updated. It is used after a restart there, which was not done now as a chat is working or something is asked.")).arg(mAddress));
         }
     });
 }
@@ -722,7 +722,7 @@ void RemoteTab::ended()
     const bool needsUser = !wasConnected && (mSaid.contains("Permission denied") || mSaid.contains("Host key verification failed")
                                              || mSaid.contains("Too many authentication failures"));
     if (!wasConnected && !needsUser && mError.isEmpty() && mSsh && mSsh->process() && mSsh->process()->exitCode() == 127) {
-        mError = tr("RepoWatch on %1 does not let other computers in. Turn that on at its Home tab.").arg(mAddress);
+        mError = tr("VESC Desk on %1 does not let other computers in. Turn that on at its Home tab.").arg(mAddress);
     }
     if (needsUser || (mCanAsk && !wasConnected)) {
         mAll->setCurrentWidget(mQuestions); // With what SSH said
@@ -870,7 +870,7 @@ void RemoteTab::handle(MessageLink::Type type, const QByteArray &bytes)
         if (type == MessageLink::Output) {
             mShown[id]->receive(part);
         } else if (!mShown[id]->restore(qUncompress(part))) {
-            mShown[id]->receive(tr("This terminal can not be shown here. The two computers can have different versions of RepoWatch.").toUtf8());
+            mShown[id]->receive(tr("This terminal can not be shown here. The two computers can have different versions of VESC Desk.").toUtf8());
         }
     }
 }
@@ -1087,7 +1087,7 @@ void RemoteTab::share(Place &place)
 
 void RemoteTab::makePage(Place &place, const QVariantMap &state)
 {
-    const QString file = mFolder.filePath(u"%1.repowatch"_s.arg(++mFiles));
+    const QString file = mFolder.filePath(u"%1.vesc_desk"_s.arg(++mFiles));
     QSettings(file, QSettings::IniFormat).setValue("mode"_L1, state["mode"_L1]);
     place.page = new PageTab(file, nullptr, mSource);
     place.page->setShared(state);
@@ -1123,7 +1123,7 @@ void RemoteTab::askAbout()
 
 void RemoteTab::makeWorkspace(Place &place, const QVariantMap &state)
 {
-    const QString file = mFolder.filePath(u"%1.repowatch"_s.arg(++mFiles));
+    const QString file = mFolder.filePath(u"%1.vesc_desk"_s.arg(++mFiles));
     {
         QSettings settings(file, QSettings::IniFormat);
         const QSettings own(mFile, QSettings::IniFormat);
