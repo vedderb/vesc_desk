@@ -23,6 +23,7 @@
 #include "codingagents.h"
 #include "filelink.h"
 #include "lowerpanel.h"
+#include <QColor>
 #include <QDeadlineTimer>
 #include <QMap>
 #include <QPointer>
@@ -84,6 +85,7 @@ public:
         Shell *shell;
         QString name, program;
         QString writtenBy; // The agent that wrote what is at the prompt
+        QColor color; // Of the repository that it is in now
     };
     QList<Shared> shared() const;
     void startShared(Terminal *terminal, const QProcessEnvironment &environment); // When it was not seen yet

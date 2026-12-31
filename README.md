@@ -326,7 +326,8 @@ The chat uses the Claude Code that you have, with its login and settings, throug
 ### Terminals
 
 The button at the bottom, or F12, slides them up on Linux and macOS, and hides them again. What runs in them goes on while they are
-hidden. Each repository has one, **+** or Ctrl+Shift+T adds more, and **One per Repository** closes them again. Chats stay.
+hidden. Each repository has one, **+** or Ctrl+Shift+T adds more, and **One per Repository** closes them again. Chats stay. The name
+of a tab is the repository or folder where its shell is now.
 
 ![A terminal below the changes](doc/terminal.png)
 
@@ -432,7 +433,8 @@ This is done with [Xpra](https://xpra.org), which has to be installed on both co
 button with a window beside the terminals that says where, and has the command that installs it. The package also turns on a service
 that can be reached from the network. VESC Desk does not need it, so the command turns that off first.
 
-- **The terminals open programs where you are.** A small window in the tab of a terminal says that it does. When you open the terminals
+- **The terminals open programs where you are.** A small window in the tab of a terminal, in the color of its repository, says that it
+  does. When you open the terminals
   on the other computer, those that were opened on the work computer are cleared and get a new shell in the same folder for that.
   One where something runs, or where a command is half written, stays as it is until that is done. **One per Repository** does it at
   once, and asks before it ends a program.

@@ -484,6 +484,21 @@ private slots:
             tabs = bar->isVisible() && bar->count() == 2 && bar->objectName().isEmpty() ? bar : tabs;
         }
         QVERIFY(tabs);
+
+        // Their names and colors follow the folder of the shell
+        const QString name = tabs->tabText(0);
+        const QImage color = tabs->tabIcon(1).pixmap(10).toImage();
+        QVERIFY(!tabs->tabIcon(1).isNull());
+        type(second, u"mkdir -p deep; cd deep"_s);
+        QTRY_COMPARE(tabs->tabText(1), name + u"/deep"_s);
+        QCOMPARE(tabs->tabText(0), name);
+        type(second, u"cd /usr/share"_s);
+        QTRY_COMPARE(tabs->tabText(1), u"share"_s);
+        QVERIFY(tabs->tabIcon(1).pixmap(10).toImage() != color);
+        type(second, u"cd "_s + mRepo->path);
+        QTRY_COMPARE(tabs->tabText(1), name);
+        QCOMPARE(tabs->tabIcon(1).pixmap(10).toImage(), color);
+
         const int id = tabs->tabData(1).toInt();
         const QPoint from = tabs->tabRect(1).center(), to = tabs->tabRect(0).center() - QPoint(20, 0);
         QTest::mousePress(tabs, Qt::LeftButton, {}, from);

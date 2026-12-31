@@ -1062,6 +1062,26 @@ private slots:
             auto *terminal = qobject_cast<Terminal *>(panel->findChild<QStackedWidget *>()->currentWidget());
             QTest::keyClicks(terminal, u"echo ab$((1+1))\r"_s);
             QTRY_VERIFY2(terminal->text().contains(u"ab2"_s), qPrintable(terminal->text()));
+
+            // The tab has the name of the folder where it is
+            QCOMPARE(tabs->tabText(0), first.name());
+            const auto color = [tabs]() { return tabs->tabIcon(0).pixmap(10).toImage(); };
+            const QImage before = color();
+            QTest::keyClicks(terminal, u"mkdir -p sub/deep && cd sub/deep\r"_s);
+            QTRY_COMPARE(tabs->tabText(0), first.name() + u"/deep"_s);
+            QCOMPARE(color(), before);
+            QTest::keyClicks(terminal, u"cd %1\r"_s.arg(two.path));
+            QTRY_COMPARE(tabs->tabText(0), second.name());
+            QCOMPARE(color(), tabs->tabIcon(1).pixmap(10).toImage());
+            QTest::keyClicks(terminal, u"cd /usr/share\r"_s);
+            QTRY_COMPARE(tabs->tabText(0), u"share"_s);
+            QVERIFY(tabs->tabIcon(0).isNull());
+            QTest::keyClicks(terminal, u"cd /\r"_s);
+            QTRY_COMPARE(tabs->tabText(0), u"/"_s);
+            QVERIFY(panel->isOnePerRepo()); // It still belongs to the repository that it was opened for
+            QTest::keyClicks(terminal, u"cd %1\r"_s.arg(one.path));
+            QTRY_COMPARE(tabs->tabText(0), first.name());
+
             QTest::keyClick(terminal, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
             QCOMPARE(tabs->count(), 3);
             QCOMPARE(tabs->currentIndex(), 1); // Beside the one that it comes from

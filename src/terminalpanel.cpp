@@ -270,7 +270,8 @@ QList<TerminalPanel::Shared> TerminalPanel::shared() const
 {
     QList<Shared> list;
     for (int i = 0; i < mPages.size(); i++) {
-        list.append({mPages[i].terminal, mPages[i].shell, mTabs->tabText(i).replace("&&"_L1, "&"_L1), mPages[i].program, mPages[i].writtenBy});
+        list.append({mPages[i].terminal, mPages[i].shell, mTabs->tabText(i).replace("&&"_L1, "&"_L1), mPages[i].program, mPages[i].writtenBy,
+                     mTabs->tabData(i).value<QColor>()});
     }
     return list;
 }
@@ -539,22 +540,25 @@ void TerminalPanel::updatePages()
         isDifferent = isDifferent || program != page.program;
         hasEnded = hasEnded || (page.isForTask && program.isEmpty() && !page.program.isEmpty());
         page.program = program;
-        QString name = QFileInfo(page.folder).fileName();
-        QIcon icon;
+        const QString folder = folderOf(page);
+        const Repo *in = nullptr; // Not always the one that it was opened for
         for (const Repo *repo : mModel->repos()) {
-            if (repo->path() == page.repo) {
-                name = repo->name();
-                icon = colorIcon(repo->color());
+            if (repo->contains(folder) && (!in || in->contains(repo->path()))) { // One can be in another one
+                in = repo;
             }
         }
+        const QString last = folder == QDir::homePath() ? u"~"_s : QDir(folder).isRoot() ? folder : QFileInfo(folder).fileName();
+        QString name = !in ? last : folder == in->path() ? in->name() : in->name() + u'/' + last;
         const QString shown = isWaiting ? page.session.agent : program;
         name += page.writtenBy.isEmpty() ? QString() : u" · "_s + tr("from %1").arg(page.writtenBy);
         const QString text = buttonText(shown.isEmpty() ? name : name + u" · "_s + shown);
-        if (mTabs->tabText(i) != text) {
+        const QColor color = in ? in->color() : QColor();
+        if (mTabs->tabText(i) != text || mTabs->tabData(i).value<QColor>() != color) {
             mTabs->setTabText(i, text);
-            mTabs->setTabIcon(i, icon);
+            mTabs->setTabData(i, color);
+            mTabs->setTabIcon(i, in ? colorIcon(color) : QIcon());
         }
-        QStringList tip{QDir::toNativeSeparators(folderOf(page))};
+        QStringList tip{QDir::toNativeSeparators(folder)};
         if (isWaiting) {
             tip.append(tr("%1 goes on with its session when you open this").arg(shown));
         }

@@ -423,7 +423,8 @@ void RemoteHost::update()
         }
         const QList<TerminalPanel::Shared> terminals = tab->terminals()->shared();
         for (const TerminalPanel::Shared &shared : terminals) {
-            mList.append({idOf(shared.terminal, tab->terminals()), id, shared.name, shared.program, shared.writtenBy, !shared.shell->isStarted() || mWindows.has(shared.shell->shellProcess())});
+            const bool hasWindows = !shared.shell->isStarted() || mWindows.has(shared.shell->shellProcess());
+            mList.append({idOf(shared.terminal, tab->terminals()), id, shared.name, shared.program, shared.writtenBy, hasWindows, shared.color});
         }
     }
     constexpr int most = 10;

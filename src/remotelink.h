@@ -20,6 +20,7 @@
 #ifndef REMOTELINK_H
 #define REMOTELINK_H
 
+#include <QColor>
 #include <QDataStream>
 #include <QIODevice>
 #include <QObject>
@@ -29,7 +30,7 @@
 // "vesc_desk link" here with SSH, which only connects its input and output to the local socket. So SSH does all that has to do with
 // who may connect, and no other port is open. The first thing in each direction is a line with JSON, and then messages come.
 
-constexpr int linkVersion = 8; // Both have to have the same one
+constexpr int linkVersion = 9; // Both have to have the same one
 constexpr char linkStart[] = "\nvesc_desk link\n"; // What the shell there writes before it is not for us
 
 QString linkProgram(); // A link to this program, at a place that the other computer knows
@@ -182,6 +183,7 @@ struct RemoteTerminal {
     QString program; // Empty when the shell waits for a command
     QString writtenBy; // The agent that wrote what is at the prompt
     bool hasWindows = false; // Those of its programs are where the user typed last, and otherwise always on the work computer
+    QColor color; // Of the repository that it is in now
     bool operator==(const RemoteTerminal &) const = default;
 };
 QDataStream &operator<<(QDataStream &stream, const RemoteTerminal &terminal);

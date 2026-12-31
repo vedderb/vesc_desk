@@ -17,6 +17,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
+#include "location.h"
 #include "remotetab.h"
 #include "chatpage.h"
 #include "chatpanel.h"
@@ -1440,9 +1441,10 @@ void RemoteTab::fillTabs()
     const QList<RemoteTerminal> list = terminalsIn(mPlace);
     for (const RemoteTerminal &terminal : list) {
         const bool isHere = terminal.hasWindows && mWindows && mWindows->isReady();
+        const QIcon icon = isHere ? symbolIcon(u"window"_s, terminal.color) : terminal.color.isValid() ? colorIcon(terminal.color) : QIcon();
         terminals.append({terminal.name, isHere ? tr("Programs that you start in it open their windows here")
                                                 : tr("Programs that you start in it open their windows on %1").arg(mAddress),
-                          terminal.id, mMarked.contains(terminal.id), terminal.id == mCurrent.value(mPlace), isHere ? symbolIcon(u"window"_s) : QIcon()});
+                          terminal.id, mMarked.contains(terminal.id), terminal.id == mCurrent.value(mPlace), icon});
     }
     fill(mPlaceTabs, places);
     fill(mTabs, terminals);
