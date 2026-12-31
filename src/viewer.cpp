@@ -1022,7 +1022,7 @@ void Viewer::addFolders(QMenu *menu, Repo *repo)
 {
     constexpr int maxFolders = 30;
     const QString &now = repo->compare().folder;
-    QStringList folders; // At the top of the repository, with what changed last first
+    QStringList folders; // At the top of the repository, by name. Those that changed last when there are too many.
     QHash<QString, int> counts;
     QList<FileChange> files = repo->state().files + repo->state().others;
     std::stable_sort(files.begin(), files.end(), [](const FileChange &a, const FileChange &b) { return a.changed > b.changed; });
@@ -1033,8 +1033,9 @@ void Viewer::addFolders(QMenu *menu, Repo *repo)
         }
     }
     if (!now.isEmpty() && !folders.contains(now)) {
-        folders.prepend(now);
+        folders.append(now);
     }
+    folders.sort(Qt::CaseInsensitive);
 
     auto *choices = new QActionGroup(menu);
     auto add = [&](const QString &text, const QString &folder) {

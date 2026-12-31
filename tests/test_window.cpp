@@ -2106,6 +2106,29 @@ private slots:
             QVERIFY(tree->isExpanded(model->find(one, u"src/ui"_s)));
 
             // Only one folder
+            QMenu folders;
+            for (const auto &[folder, changed] : {std::pair(u"b"_s, 5), std::pair(u"A"_s, 1), std::pair(u"c"_s, 9)}) {
+                repo.write(folder + u"/x.txt"_s, "x\n");
+                QFile file(repo.path + u'/' + folder + u"/x.txt"_s);
+                QVERIFY(file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTime().addSecs(changed - 20), QFileDevice::FileModificationTime));
+            }
+            const auto listed = [&]() {
+                folders.clear();
+                window.viewer()->addFolders(&folders, one);
+                QStringList names;
+                for (const QAction *action : folders.actions()) {
+                    names.append(action->text().section(u'\t', 0, 0));
+                }
+                return names;
+            };
+            QTRY_VERIFY(listed().contains(u"A"_s) && listed().contains(u"b"_s) && listed().contains(u"c"_s));
+            QStringList sorted = listed().sliced(1);
+            sorted.sort(Qt::CaseInsensitive);
+            QCOMPARE(listed(), QStringList(u"All Folders"_s) + sorted);
+            for (const QString &folder : {u"A"_s, u"b"_s, u"c"_s}) {
+                QVERIFY(QDir(repo.path + u'/' + folder).removeRecursively());
+                QTRY_VERIFY(!listed().contains(folder));
+            }
             window.viewer()->setFolder(one, u"src/ui"_s);
             QTRY_COMPARE(rows(tree), u"repo src ui Button.cpp window.cpp"_s);
             window.viewer()->setFolder(one, QString());
