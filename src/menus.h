@@ -36,6 +36,7 @@ QMenu *makeMenu(QWidget *parent, const QString &name = {}); // Removes itself wh
 void popupBelow(QMenu *menu, const QWidget *button);
 
 // Has the look of a menu, with anything in it. It is as large as that, and closes in the same ways.
+// It can not be seen through, unless it sets WA_TranslucentBackground because it has settings that change what is behind it.
 class PopupFrame : public QFrame
 {
     Q_OBJECT

@@ -169,6 +169,7 @@ void MenuRow::paintEvent(QPaintEvent *)
 MainMenu::MainMenu(const QList<Commands::Entry> &entries, const QString &note, QWidget *parent) : PopupFrame(parent)
 {
     setObjectName(u"mainMenu"_s);
+    setAttribute(Qt::WA_TranslucentBackground); // To see what the settings in it change
     QStringList groups;
     for (const Commands::Entry &entry : entries) {
         if (!groups.contains(entry.group)) {

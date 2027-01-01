@@ -131,7 +131,6 @@ QAction *addMenuChoice(QActionGroup *group, const QString &text, bool checked)
 PopupFrame::PopupFrame(QWidget *parent) : QFrame(parent, Qt::Popup)
 {
     setAttribute(Qt::WA_DeleteOnClose);
-    setAttribute(Qt::WA_TranslucentBackground);
 }
 
 void PopupFrame::popup(const QPoint &corner)
@@ -148,7 +147,11 @@ void PopupFrame::popup(const QPoint &corner)
 void PopupFrame::paintEvent(QPaintEvent *)
 {
     QPainter painter(this); // A style sheet does not draw this for a widget that can be seen through
+    QColor color = colors().menu;
+    if (!testAttribute(Qt::WA_TranslucentBackground)) {
+        color.setAlpha(255);
+    }
     painter.setPen(colors().lineStrong);
-    painter.setBrush(colors().menu);
+    painter.setBrush(color);
     painter.drawRect(rect().adjusted(0, 0, -1, -1));
 }
