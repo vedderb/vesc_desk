@@ -58,11 +58,13 @@ static void fillHistory(const TempRepo &repo)
     qint64 time = QDateTime::currentSecsSinceEpoch() - 21 * 24 * 3600;
     const auto commit = [&](const QByteArray &subject, const QString &file, int lines) {
         qputenv("GIT_COMMITTER_DATE", QByteArray::number(time += 31 * 3600) + " +0000");
+        qputenv("GIT_AUTHOR_DATE", qgetenv("GIT_COMMITTER_DATE"));
         repo.write(file, numbered(1, lines));
         repo.commit(subject);
     };
     const auto merge = [&](const QByteArray &branch) {
         qputenv("GIT_COMMITTER_DATE", QByteArray::number(time += 3600) + " +0000");
+        qputenv("GIT_AUTHOR_DATE", qgetenv("GIT_COMMITTER_DATE"));
         repo.git({"checkout", "-q", "main"});
         repo.git({"merge", "-q", "--no-ff", "-m", "Merge branch '" + branch + "'", branch});
     };
@@ -92,6 +94,7 @@ static void fillHistory(const TempRepo &repo)
     repo.git({"checkout", "-q", "main"});
     commit("The tank has a second sensor", u"src/tank.cpp"_s, 28);
     qunsetenv("GIT_COMMITTER_DATE");
+    qunsetenv("GIT_AUTHOR_DATE");
 }
 
 static QByteArray source(bool changed)

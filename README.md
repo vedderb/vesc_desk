@@ -350,6 +350,8 @@ at the other place. Drag the line beside it to divide the width. When it is drag
   still open or from the desktop app of Claude, which has its own list. Claude Code deletes old ones by itself too, after 30 days when its settings do not say something else.
 - **After a restart** the conversation is there again. What it was doing is stopped, so VESC Desk asks before that.
 
+![How much of the plan is used, and how far the time is](doc/chat-usage.png)
+
 The chat uses the Claude Code that you have, with its login and settings, through the
 [Agent Client Protocol](https://agentclientprotocol.com). When something is missing for that it says so, with a button that
 [installs it or logs in](#install-and-log-in), also when the chat runs on another computer.
