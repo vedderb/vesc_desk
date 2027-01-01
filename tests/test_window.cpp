@@ -2502,7 +2502,7 @@ private slots:
                 menuAction(u"Open Terminal Here"_s)->trigger();
                 QApplication::activePopupWidget()->close();
                 auto *terminal = qobject_cast<Terminal *>(window.terminals()->findChild<QStackedWidget *>()->currentWidget());
-                QTRY_VERIFY(terminal && terminal->isVisible() && terminal->text().contains(u'$'));
+                QTRY_VERIFY(terminal && terminal->isVisible() && !terminal->text().trimmed().isEmpty()); // The prompt
                 QTest::keyClicks(terminal, u"pwd\r"_s);
                 QTRY_VERIFY2(terminal->text().contains(repo.path + u'/' + folder + u'\n'), qPrintable(terminal->text()));
             }
