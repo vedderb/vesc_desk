@@ -185,6 +185,8 @@ AgentChat::AgentChat(const QString &agent, const QString &folder, const QString 
             update(params.value("update"_L1).toObject());
         } else if (method == "$/cancel_request"_L1) { // It does not need the answer any more
             removeQuestion(params.value("requestId"_L1));
+        } else if (method == "quota/status_update"_L1) {
+            readLimits(params);
         }
     });
     connect(&mRpc, &JsonRpc::ended, this, [this](const QString &reason) {
@@ -282,6 +284,7 @@ void AgentChat::start()
         mCanDelete = sessions.value("delete"_L1).isObject();
         mTakesGuide = sessions.value("systemPrompt"_L1).isObject();
         mCanPassOn = result.value("_meta"_L1)["steering"_L1]["supported"_L1].toBool();
+        mTellsLimits = can.value("quota"_L1).isObject();
         mTakesPictures = can.value("promptCapabilities"_L1)["image"_L1].toBool();
         openSession();
     });
@@ -335,6 +338,7 @@ void AgentChat::opened(const QJsonObject &result, const QJsonObject &error)
     }
     emit replaced();
     setState(Idle);
+    askLimits();
     if (!mWaiting.isEmpty()) {
         const ChatMessage next = mWaiting.takeFirst();
         emit waitingChanged();
@@ -851,6 +855,34 @@ void AgentChat::readOptions(const QJsonObject &from)
         if (option.id == "mode"_L1) {
             mOptions.append(option);
         }
+    }
+}
+
+void AgentChat::askLimits()
+{
+    if (mTellsLimits) {
+        mRpc.call(u"quota/status"_s, {}, [this](const QJsonObject &result, const QJsonObject &error) {
+            if (error.isEmpty()) {
+                readLimits(result);
+            }
+        });
+    }
+}
+
+void AgentChat::readLimits(const QJsonObject &quota)
+{
+    QList<Limit> limits;
+    for (const QJsonValue &pool : quota.value("pools"_L1).toArray()) {
+        for (const QJsonValue &meter : pool["meters"_L1].toArray()) {
+            if (meter["usedPercent"_L1].isDouble()) {
+                const QString name = (pool["poolId"_L1].toString() == "plan"_L1 ? meter : pool)["label"_L1].toString(); // The others are for one model
+                limits.append({visibleText(name), meter["usedPercent"_L1].toDouble(), QDateTime::fromString(meter["resetsAt"_L1].toString(), Qt::ISODate).toLocalTime()});
+            }
+        }
+    }
+    if (mLimits != limits) {
+        mLimits = limits;
+        emit limitsChanged();
     }
 }
 

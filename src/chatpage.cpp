@@ -50,6 +50,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
+#include <QWidgetAction>
 
 using namespace Qt::StringLiterals;
 
@@ -123,6 +124,28 @@ bool canBeSent(const QString &path) // As a picture
 QString shortTime(const QDateTime &time)
 {
     return time.date() == QDate::currentDate() ? QLocale().toString(time.time(), QLocale::ShortFormat) : QLocale().toString(time.date(), u"d MMM"_s);
+}
+
+// Those that started again since they were told are not used yet
+QList<AgentChat::Limit> currentLimits(const AgentChat &chat)
+{
+    QList<AgentChat::Limit> limits = chat.limits();
+    for (AgentChat::Limit &limit : limits) {
+        limit.percent = limit.resets.isValid() && limit.resets < QDateTime::currentDateTime() ? 0 : limit.percent;
+    }
+    return limits;
+}
+
+QString usageText(const AgentChat &chat)
+{
+    QStringList lines;
+    for (const AgentChat::Limit &limit : currentLimits(chat)) {
+        const QString used = ChatPage::tr("%1: %2 %").arg(limit.name).arg(qRound(limit.percent));
+        const QString day = limit.resets.date() == QDate::currentDate() ? QString() : QLocale().toString(limit.resets.date(), u"ddd d MMM "_s);
+        const QString time = day + QLocale().toString(limit.resets.time(), QLocale::ShortFormat);
+        lines.append(limit.resets > QDateTime::currentDateTime() ? ChatPage::tr("%1, starts again %2").arg(used, time) : used);
+    }
+    return lines.join(u'\n');
 }
 
 } // namespace
@@ -337,6 +360,11 @@ void ChatPage::makeInput()
     mContext = new QLabel;
     mContext->setObjectName(u"hint"_s);
     mContext->setToolTip(tr("How much of what it can keep in mind this conversation takes. It is shortened when it gets full."));
+    mUsage = new QToolButton;
+    mUsage->setObjectName(u"chatOption"_s);
+    mUsage->setFocusPolicy(Qt::NoFocus);
+    mUsage->setToolTip(tr("How much of your plan is used, from the limit that is closest.\nClick to see all limits and when they start again."));
+    mUsage->hide();
     mStop = new QPushButton(tr("Stop"));
     mStop->setToolTip(tr("Stop what it does now (Esc)"));
     mStop->setFocusPolicy(Qt::NoFocus);
@@ -367,6 +395,7 @@ void ChatPage::makeInput()
     status->addWidget(mWorking);
     status->addWidget(mPlan, 1);
     status->addStretch();
+    status->addWidget(mUsage);
     status->addWidget(mContext);
     mInputPlace->addLayout(status);
     mInputPlace->addWidget(mTasks);
@@ -389,6 +418,7 @@ void ChatPage::makeInput()
     });
     connect(mSend, &QPushButton::clicked, this, &ChatPage::sendDraft);
     connect(mStop, &QPushButton::clicked, mChat, &AgentChat::stop);
+    connect(mUsage, &QToolButton::clicked, this, &ChatPage::showUsage);
 }
 
 void ChatPage::followChat()
@@ -418,6 +448,7 @@ void ChatPage::followChat()
     connect(mChat, &AgentChat::optionsChanged, this, &ChatPage::updateOptions);
     connect(mChat, &AgentChat::planChanged, this, &ChatPage::updatePlan);
     connect(mChat, &AgentChat::waitingChanged, this, &ChatPage::updateWaiting);
+    connect(mChat, &AgentChat::limitsChanged, this, &ChatPage::updateUsage);
     connect(mChat, &AgentChat::refused, this, [this](const ChatMessage &message, const QString &reason) {
         mDraft.pictures = message.pictures + mDraft.pictures;
         mDraft.files = message.files + mDraft.files;
@@ -604,6 +635,32 @@ void ChatPage::updateState()
     mSend->setEnabled(!message.isEmpty() && (state == AgentChat::Idle || isWorking));
     mContext->setVisible(mChat->contextUsed() >= 0.01);
     mContext->setText(tr("%1 % full").arg(qRound(mChat->contextUsed() * 100)));
+    updateUsage(); // A limit can have started again
+}
+
+void ChatPage::updateUsage()
+{
+    double most = 0;
+    for (const AgentChat::Limit &limit : currentLimits(*mChat)) {
+        most = qMax(most, limit.percent);
+    }
+    mUsage->setVisible(!mChat->limits().isEmpty());
+    mUsage->setText(tr("Usage %1 %").arg(qRound(most)));
+}
+
+void ChatPage::showUsage()
+{
+    mChat->askLimits();
+    auto *menu = makeMenu(this);
+    addMenuTitle(menu, tr("Usage of your plan"));
+    auto *text = plainLabel(usageText(*mChat), "menuText");
+    text->setWordWrap(false);
+    connect(mChat, &AgentChat::limitsChanged, text, [this, text]() { text->setText(usageText(*mChat)); });
+    auto *action = new QWidgetAction(menu);
+    action->setDefaultWidget(text);
+    menu->addAction(action);
+    const QSize size = menu->sizeHint();
+    menu->popup(mUsage->mapToGlobal(QPoint(mUsage->width() - size.width(), -size.height())));
 }
 
 void ChatPage::updateWorking()

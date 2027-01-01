@@ -169,6 +169,16 @@ public:
     const QList<Choice> &commands() const { return mCommands; } // That can be written after a slash
     double contextUsed() const { return mContextUsed; } // The part of what the agent can keep in mind, or 0 when it is not known
 
+    // How much of what the account can use is used. Empty when it has no limits or the agent does not tell them.
+    struct Limit {
+        QString name;
+        double percent = 0;
+        QDateTime resets = {};
+        bool operator==(const Limit &) const = default;
+    };
+    const QList<Limit> &limits() const { return mLimits; }
+    virtual void askLimits(); // Other programs use the same account
+
     qint64 workedMs() const { return mWorked.isValid() ? mWorkedBefore + mWorked.elapsed() : 0; } // On what it does now
 
     bool takesPictures() const { return mTakesPictures; }
@@ -186,6 +196,7 @@ signals:
     void optionsChanged();
     void planChanged();
     void waitingChanged();
+    void limitsChanged();
     void attention(); // It is done or wants something
     void refused(const ChatMessage &message, const QString &reason); // It was not sent
 
@@ -203,6 +214,7 @@ protected: // For a copy
     QStringList mDeletable;
     QList<ChatMessage> mWaiting;
     double mContextUsed = 0;
+    QList<Limit> mLimits;
     QElapsedTimer mWorked;
     qint64 mWorkedBefore = 0;
 
@@ -225,6 +237,7 @@ private:
     void removeRepeated(); // What the user wrote and could not be sent is in the conversation once for each try
     void readOptions(const QJsonObject &from);
     void readModes(const QJsonObject &modes);
+    void readLimits(const QJsonObject &quota);
     void removeQuestion(const QJsonValue &id);
 
     JsonRpc mRpc;
@@ -237,7 +250,7 @@ private:
     int mTurn = 0, mLastNumber = 0;
     bool mStepEnded = false; // Since the last message was passed on
     QString mAnswer; // That the agent was writing then
-    bool mCanLoad = false, mCanList = false, mCanClose = false, mCanDelete = false, mTakesGuide = false, mCanPassOn = false;
+    bool mCanLoad = false, mCanList = false, mCanClose = false, mCanDelete = false, mTakesGuide = false, mCanPassOn = false, mTellsLimits = false;
     bool mHasModes = false; // The mode is not one of the options of the agent, but set in the older way
 };
 

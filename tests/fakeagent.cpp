@@ -18,6 +18,7 @@
     */
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -237,7 +238,7 @@ int main(int argc, char *argv[])
             continue;
         } else if (method == "initialize"_L1) {
             const QJsonObject sessions{{u"list"_s, QJsonObject()}, {u"close"_s, QJsonObject()}, {u"delete"_s, QJsonObject()}, {u"systemPrompt"_s, QJsonObject()}};
-            result = {{u"protocolVersion"_s, own.exists(u"other"_s) ? 2 : 1}, {u"agentCapabilities"_s, QJsonObject{{u"loadSession"_s, true},
+            result = {{u"protocolVersion"_s, own.exists(u"other"_s) ? 2 : 1}, {u"agentCapabilities"_s, QJsonObject{{u"loadSession"_s, true}, {u"quota"_s, QJsonObject()},
                 {u"promptCapabilities"_s, QJsonObject{{u"image"_s, true}}}, {u"sessionCapabilities"_s, sessions}}},
                 {u"_meta"_s, QJsonObject{{u"steering"_s, QJsonObject{{u"supported"_s, true}}}}}};
         } else if (method.startsWith("session/new"_L1) || method == "session/load"_L1) {
@@ -279,6 +280,17 @@ int main(int argc, char *argv[])
                 }
             }
             result = {{u"sessions"_s, sessions}};
+        } else if (method == "quota/status"_L1) { // More each time
+            const auto meter = [](const char *name, int percent, qint64 hours) {
+                return QJsonObject{{u"label"_s, QString::fromLatin1(name)}, {u"usedPercent"_s, percent},
+                                   {u"resetsAt"_s, QDateTime::currentDateTimeUtc().addSecs(hours * 3600).toString(Qt::ISODate)}};
+            };
+            static int asked = 0;
+            asked++;
+            result = {{u"pools"_s, QJsonArray{
+                QJsonObject{{u"poolId"_s, u"plan"_s}, {u"label"_s, u"Plan usage"_s}, {u"meters"_s, QJsonArray{meter("5-hour limit", 10 + asked, 3), meter("Weekly limit", 4, 100)}}},
+                QJsonObject{{u"poolId"_s, u"seven_day_fable"_s}, {u"label"_s, u"Fable weekly"_s}, {u"meters"_s, QJsonArray{meter("Weekly limit", 90, -1)}}},
+                QJsonObject{{u"poolId"_s, u"extra_usage"_s}, {u"label"_s, u"Extra usage"_s}, {u"meters"_s, QJsonArray()}}}}};
         } else if (method == "_session/steering"_L1) { // It works on nothing when it is here
             result = {{u"outcome"_s, u"promptRequired"_s}};
         } else if (method == "session/delete"_L1) {

@@ -112,6 +112,8 @@ private:
     void updateQuestions();
     void updateWaiting();
     void updateWorking();
+    void updateUsage();
+    void showUsage();
     void updateChanged();
     void rebuild(); // All entries
     void markAsking();
@@ -139,6 +141,7 @@ private:
     bool mIsOld = false; // The look changed while it was hidden
 
     QToolButton *mPlan;
+    QToolButton *mUsage; // Of the account
     QLabel *mTasks;
     QWidget *mAttached;
     QFrame *mBox; // The input and what belongs to it

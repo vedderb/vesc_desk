@@ -415,6 +415,16 @@ int main(int argc, char *argv[])
         chat->chat()->send({u"And show me where the whistle is"_s});
         QTest::qWait(300);
         main.grab().save(to + u"chat-unread.png"_s);
+        for (QToolButton *usage : chat->findChildren<QToolButton *>()) {
+            if (usage->text().startsWith("Usage"_L1)) {
+                usage->click();
+                QTest::qWait(300);
+                if (QWidget *menu = QApplication::activePopupWidget()) {
+                    menu->grab().save(to + u"chat-usage.png"_s);
+                    menu->close();
+                }
+            }
+        }
         chat->chat()->stop();
         QTest::qWait(300);
         panel->setOpen(false);

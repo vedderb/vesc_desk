@@ -321,6 +321,24 @@ private slots:
         QCOMPARE(texts(), expected);
     }
 
+    void usage()
+    {
+        ChatPage page(new AgentChat(u"claude"_s, mDir.path(), u"tab"_s));
+        page.resize(500, 400);
+        page.show();
+        page.chat()->start();
+        QTRY_VERIFY(findWith<QToolButton>(&page, u"Usage 11 %"_s)); // The one with 90 % started again
+        findWith<QToolButton>(&page, u"Usage 11 %"_s)->click();
+        QWidget *menu = QApplication::activePopupWidget();
+        QVERIFY(menu);
+        const auto *text = menu->findChild<QLabel *>(u"menuText"_s);
+        QVERIFY(text->text().startsWith("5-hour limit: 11 %, starts again "_L1));
+        QTRY_VERIFY(text->text().startsWith("5-hour limit: 12 %, starts again "_L1)); // It asked again
+        QCOMPARE(text->text().count(u'\n'), 2);
+        QVERIFY(text->text().contains("\nWeekly limit: 4 %, starts again "_L1) && text->text().endsWith("\nFable weekly: 0 %"_L1));
+        menu->close();
+    }
+
     // What an agent can also do at other times than one expects
     void strangeOrder()
     {

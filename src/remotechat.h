@@ -33,7 +33,7 @@ class RemoteChat : public AgentChat
     Q_OBJECT
 
 public:
-    enum Action : quint8 { Start, Open, AnswerChoice, AnswerForm, Skip, SetOption, Send, Stop, OpenLink, Delete };
+    enum Action : quint8 { Start, Open, AnswerChoice, AnswerForm, Skip, SetOption, Send, Stop, OpenLink, Delete, AskLimits };
     static constexpr qsizetype mostBytes = 32 << 20; // Of the files in one message
     static constexpr qsizetype mostInMessage = 60 << 20; // With the pictures. More would end the connection.
 
@@ -55,6 +55,7 @@ public:
     void setOption(const QString &id, const QString &value) override { act(SetOption, id, value); }
     void send(const ChatMessage &message) override;
     void stop() override { act(Stop); }
+    void askLimits() override { act(AskLimits); }
     void openLink(const QString &link) { act(OpenLink, link); }
 
 signals:

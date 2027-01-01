@@ -131,6 +131,10 @@ private slots:
         QCOMPARE(chat(there())->options(), chat(here())->options());
         QCOMPARE(chat(there())->commands(), chat(here())->commands());
         QCOMPARE(chat(there())->contextUsed(), chat(here())->contextUsed());
+        QTRY_COMPARE(chat(there())->limits().size(), 3);
+        const double used = chat(here())->limits()[0].percent;
+        chat(there())->askLimits();
+        QTRY_COMPARE(chat(there())->limits()[0].percent, used + 1);
         QCOMPARE(names(there()), names(here()));
         const QToolButton *button = there()->chats()->button();
         QVERIFY(button->isVisible() && mTab->isAncestorOf(button));

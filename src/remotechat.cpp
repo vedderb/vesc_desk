@@ -63,6 +63,16 @@ static QDataStream &operator>>(QDataStream &stream, AgentChat::Task &task)
     return stream >> task.text >> task.status;
 }
 
+static QDataStream &operator<<(QDataStream &stream, const AgentChat::Limit &limit)
+{
+    return stream << limit.name << limit.percent << limit.resets;
+}
+
+static QDataStream &operator>>(QDataStream &stream, AgentChat::Limit &limit)
+{
+    return stream >> limit.name >> limit.percent >> limit.resets;
+}
+
 static QDataStream &operator<<(QDataStream &stream, const AgentChat::Earlier &earlier)
 {
     return stream << earlier.id << earlier.title << earlier.time;
@@ -257,6 +267,7 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     QList<Task> plan;
     QList<Choice> commands;
     QStringList waiting, deletable;
+    QList<Limit> limits;
     double contextUsed = 0;
     bool takesPictures = false, asks = false;
     quint32 attentions = 0;
@@ -269,6 +280,9 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     }
     if (!readMessage(packed, state, problem, title, earlier, options, plan, commands, waiting, contextUsed, takesPictures, asks, attentions, deletable)) {
         deletable.clear(); // An older one does not tell them
+    }
+    if (!readMessage(packed, state, problem, title, earlier, options, plan, commands, waiting, contextUsed, takesPictures, asks, attentions, deletable, limits)) {
+        limits.clear(); // The same
     }
     if (state != Working) {
         mWorked.invalidate();
@@ -288,6 +302,10 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     if (mOptions != options) {
         mOptions = options;
         emit optionsChanged();
+    }
+    if (mLimits != limits) {
+        mLimits = limits;
+        emit limitsChanged();
     }
     if (mPlan != plan) {
         mPlan = plan;
@@ -382,7 +400,7 @@ SharedChat::SharedChat(AgentChat *chat) : QObject(chat), mChat(chat), mConversat
         }
     };
     for (const auto signal : {&AgentChat::stateChanged, &AgentChat::optionsChanged, &AgentChat::planChanged, &AgentChat::commandsChanged,
-                              &AgentChat::waitingChanged}) {
+                              &AgentChat::waitingChanged, &AgentChat::limitsChanged}) {
         connect(chat, signal, this, soon);
     }
     connect(chat, &AgentChat::attention, this, [this, soon]() {
@@ -485,7 +503,7 @@ QByteArray SharedChat::head() const
         waiting.append(message.text);
     }
     return qCompress(packMessage(quint8(mChat->state()), mChat->problem(), mChat->title(), mChat->earlier(), mChat->options(), mChat->plan(), mChat->commands(),
-                                 waiting, mChat->contextUsed(), mChat->takesPictures(), mChat->isAsking(), mAttentions, mChat->deletable()), 1);
+                                 waiting, mChat->contextUsed(), mChat->takesPictures(), mChat->isAsking(), mAttentions, mChat->deletable(), mChat->limits()), 1);
 }
 
 QByteArray SharedChat::entries(int first, int count, bool isAll) const
@@ -537,6 +555,8 @@ QString SharedChat::act(MessageLink *link, const QByteArray &bytes)
         mChat->setOption(text, value);
     } else if (action == RemoteChat::Stop) {
         mChat->stop();
+    } else if (action == RemoteChat::AskLimits) {
+        mChat->askLimits();
     } else if (action == RemoteChat::OpenLink && readMessage(values, text)) {
         return text;
     } else if (action == RemoteChat::Send) {
