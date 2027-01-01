@@ -174,6 +174,7 @@ public:
         QString name;
         double percent = 0;
         QDateTime resets = {};
+        qint64 seconds = 0; // From one time that it starts to the next
         bool operator==(const Limit &) const = default;
     };
     const QList<Limit> &limits() const { return mLimits; }

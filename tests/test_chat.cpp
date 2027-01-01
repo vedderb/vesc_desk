@@ -327,16 +327,26 @@ private slots:
         page.resize(500, 400);
         page.show();
         page.chat()->start();
-        QTRY_VERIFY(findWith<QToolButton>(&page, u"Usage 11 %"_s)); // The one with 90 % started again
-        findWith<QToolButton>(&page, u"Usage 11 %"_s)->click();
-        QWidget *menu = QApplication::activePopupWidget();
-        QVERIFY(menu);
-        const auto *text = menu->findChild<QLabel *>(u"menuText"_s);
-        QVERIFY(text->text().startsWith("5-hour limit: 11 %, starts again "_L1));
-        QTRY_VERIFY(text->text().startsWith("5-hour limit: 12 %, starts again "_L1)); // It asked again
-        QCOMPARE(text->text().count(u'\n'), 2);
-        QVERIFY(text->text().contains("\nWeekly limit: 4 %, starts again "_L1) && text->text().endsWith("\nFable weekly: 0 %"_L1));
-        menu->close();
+        QTRY_VERIFY(findWith<QToolButton>(&page, u"Usage 42 %"_s)); // The one with 90 % started again
+        findWith<QToolButton>(&page, u"Usage 42 %"_s)->click();
+        QWidget *panel = QApplication::activePopupWidget();
+        QVERIFY(panel && panel->objectName() == "usagePanel"_L1);
+        const auto texts = [&]() {
+            QStringList all;
+            for (const QLabel *label : panel->findChildren<QLabel *>()) {
+                all.append(label->text());
+            }
+            return all;
+        };
+        QCOMPARE(texts()[1], u"11 %"_s);
+        QTRY_COMPARE(texts()[1], u"12 %"_s); // It asked again
+        QCOMPARE(texts().size(), 12);
+        QCOMPARE(texts()[0], u"5-hour limit"_s);
+        QVERIFY(texts()[2].startsWith("Starts again "_L1));
+        QCOMPARE(texts()[3], u"2 h 0 min of 5 h"_s);
+        QCOMPARE(texts()[7], u"Day 3 of 7"_s);
+        QCOMPARE(texts().mid(8), QStringList({u"Fable weekly"_s, u"0 %"_s, u"Not started"_s, QString()}));
+        panel->close();
     }
 
     // What an agent can also do at other times than one expects

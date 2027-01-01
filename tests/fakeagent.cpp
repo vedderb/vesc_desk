@@ -281,15 +281,15 @@ int main(int argc, char *argv[])
             }
             result = {{u"sessions"_s, sessions}};
         } else if (method == "quota/status"_L1) { // More each time
-            const auto meter = [](const char *name, int percent, qint64 hours) {
-                return QJsonObject{{u"label"_s, QString::fromLatin1(name)}, {u"usedPercent"_s, percent},
+            const auto meter = [](const char *name, int percent, qint64 hours, const char *window) {
+                return QJsonObject{{u"label"_s, QString::fromLatin1(name)}, {u"usedPercent"_s, percent}, {u"window"_s, QString::fromLatin1(window)},
                                    {u"resetsAt"_s, QDateTime::currentDateTimeUtc().addSecs(hours * 3600).toString(Qt::ISODate)}};
             };
             static int asked = 0;
             asked++;
             result = {{u"pools"_s, QJsonArray{
-                QJsonObject{{u"poolId"_s, u"plan"_s}, {u"label"_s, u"Plan usage"_s}, {u"meters"_s, QJsonArray{meter("5-hour limit", 10 + asked, 3), meter("Weekly limit", 4, 100)}}},
-                QJsonObject{{u"poolId"_s, u"seven_day_fable"_s}, {u"label"_s, u"Fable weekly"_s}, {u"meters"_s, QJsonArray{meter("Weekly limit", 90, -1)}}},
+                QJsonObject{{u"poolId"_s, u"plan"_s}, {u"label"_s, u"Plan usage"_s}, {u"meters"_s, QJsonArray{meter("5-hour limit", 10 + asked, 3, "PT5H"), meter("Weekly limit", 42, 100, "P7D")}}},
+                QJsonObject{{u"poolId"_s, u"seven_day_fable"_s}, {u"label"_s, u"Fable weekly"_s}, {u"meters"_s, QJsonArray{meter("Weekly limit", 90, -1, "P7D")}}},
                 QJsonObject{{u"poolId"_s, u"extra_usage"_s}, {u"label"_s, u"Extra usage"_s}, {u"meters"_s, QJsonArray()}}}}};
         } else if (method == "_session/steering"_L1) { // It works on nothing when it is here
             result = {{u"outcome"_s, u"promptRequired"_s}};

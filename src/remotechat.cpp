@@ -65,12 +65,12 @@ static QDataStream &operator>>(QDataStream &stream, AgentChat::Task &task)
 
 static QDataStream &operator<<(QDataStream &stream, const AgentChat::Limit &limit)
 {
-    return stream << limit.name << limit.percent << limit.resets;
+    return stream << limit.name << limit.percent << limit.resets << limit.seconds;
 }
 
 static QDataStream &operator>>(QDataStream &stream, AgentChat::Limit &limit)
 {
-    return stream >> limit.name >> limit.percent >> limit.resets;
+    return stream >> limit.name >> limit.percent >> limit.resets >> limit.seconds;
 }
 
 static QDataStream &operator<<(QDataStream &stream, const AgentChat::Earlier &earlier)

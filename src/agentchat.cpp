@@ -876,7 +876,10 @@ void AgentChat::readLimits(const QJsonObject &quota)
         for (const QJsonValue &meter : pool["meters"_L1].toArray()) {
             if (meter["usedPercent"_L1].isDouble()) {
                 const QString name = (pool["poolId"_L1].toString() == "plan"_L1 ? meter : pool)["label"_L1].toString(); // The others are for one model
-                limits.append({visibleText(name), meter["usedPercent"_L1].toDouble(), QDateTime::fromString(meter["resetsAt"_L1].toString(), Qt::ISODate).toLocalTime()});
+                static const QRegularExpression duration(u"^P(?:(\\d+)D)?(?:T(\\d+)H)?$"_s); // P7D or PT5H
+                const auto window = duration.match(meter["window"_L1].toString());
+                limits.append({visibleText(name), meter["usedPercent"_L1].toDouble(), QDateTime::fromString(meter["resetsAt"_L1].toString(), Qt::ISODate).toLocalTime(),
+                               (window.captured(1).toInt() * 24 + window.captured(2).toInt()) * qint64(3600)});
             }
         }
     }

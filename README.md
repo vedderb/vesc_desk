@@ -333,8 +333,9 @@ at the other place. Drag the line beside it to divide the width. When it is drag
 - **Paste or drop** pictures and files to send them along. `/` lists the commands. Enter sends, and what you write while it works
   is read after the step that runs, so that you can correct it on the way. Commands with `/` wait until it is done. Esc stops it.
   While the panel is hidden the button **Chat** tells when it asks you something.
-- **Usage** above the text that you write is how much of your plan is used. Click it for the limits of 5 hours and of a week, and when
-  they start again. It comes from Claude Code, and is not there when you pay for each use.
+- **Usage** above the text that you write is how much of your plan is used. Click it for the limits of 5 hours and of a week. Each has
+  a bar with what you used and a line at where the time is, and tells when it starts again. It comes from Claude Code, and is not
+  there when you pay for each use.
 - **What you look at** is known to it when it needs that, so "why is this so slow?" works for the lines that you selected.
 - **Earlier conversations** in the same folder are listed in a new chat, also those from the terminal. Do not go on with one that is
   still open somewhere else. The × and **Delete All** delete them for good, also for Claude in a terminal, but not those that are

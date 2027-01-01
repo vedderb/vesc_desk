@@ -47,7 +47,7 @@ if(WITH_TERMINAL)
         src/chatpanel.cpp src/chatpanel.h
         src/remotechat.cpp src/remotechat.h
         src/filelink.cpp src/filelink.h
-        src/computerload.cpp src/computerload.h src/loadpanel.cpp src/loadpanel.h
+        src/computerload.cpp src/computerload.h src/loadpanel.cpp src/loadpanel.h src/usagepanel.cpp src/usagepanel.h
         src/nearby.cpp src/nearby.h src/computers.cpp src/computers.h
         src/partsplitter.cpp src/partsplitter.h
         src/remotehost.cpp src/remotehost.h
