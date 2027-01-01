@@ -20,6 +20,7 @@
 #ifndef CODINGAGENTS_H
 #define CODINGAGENTS_H
 
+#include <QSet>
 #include <QString>
 
 // The coding agents that run in terminals, and how their sessions go on after they were ended
@@ -36,6 +37,8 @@ QString startCommand(const QString &agent);
 // The agent that runs as this process or was started by it, such as by node. Empty when there is none. A conversation can go on
 // in another session than the one that the agent was started with, for which it matters what this said before.
 AgentSession findAgent(qint64 process, const AgentSession &before = {});
+QSet<QString> openSessions(); // Of Claude Code, in all programs that run it now
+bool canBeFromClaudeApp(const QString &id); // The desktop app has its own list with these, but they are in the same folder
 bool runsInBackground(const QString &id); // A session of Claude Code that goes on without a terminal
 // To go on with it in a shell in the same folder. Empty when that is not possible. The session can be from a file that anybody
 // made, so nothing of it is in the command that is not checked.

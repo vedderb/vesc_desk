@@ -19,6 +19,7 @@
 
 #include "agentchat.h"
 #include "agentclient.h"
+#include "codingagents.h"
 #include "dialogs.h"
 #include "shell.h"
 #include "tools.h"
@@ -32,6 +33,7 @@
 #include <QUrl>
 #include <QUuid>
 #include <algorithm>
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -40,10 +42,20 @@ namespace {
 constexpr int protocol = 1;
 constexpr int notLoggedIn = -32000;
 constexpr qsizetype longestOutput = 20000; // Of a step
-constexpr int mostEarlier = 8;
 constexpr int thumbnailSide = 480; // Twice or three times what is shown, for screens with many pixels
 constexpr int widestPicture = 2000; // More is made smaller by the agents too
 constexpr qsizetype largestPicture = 3 * 1024 * 1024;
+
+QList<AgentChat *> chats; // All that there are
+
+QSet<QString> sessionsInUse()
+{
+    QSet<QString> sessions = openSessions();
+    for (const AgentChat *chat : std::as_const(chats)) { // Also those that are not started again yet
+        sessions.insert(chat->session());
+    }
+    return sessions;
+}
 
 QString cut(const QString &text, qsizetype most)
 {
@@ -140,6 +152,7 @@ QString AgentChat::nameOf(const QString &agent)
 AgentChat::AgentChat(const QString &agent, const QString &folder, const QString &tab, QObject *parent)
     : QObject(parent), mAgent(agent), mFolder(folder), mTab(tab)
 {
+    chats.append(this);
     connect(&mRpc, &JsonRpc::requested, this, &AgentChat::request);
     connect(&mRpc, &JsonRpc::notified, this, [this](const QString &method, const QJsonObject &params) {
         if (method == "session/update"_L1 && params.value("sessionId"_L1).toString() == mSession) {
@@ -167,6 +180,7 @@ AgentChat::AgentChat(const QString &agent, const QString &folder, const QString 
 
 AgentChat::~AgentChat()
 {
+    chats.removeOne(this);
     mRpc.disconnect(this);
 }
 
@@ -239,6 +253,7 @@ void AgentChat::start()
         mCanLoad = can.value("loadSession"_L1).toBool();
         mCanList = sessions.value("list"_L1).isObject();
         mCanClose = sessions.value("close"_L1).isObject();
+        mCanDelete = sessions.value("delete"_L1).isObject();
         mTakesGuide = sessions.value("systemPrompt"_L1).isObject();
         mTakesPictures = can.value("promptCapabilities"_L1)["image"_L1].toBool();
         openSession();
@@ -308,17 +323,45 @@ void AgentChat::readEarlier()
         return;
     }
     mRpc.call(u"session/list"_s, {{u"cwd"_s, mFolder}}, [this](const QJsonObject &result, const QJsonObject &) {
+        constexpr int longestTitle = 120;
         mEarlier.clear();
+        mDeletable.clear();
         for (const QJsonValue &one : result.value("sessions"_L1).toArray()) {
             const QString id = one["sessionId"_L1].toString();
             if (id != mSession && QDir(one["cwd"_L1].toString()) == QDir(mFolder)) {
-                mEarlier.append({id, visibleText(one["title"_L1].toString()).simplified(), QDateTime::fromString(one["updatedAt"_L1].toString(), Qt::ISODate).toLocalTime()});
+                mEarlier.append({id, visibleText(one["title"_L1].toString()).simplified().left(longestTitle), QDateTime::fromString(one["updatedAt"_L1].toString(), Qt::ISODate).toLocalTime()});
             }
         }
         std::stable_sort(mEarlier.begin(), mEarlier.end(), [](const Earlier &a, const Earlier &b) { return a.time > b.time; });
-        mEarlier.resize(qMin(mEarlier.size(), mostEarlier));
+        const QSet<QString> open = sessionsInUse();
+        for (const Earlier &one : std::as_const(mEarlier)) {
+            if (mCanDelete && !open.contains(one.id) && !canBeFromClaudeApp(one.id)) {
+                mDeletable.append(one.id);
+            }
+        }
         emit replaced();
     });
+}
+
+void AgentChat::deleteEarlier(const QStringList &sessions)
+{
+    const QSet<QString> open = sessionsInUse(); // They can be opened since the list was read, and the agent does not look at that
+    auto left = std::make_shared<int>(0);
+    for (const QString &session : std::as_const(mDeletable)) {
+        if (sessions.contains(session) && !open.contains(session)) {
+            ++*left;
+            mRpc.call(u"session/delete"_s, {{u"sessionId"_s, session}}, [this, left](const QJsonObject &, const QJsonObject &) {
+                if (--*left > 0) {
+                    return;
+                }
+                for (AgentChat *chat : std::as_const(chats)) {
+                    if (chat->mFolder == mFolder && chat->mState == Idle && chat->mEntries.isEmpty()) {
+                        chat->readEarlier();
+                    }
+                }
+            });
+        }
+    }
 }
 
 void AgentChat::open(const QString &session)

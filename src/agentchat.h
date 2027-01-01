@@ -86,6 +86,8 @@ public:
     };
     const QList<Earlier> &earlier() const { return mEarlier; }
     virtual void open(const QString &session); // Instead of this one. Empty for a new one.
+    const QStringList &deletable() const { return mDeletable; } // Not those that are open somewhere or from the desktop app
+    virtual void deleteEarlier(const QStringList &sessions); // For good
 
     struct Change {
         QString path;
@@ -196,6 +198,7 @@ protected: // For a copy
     QList<Task> mPlan;
     QList<Choice> mCommands;
     QList<Earlier> mEarlier;
+    QStringList mDeletable;
     QList<ChatMessage> mWaiting;
     double mContextUsed = 0;
     QElapsedTimer mWorked;
@@ -226,7 +229,7 @@ private:
     bool mIsReady = false; // The program runs and told what it can
     bool mLoading = false; // The agent repeats an earlier conversation
     bool mStopping = false;
-    bool mCanLoad = false, mCanList = false, mCanClose = false, mTakesGuide = false;
+    bool mCanLoad = false, mCanList = false, mCanClose = false, mCanDelete = false, mTakesGuide = false;
     bool mHasModes = false; // The mode is not one of the options of the agent, but set in the older way
 };
 

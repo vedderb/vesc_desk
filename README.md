@@ -334,7 +334,8 @@ the two to divide the width. One that is dragged to the edge is hidden until you
   is sent when it is done. Esc stops it. While the panel is hidden the button **Chat** tells when it asks you something.
 - **What you look at** is known to it when it needs that, so "why is this so slow?" works for the lines that you selected.
 - **Earlier conversations** in the same folder are listed in a new chat, also those from the terminal. Do not go on with one that is
-  still open somewhere else.
+  still open somewhere else. The × and **Delete All** delete them for good, also for Claude in a terminal, but not those that are
+  still open or from the desktop app of Claude, which has its own list. Claude Code deletes old ones by itself too, after 30 days when its settings do not say something else.
 - **After a restart** the conversation is there again. What it was doing is stopped, so VESC Desk asks before that.
 
 The chat uses the Claude Code that you have, with its login and settings, through the

@@ -216,7 +216,7 @@ int main(int argc, char *argv[])
         if (!message.contains("id"_L1)) {
             continue;
         } else if (method == "initialize"_L1) {
-            const QJsonObject sessions{{u"list"_s, QJsonObject()}, {u"close"_s, QJsonObject()}, {u"systemPrompt"_s, QJsonObject()}};
+            const QJsonObject sessions{{u"list"_s, QJsonObject()}, {u"close"_s, QJsonObject()}, {u"delete"_s, QJsonObject()}, {u"systemPrompt"_s, QJsonObject()}};
             result = {{u"protocolVersion"_s, own.exists(u"other"_s) ? 2 : 1}, {u"agentCapabilities"_s, QJsonObject{{u"loadSession"_s, true},
                 {u"promptCapabilities"_s, QJsonObject{{u"image"_s, true}}}, {u"sessionCapabilities"_s, sessions}}}};
         } else if (method.startsWith("session/new"_L1) || method == "session/load"_L1) {
@@ -243,11 +243,24 @@ int main(int argc, char *argv[])
             }
             result = {{u"sessionId"_s, session}, {u"configOptions"_s, options(mode)}};
         } else if (method == "session/list"_L1) {
-            result = {{u"sessions"_s, QJsonArray{
+            QJsonArray sessions{
                 QJsonObject{{u"sessionId"_s, session}, {u"cwd"_s, params.value("cwd"_L1)}, {u"title"_s, u"The open one"_s}},
                 QJsonObject{{u"sessionId"_s, u"other"_s}, {u"cwd"_s, params.value("cwd"_L1)}, {u"title"_s, u"Why the whistle is late"_s},
                             {u"updatedAt"_s, u"2026-12-20T10:00:00Z"_s}},
-                QJsonObject{{u"sessionId"_s, u"else"_s}, {u"cwd"_s, u"/somewhere/else"_s}, {u"title"_s, u"In another folder"_s}}}}};
+                QJsonObject{{u"sessionId"_s, u"else"_s}, {u"cwd"_s, u"/somewhere/else"_s}, {u"title"_s, u"In another folder"_s}}};
+            for (int i = 0; own.exists(u"many"_s) && i < 10; i++) {
+                sessions.append(QJsonObject{{u"sessionId"_s, u"old%1"_s.arg(i)}, {u"cwd"_s, params.value("cwd"_L1)}, {u"title"_s, u"Old %1"_s.arg(i)},
+                                            {u"updatedAt"_s, u"2026-12-1%1T10:00:00Z"_s.arg(i)}});
+            }
+            for (int i = sessions.size() - 1; i >= 0; i--) {
+                if (own.exists(u"deleted-"_s + sessions[i]["sessionId"_L1].toString())) {
+                    sessions.removeAt(i);
+                }
+            }
+            result = {{u"sessions"_s, sessions}};
+        } else if (method == "session/delete"_L1) {
+            QFile deleted(own.filePath(u"deleted-"_s + params.value("sessionId"_L1).toString())); // For the others that run too
+            (void)deleted.open(QIODevice::WriteOnly);
         } else if (method == "session/set_config_option"_L1) {
             mode = params.value("value"_L1).toString();
             result = {{u"configOptions"_s, options(mode)}};

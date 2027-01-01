@@ -33,7 +33,7 @@ class RemoteChat : public AgentChat
     Q_OBJECT
 
 public:
-    enum Action : quint8 { Start, Open, AnswerChoice, AnswerForm, Skip, SetOption, Send, Stop, OpenLink };
+    enum Action : quint8 { Start, Open, AnswerChoice, AnswerForm, Skip, SetOption, Send, Stop, OpenLink, Delete };
     static constexpr qsizetype mostBytes = 32 << 20; // Of the files in one message
     static constexpr qsizetype mostInMessage = 60 << 20; // With the pictures. More would end the connection.
 
@@ -47,6 +47,7 @@ public:
     void start() override { act(Start); }
     void close() override {}
     void open(const QString &session) override { act(Open, session); }
+    void deleteEarlier(const QStringList &sessions) override { act(Delete, sessions); }
     bool isAsking() const override { return mIsLoaded ? AgentChat::isAsking() : mAsks; }
     void answer(const QJsonValue &question, const QString &choice) override;
     void answer(const QJsonValue &question, const QJsonObject &fields) override;

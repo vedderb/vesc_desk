@@ -106,6 +106,7 @@ private:
     void updateAttached();
     void updateState();
     void updateNotice();
+    void deleteEarlier(const QStringList &sessions, const QString &question);
     void updateOptions();
     void updatePlan();
     void updateQuestions();

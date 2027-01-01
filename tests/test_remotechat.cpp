@@ -500,6 +500,9 @@ private slots:
         QCOMPARE(names(here()), names(there()));
         QTRY_COMPARE(chat(there(), 1)->state(), AgentChat::Idle);
         QTRY_COMPARE(chat(there(), 1)->earlier().size(), 1);
+        QCOMPARE(chat(there(), 1)->deletable().size(), 1);
+        chat(there(), 1)->deleteEarlier({chat(there(), 1)->earlier()[0].id});
+        QTRY_VERIFY(chat(there(), 1)->earlier().isEmpty());
         chat(there(), 1)->send({u"second"_s});
         QTRY_COMPARE(lastText(chat(there(), 1)), u"Got: second"_s);
         QCOMPARE(lastText(chat(here(), 1)), u"Got: second"_s);

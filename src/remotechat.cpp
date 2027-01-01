@@ -256,13 +256,19 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     QList<Option> options;
     QList<Task> plan;
     QList<Choice> commands;
-    QStringList waiting;
+    QStringList waiting, deletable;
     double contextUsed = 0;
     bool takesPictures = false, asks = false;
     quint32 attentions = 0;
-    if (!readMessage(bytes, worked, packed)
-        || !readMessage(qUncompress(packed), state, problem, title, earlier, options, plan, commands, waiting, contextUsed, takesPictures, asks, attentions)) {
+    if (!readMessage(bytes, worked, packed)) {
         return;
+    }
+    packed = qUncompress(packed);
+    if (!readMessage(packed, state, problem, title, earlier, options, plan, commands, waiting, contextUsed, takesPictures, asks, attentions)) {
+        return;
+    }
+    if (!readMessage(packed, state, problem, title, earlier, options, plan, commands, waiting, contextUsed, takesPictures, asks, attentions, deletable)) {
+        deletable.clear(); // An older one does not tell them
     }
     if (state != Working) {
         mWorked.invalidate();
@@ -274,6 +280,7 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     mProblem = problem;
     mTitle = title;
     mEarlier = earlier;
+    mDeletable = deletable;
     mContextUsed = contextUsed;
     mTakesPictures = takesPictures;
     mAsks = asks;
@@ -478,7 +485,7 @@ QByteArray SharedChat::head() const
         waiting.append(message.text);
     }
     return qCompress(packMessage(quint8(mChat->state()), mChat->problem(), mChat->title(), mChat->earlier(), mChat->options(), mChat->plan(), mChat->commands(),
-                                 waiting, mChat->contextUsed(), mChat->takesPictures(), mChat->isAsking(), mAttentions), 1);
+                                 waiting, mChat->contextUsed(), mChat->takesPictures(), mChat->isAsking(), mAttentions, mChat->deletable()), 1);
 }
 
 QByteArray SharedChat::entries(int first, int count, bool isAll) const
@@ -498,6 +505,7 @@ QString SharedChat::act(MessageLink *link, const QByteArray &bytes)
     QString text, value;
     QJsonValue question, key;
     QJsonObject fields;
+    QStringList sessions;
     QUuid id;
     if (!readMessage(bytes, action, values)) {
         return {};
@@ -517,6 +525,8 @@ QString SharedChat::act(MessageLink *link, const QByteArray &bytes)
         mChat->start();
     } else if (action == RemoteChat::Open && readMessage(values, text)) {
         mChat->open(text);
+    } else if (action == RemoteChat::Delete && readMessage(values, sessions)) {
+        mChat->deleteEarlier(sessions);
     } else if (action == RemoteChat::AnswerChoice && readMessage(values, key, text)) {
         mChat->answer(question, text);
     } else if (action == RemoteChat::AnswerForm && readMessage(values, key, fields)) {

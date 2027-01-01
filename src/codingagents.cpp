@@ -68,16 +68,23 @@ QJsonObject claudeProcess(qint64 process)
     return started.isEmpty() || expected.isEmpty() || expected == started ? file : QJsonObject();
 }
 
-QList<QJsonObject> claudeInBackground()
+QList<QJsonObject> claudeProcesses()
 {
     QList<QJsonObject> list;
     const QStringList files = QDir(claudeFolder() + u"/sessions"_s).entryList({u"*.json"_s}, QDir::Files);
     for (const QString &file : files) {
         const QJsonObject process = claudeProcess(file.chopped(5).toLongLong());
-        if (process.value("kind"_L1).toString() == "bg"_L1) {
+        if (!process.isEmpty()) {
             list.append(process);
         }
     }
+    return list;
+}
+
+QList<QJsonObject> claudeInBackground()
+{
+    QList<QJsonObject> list = claudeProcesses();
+    list.removeIf([](const QJsonObject &process) { return process.value("kind"_L1).toString() != "bg"_L1; });
     return list;
 }
 
@@ -185,6 +192,32 @@ AgentSession findAgent(qint64 process, const AgentSession &before)
         all += processes::children(all[i]);
     }
     return AgentSession();
+}
+
+QSet<QString> openSessions()
+{
+    QSet<QString> sessions;
+    for (const QJsonObject &process : claudeProcesses()) {
+        sessions.insert(process.value("sessionId"_L1).toString());
+    }
+    return sessions;
+}
+
+bool canBeFromClaudeApp(const QString &id)
+{
+    constexpr qint64 most = 8 << 20; // It comes after the first message, which can have pictures in it
+    const QString path = claudeConversation(id);
+    QFile file(path);
+    if (path.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+        return !path.isEmpty();
+    }
+    while (!file.atEnd() && file.pos() < most) {
+        const QByteArray line = file.readLine();
+        if (line.contains("\"entrypoint\":\"")) {
+            return line.contains("\"entrypoint\":\"claude-desktop");
+        }
+    }
+    return true;
 }
 
 bool runsInBackground(const QString &id)

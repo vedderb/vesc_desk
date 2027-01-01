@@ -615,7 +615,10 @@ void ChatPage::updateWorking()
 void ChatPage::updateNotice()
 {
     const AgentChat::State state = mChat->state();
-    const QString reason = u"%1 %2 %3 %4"_s.arg(state).arg(mChat->entries().isEmpty()).arg(mChat->earlier().size()).arg(mChat->problem());
+    QString reason = u"%1 %2 %3 %4"_s.arg(state).arg(mChat->entries().isEmpty()).arg(mChat->deletable().join(u' '), mChat->problem());
+    for (const AgentChat::Earlier &one : mChat->earlier()) {
+        reason += u' ' + one.id;
+    }
     if (reason == mNoticeFor) {
         return; // The buttons stay
     }
@@ -659,19 +662,53 @@ void ChatPage::updateNotice()
         const QList<AgentChat::Earlier> &earlier = mChat->earlier();
         mNotice->addWidget(plainLabel(earlier.isEmpty() ? tr("Write below what you want. What it changes is shown in this window while it works.")
                                       : tr("Write below what you want, or go on with an earlier conversation in this folder:"), "hint"));
-        for (const AgentChat::Earlier &one : earlier) {
+        constexpr int most = 8;
+        for (const AgentChat::Earlier &one : earlier.first(qMin(earlier.size(), most))) {
             auto *button = new QToolButton;
             button->setObjectName(u"chatEarlier"_s);
-            button->setText(buttonText(shortTime(one.time) + u"   "_s + one.title.left(120)));
+            button->setText(buttonText(shortTime(one.time) + u"   "_s + one.title));
             button->setToolTip(tr("Go on with it here. End it first where it is open now, such as in a terminal."));
             connect(button, &QToolButton::clicked, this, [this, id = one.id]() { mChat->open(id); });
-            mNotice->addWidget(button);
+            auto *row = new QWidget;
+            auto *parts = new QHBoxLayout(row);
+            parts->setContentsMargins(0, 0, 0, 0);
+            parts->setSpacing(2);
+            if (!mChat->deletable().isEmpty()) {
+                auto *remove = new QToolButton;
+                const bool canDelete = mChat->deletable().contains(one.id);
+                remove->setIcon(symbolIcon(u"close"_s));
+                remove->setEnabled(canDelete);
+                remove->setToolTip(canDelete ? tr("Delete this conversation")
+                                   : tr("It can not be deleted here, as it is still open\nor from the desktop app of %1").arg(name));
+                connect(remove, &QToolButton::clicked, this, [this, one]() {
+                    deleteEarlier({one.id}, tr("Delete this conversation from %1?\n\n%2").arg(shortTime(one.time), one.title));
+                });
+                parts->addWidget(remove);
+            }
+            parts->addWidget(button);
+            parts->addStretch();
+            mNotice->addWidget(row);
+        }
+        if (mChat->deletable().size() > 1) {
+            addButton(tr("Delete All %1…").arg(mChat->deletable().size()),
+                      tr("Deletes the earlier conversations in this folder, also the older\nones that are not in the list. Those that are still open or from\n"
+                         "the desktop app of %1 are kept.").arg(name), [this]() {
+                const QStringList all = mChat->deletable();
+                deleteEarlier(all, tr("Delete all %1 earlier conversations in %2?").arg(all.size()).arg(QFileInfo(mFolder).fileName()));
+            });
         }
     }
     if (buttons->isEmpty()) {
         delete buttons;
     } else {
         mNotice->addWidget(buttons);
+    }
+}
+
+void ChatPage::deleteEarlier(const QStringList &sessions, const QString &question)
+{
+    if (confirm(this, tr("Delete"), question + u"\n\n"_s + tr("This can not be undone, and also counts for %1 in a terminal.").arg(mChat->name()))) {
+        mChat->deleteEarlier(sessions);
     }
 }
 

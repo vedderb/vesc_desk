@@ -38,6 +38,7 @@
 #include <QCompleter>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
 #include <QRadioButton>
@@ -99,6 +100,88 @@ private slots:
         QFile::remove(mDir.filePath(u"claude-agent-acp"_s));
         QFile::remove(mDir.filePath(u"loggedout"_s));
         QFile::remove(mDir.filePath(u"other"_s));
+        QFile::remove(mDir.filePath(u"many"_s));
+        const QDir dir(mDir.path());
+        for (const QString &name : dir.entryList({u"deleted-*"_s})) {
+            QFile::remove(dir.filePath(name));
+        }
+    }
+
+    void deleteEarlier()
+    {
+        QFile many(mDir.filePath(u"many"_s));
+        QVERIFY(many.open(QIODevice::WriteOnly));
+        // One is open in a terminal, and another one in a tab where it was not started again yet
+        QVERIFY(QDir(mDir.path()).mkpath(u"claude/sessions"_s));
+        QFile running(mDir.filePath(u"claude/sessions/%1.json"_s.arg(QCoreApplication::applicationPid())));
+        QVERIFY(running.open(QIODevice::WriteOnly));
+        running.write("{\"sessionId\":\"old3\",\"kind\":\"interactive\"}");
+        running.close();
+        // One is from the desktop app, one does not say it and one is from a terminal
+        QVERIFY(QDir(mDir.path()).mkpath(u"claude/projects/here"_s));
+        const auto write = [&](const QString &id, const QByteArray &line) {
+            QFile file(mDir.filePath(u"claude/projects/here/%1.jsonl"_s.arg(id)));
+            return file.open(QIODevice::WriteOnly) && file.write("{\"type\":\"summary\"}\n" + line) > 0;
+        };
+        QVERIFY(write(u"old6"_s, "{\"message\":\"" + QByteArray(300000, 'a') + "\",\"entrypoint\":\"claude-desktop\"}\n"));
+        QVERIFY(write(u"old7"_s, "{}\n"));
+        QVERIFY(write(u"old8"_s, "{\"message\":\"\\\"entrypoint\\\":\\\"claude-desktop\\\"\",\"entrypoint\":\"cli\"}\n"));
+        const QByteArray configBefore = qgetenv("CLAUDE_CONFIG_DIR");
+        qputenv("CLAUDE_CONFIG_DIR", mDir.filePath(u"claude"_s).toUtf8());
+        const auto restore = qScopeGuard([&]() { configBefore.isNull() ? qunsetenv("CLAUDE_CONFIG_DIR") : qputenv("CLAUDE_CONFIG_DIR", configBefore); });
+        AgentChat waits(u"claude"_s, mDir.path(), u"tab"_s);
+        waits.setSession(u"old5"_s);
+
+        ChatPage page(new AgentChat(u"claude"_s, mDir.path(), u"tab"_s));
+        page.resize(500, 700);
+        page.show();
+        page.chat()->start();
+        AgentChat second(u"claude"_s, mDir.path(), u"tab"_s);
+        second.start();
+        QTRY_COMPARE(page.chat()->earlier().size(), 11);
+        QTRY_COMPARE(second.earlier().size(), 11);
+        const auto crosses = [&]() {
+            QList<QToolButton *> found;
+            for (QToolButton *button : page.findChildren<QToolButton *>()) {
+                if (button->toolTip() == "Delete this conversation"_L1 && button->isEnabled() && button->isVisible()) {
+                    found.append(button);
+                }
+            }
+            return found;
+        };
+        QString asked;
+        const auto press = [&](QAbstractButton *button, QMessageBox::StandardButton answer) {
+            QTimer::singleShot(0, &page, [&, answer]() {
+                auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                asked = box ? box->text() : QString();
+                if (box) {
+                    box->button(answer)->click();
+                }
+            });
+            button->click();
+        };
+        QTRY_COMPARE(crosses().size(), 4); // Of 8 in the list
+        press(crosses()[0], QMessageBox::No);
+        QVERIFY(asked.contains(u"Why the whistle is late"_s));
+        QTest::qWait(100);
+        QCOMPARE(page.chat()->earlier().size(), 11);
+        press(crosses()[0], QMessageBox::Yes);
+        QTRY_COMPARE(page.chat()->earlier().size(), 10);
+        QCOMPARE(page.chat()->earlier()[0].id, u"old9"_s);
+        QTRY_COMPARE(second.earlier().size(), 10); // It is not offered there any more either
+        QTRY_COMPARE(crosses().size(), 4);
+
+        page.chat()->deleteEarlier({u"else"_s, u"old3"_s, u"old5"_s, u"old6"_s, u"old7"_s});
+        auto *all = findWith<QPushButton>(&page, u"Delete All 6…"_s);
+        QVERIFY(all);
+        press(all, QMessageBox::Yes);
+        QVERIFY(asked.contains(u"all 6"_s));
+        QTRY_COMPARE(page.chat()->earlier().size(), 4);
+        for (const AgentChat::Earlier &one : page.chat()->earlier()) {
+            QVERIFY((QStringList{u"old3"_s, u"old5"_s, u"old6"_s, u"old7"_s}).contains(one.id));
+        }
+        QVERIFY(page.chat()->deletable().isEmpty());
+        QVERIFY(!QFile::exists(mDir.filePath(u"deleted-else"_s)));
     }
 
     void conversation()

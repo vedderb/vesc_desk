@@ -358,8 +358,11 @@ int main(int argc, char *argv[])
         QTest::qWait(700);
         main.grab().save(to + u"chat-login.png"_s);
         loggedOut.remove();
+        QFile many(tools::adapterFolder() + u"/many"_s);
+        [[maybe_unused]] const bool areMany = many.open(QIODevice::WriteOnly);
         chat->chat()->start();
         QTest::qWait(700);
+        main.grab().save(to + u"chat-earlier.png"_s);
         for (const QString &text : {u"Plan how the kettle can stop when it boils"_s, u"Stop it at 100 degrees"_s}) {
             chat->chat()->send({text});
             QTest::qWait(500);
