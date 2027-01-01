@@ -65,6 +65,11 @@ QStringList RepoSource::files(const QString &path, bool untracked, bool &ok, con
     return listFiles(path, cancel, untracked, &ok);
 }
 
+QStringList RepoSource::ignoredFiles(const QString &path, const CancelFlag &cancel)
+{
+    return listIgnored(path, cancel);
+}
+
 QList<CommitInfo> RepoSource::subjects(const QString &path, const CancelFlag &cancel)
 {
     return listSubjects(path, cancel);

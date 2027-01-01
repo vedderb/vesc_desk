@@ -473,6 +473,11 @@ QStringList RemoteSource::files(const QString &path, bool untracked, bool &ok, c
     return files.list;
 }
 
+QStringList RemoteSource::ignoredFiles(const QString &path, const CancelFlag &cancel)
+{
+    return ask<QStringList>(cancel, AskIgnored, path);
+}
+
 QList<CommitInfo> RemoteSource::subjects(const QString &path, const CancelFlag &cancel)
 {
     return ask<QList<CommitInfo>>(cancel, AskSubjects, path);
@@ -571,6 +576,9 @@ QByteArray RemoteSource::answer(const QByteArray &question, const CancelFlag &ca
         stream >> path >> commit;
         return packMessage(source.message(path, commit, cancel));
     }
+    case AskIgnored:
+        stream >> path;
+        return packMessage(source.ignoredFiles(path, cancel));
     default:
         return QByteArray();
     }

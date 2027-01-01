@@ -29,7 +29,7 @@
 struct FileNode {
     QString name;
     bool isFolder = false;
-    char status = 0; // As in FileChange, and 0 when the file did not change
+    char status = 0; // As in FileChange, and 0 when the file did not change. '!' when git ignores it, also for a folder.
     int added = 0; // In a folder those of all files in it
     int removed = 0;
 
@@ -40,7 +40,8 @@ struct FileNode {
 };
 
 // Makes the folders for a list of files. Those that were removed are left out. With a folder only what is in it.
-std::shared_ptr<FileNode> makeFileTree(const QStringList &paths, const QList<FileChange> &changes, const QString &folder = {});
+std::shared_ptr<FileNode> makeFileTree(const QStringList &paths, const QList<FileChange> &changes, const QString &folder = {},
+                                       const QStringList &ignored = {});
 
 // All files of the repositories in their folders, also those that did not change
 class FilesModel : public QAbstractItemModel

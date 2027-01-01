@@ -61,6 +61,7 @@ public:
     void setOpen(bool open, bool takeFocus = true);
     void toggle(); // With the keyboard: also goes to the terminal when it is open already
     void openAt(const Repo *repo);
+    void openIn(const QString &repo, const QString &folder); // A new one
     // Such as claude, or what installs it or logs in, see tools::task(). In a terminal that is not used. The environment is for a shell
     // that is started for it, as with the ones below.
     Terminal *startTask(const QString &name, const QString &repo, const QString &folder, const QProcessEnvironment &environment = {});
@@ -102,6 +103,7 @@ public:
     QString runningIn(const Terminal *terminal) const; // Also in the background
     void renew(const Terminal *terminal, const QProcessEnvironment &environment); // Empty, with a new shell in the same folder
     Terminal *sharedFor(const QString &repo, const QProcessEnvironment &environment); // Any one when it is empty
+    Terminal *addIn(const QString &repo, const QString &folder, const QProcessEnvironment &environment = {});
     FileLink find(const Terminal *terminal, const QString &link) const; // That the program in it wrote
     QString endQuestion(const QString &question, const QStringList &chats); // When programs run or chats work, and empty otherwise
 

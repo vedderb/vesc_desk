@@ -323,7 +323,12 @@ Terminal *TerminalPanel::sharedFor(const QString &repo, const QProcessEnvironmen
     if (found != mPages.cend()) {
         return found->terminal;
     }
-    add(repo, repo, -1, environment);
+    return addIn(repo, repo, environment);
+}
+
+Terminal *TerminalPanel::addIn(const QString &repo, const QString &folder, const QProcessEnvironment &environment)
+{
+    add(repo, folder, -1, environment);
     emit changed();
     return mPages.last().terminal;
 }
@@ -692,6 +697,14 @@ void TerminalPanel::openAt(const Repo *repo)
         add(repo->path(), repo->path());
     }
     mTabs->setCurrentIndex(index);
+    setOpen(true);
+    stack()->currentWidget()->setFocus();
+}
+
+void TerminalPanel::openIn(const QString &repo, const QString &folder)
+{
+    addIn(repo, folder);
+    mTabs->setCurrentIndex(mTabs->count() - 1);
     setOpen(true);
     stack()->currentWidget()->setFocus();
 }

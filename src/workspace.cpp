@@ -976,6 +976,8 @@ void Workspace::loadChoices()
     auto choice = [&](QLatin1StringView name, const QVariant &normal) { return mSettings.value(name, last.value(name, normal)); };
     mModel.setOrder({choice("sortByName"_L1, false).toBool(), qMax(0, choice("olderHours"_L1, ListOrder().olderHours).toInt())});
     mUntracked = choice("untracked"_L1, true).toBool();
+    mIgnored = choice("ignored"_L1, false).toBool();
+    mFiles->setIgnored(mIgnored);
     const int sides = qBound(0, choice("sides"_L1, 0).toInt(), int(Sides::Aligned));
     mViewer->setSides(Sides(sides), false);
     mViewer->setSides(Sides(qBound(0, choice("markdownSides"_L1, sides).toInt(), int(Sides::Page))), true);
@@ -1035,7 +1037,7 @@ void Workspace::loadRepos()
 bool Workspace::isShared(const QString &key)
 {
     static const QSet<QString> groups{u"agents"_s, u"before"_s, u"chats"_s, u"comments"_s, u"currentTab"_s, u"drafts"_s, u"files"_s, u"find"_s, u"findOpen"_s, u"folders"_s, u"follow"_s,
-        u"followBefore"_s, u"history"_s, u"historyIndex"_s, u"log"_s, u"markdownSides"_s, u"olderHours"_s, u"pictures"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s,
+        u"followBefore"_s, u"history"_s, u"historyIndex"_s, u"ignored"_s, u"log"_s, u"markdownSides"_s, u"olderHours"_s, u"pictures"_s, u"place"_s, u"places"_s, u"placesTitle"_s, u"placesUsed"_s,
         u"repositories"_s, u"reviewed"_s, u"reviewing"_s, u"search"_s, u"sides"_s, u"sortByName"_s, u"tabs"_s, u"untracked"_s, u"wish"_s};
     return groups.contains(key.section(u'/', 0, 0)) && !(key.startsWith("chats/"_L1) && key.endsWith("/session"_L1));
 }
@@ -1093,6 +1095,10 @@ void Workspace::setShared(const QVariantMap &state)
     const auto isWanted = [&](const QStringList &groups) { return std::any_of(groups.cbegin(), groups.cend(), [&](const QString &one) { return changed.contains(one); }); };
     {
         const QScopedValueRollback loading(mLoading, true);
+        if (isWanted({u"ignored"_s})) {
+            mIgnored = mSettings.value("ignored"_L1, mIgnored).toBool();
+            mFiles->setIgnored(mIgnored);
+        }
         if (isWanted({u"repositories"_s, u"untracked"_s})) {
             mUntracked = mSettings.value("untracked"_L1, mUntracked).toBool();
             mUpdatingTree = true;
@@ -1302,6 +1308,7 @@ void Workspace::save()
     mSettings.setValue("sortByName"_L1, mModel.order().byName);
     mSettings.setValue("olderHours"_L1, mModel.order().olderHours);
     mSettings.setValue("untracked"_L1, mUntracked);
+    mSettings.setValue("ignored"_L1, mIgnored);
     mSettings.remove("repositories"_L1);
     mSettings.beginWriteArray("repositories"_L1, int(mModel.repos().size()));
     for (int i = 0; i < mModel.repos().size(); i++) {
@@ -1768,6 +1775,14 @@ void Workspace::setUntracked(bool untracked)
     save();
 }
 
+void Workspace::setIgnored(bool ignored)
+{
+    mIgnored = ignored;
+    mFiles->setIgnored(ignored);
+    settings().setValue("ignored"_L1, ignored);
+    save();
+}
+
 void Workspace::addFolderActions(QMenu *menu, Repo *repo, const QString &path)
 {
     const QString &now = repo->compare().folder;
@@ -1875,10 +1890,17 @@ void Workspace::showListMenu(Repo *repo, const QList<Branch> &branches)
     if (mList == Changes || mList == Files) {
         addMenuTitle(menu, tr("Files"));
         QAction *untracked = menu->addAction(tr("Also Those That Git Does Not Track"));
-        untracked->setToolTip(tr("New files that were never added to git. Those that git ignores are never listed."));
+        untracked->setToolTip(tr("New files that were never added to git, but not those that it ignores"));
         untracked->setCheckable(true);
         untracked->setChecked(mUntracked);
         connect(untracked, &QAction::toggled, this, &Workspace::setUntracked);
+    }
+    if (mList == Files) {
+        QAction *ignored = menu->addAction(tr("Also Those That Git Ignores"));
+        ignored->setToolTip(tr("Such as what a build makes. They are gray, and only in this list.\nOpen their folder again to see what is new in it."));
+        ignored->setCheckable(true);
+        ignored->setChecked(mIgnored);
+        connect(ignored, &QAction::toggled, this, &Workspace::setIgnored);
     }
     popupBelow(menu, mView);
 }
@@ -1929,10 +1951,26 @@ void Workspace::showFileMenu(Repo *repo, const QString &file, const QPoint &pos)
         open->setToolTip(isLocal() ? tr("With the program that the system has for it") : tr("It runs on the other computer, and its windows are here"));
         open->setEnabled(exists);
     }
+    addTerminalAction(menu, repo, QFileInfo(path).path(), exists);
     menu->addAction(tr("Copy Path"), this, [path]() { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
     menu->addSeparator();
     addFolderActions(menu, repo, file);
     menu->popup(pos);
+}
+
+void Workspace::addTerminalAction([[maybe_unused]] QMenu *menu, [[maybe_unused]] const Repo *repo, [[maybe_unused]] const QString &folder, [[maybe_unused]] bool exists)
+{
+#ifdef HAS_TERMINAL
+    QAction *action = menu->addAction(tr("Open Terminal Here"), this, [this, repo = repo->path(), folder]() {
+        if (mTerminals) {
+            mTerminals->openIn(repo, folder);
+        } else {
+            emit terminalWanted(repo, QString(), folder);
+        }
+    });
+    action->setToolTip(tr("A new one in %1").arg(QDir::toNativeSeparators(folder)));
+    action->setEnabled(exists);
+#endif
 }
 
 void Workspace::addLogAction(QMenu *menu, Repo *repo, const QString &path, bool isFile)
@@ -1966,6 +2004,7 @@ void Workspace::showFolderMenu(Repo *repo, const QString &folder, const QPoint &
     if (isLocal()) {
         menu->addAction(tr("Open Folder"), this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
     }
+    addTerminalAction(menu, repo, path, true);
     menu->addAction(tr("Copy Path"), this, [path]() { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
     addLogAction(menu, repo, folder, false);
     menu->addSeparator();

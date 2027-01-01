@@ -41,6 +41,7 @@ public:
     ~FilesPanel() override;
 
     void repoUpdated(Repo *repo);
+    void setIgnored(bool ignored); // Whether files that git ignores are there too
     void setCurrent(const Location &location); // What is shown. Opens the folders that it is in, but only once.
     void load(QSettings &settings); // Which folders are open
     void save(QSettings &settings) const;
@@ -66,6 +67,7 @@ private:
     FilesModel mModel;
     RepoTree *mTree;
     Location mCurrent;
+    bool mIgnored = false;
     bool mRevealed = false; // The folders of the current one were opened
     QHash<QString, QStringList> mOpen; // For each repository that was not read yet
     QHash<Repo *, QString> mFolders; // The one that each repository was read with

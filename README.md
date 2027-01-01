@@ -166,7 +166,11 @@ Files that another program is for, such as those of KiCad, have its icon in the 
 is beside a change, and **Show in Files** in the right-click menu of the other lists does the same. Click a folder to open it, or a file
 to read all of it, with marks at what changed. Folders and files with changes have the number of lines beside them.
 
-What git ignores is not there. Submodules are repositories of their own, so add the folder of one to see what is in it.
+What git ignores, such as what a build makes, is not there until you turn on **Also Those That Git Ignores** in the menu of the button with
+the sliders. Those files are gray, and the search still leaves them out. VESC Desk does not notice when they are written, so close their
+folder and open it again to see what is new. Submodules are repositories of their own, so add the folder of one to see what is in it.
+
+**Open Terminal Here** in the right-click menu starts a shell in that folder, or in the folder of the file.
 
 ![All files of a repository](doc/files.png)
 
@@ -558,7 +562,7 @@ Windows. When `XDG_CONFIG_HOME` is set, it is `$XDG_CONFIG_HOME/vesc_desk/` on a
 The `.ini` and `.vesc_desk` files are the INI format of Qt, with names and values in text. What is in those of the tabs:
 
 - **Repositories:** the paths, what each is compared with, the folder that it is limited to, its color, and whether it and its older
-  files are open in the list. Also the order of the files, what counts as older, and whether files that git does not track are shown.
+  files are open in the list. Also the order of the files, what counts as older, and whether files that git does not track or ignores are shown.
 - **Where you are:** the open files and where they are scrolled to, the last places that Alt+Left goes back to, the open folders, the
   list that is in front, the search, the filter of the log, and how large the parts of the window are.
 - **What you wrote:** comments with the lines that they are about, and the text for an agent that is not sent yet.

@@ -82,6 +82,11 @@ FilesPanel::FilesPanel(const RepoModel *repos, const std::shared_ptr<RepoSource>
             }
         });
     }
+    connect(mTree, &QTreeView::expanded, this, [this](const QModelIndex &index) {
+        if (!mUpdating && mModel.node(index)->status == '!') {
+            read(mModel.repo(index)); // Nothing tells when what git ignores is written
+        }
+    });
 }
 
 FilesPanel::~FilesPanel()
@@ -101,6 +106,16 @@ void FilesPanel::showEvent(QShowEvent *event)
             mRevealed = false;
             markCurrent();
         });
+    }
+}
+
+void FilesPanel::setIgnored(bool ignored)
+{
+    if (ignored != mIgnored) {
+        mIgnored = ignored;
+        for (Repo *repo : mRepos->repos()) {
+            read(repo);
+        }
     }
 }
 
@@ -128,10 +143,11 @@ void FilesPanel::read(Repo *repo)
     }
     mReading.insert(repo);
     mPool.start([this, repo, guarded = QPointer<Repo>(repo), source = repo->source(), path = repo->path(), compare = repo->compare(),
-                 changes = repo->state().files + repo->state().others, missing = repo->state().missing, closed = mClosed]() {
+                 changes = repo->state().files + repo->state().others, missing = repo->state().missing, withIgnored = mIgnored, closed = mClosed]() {
         bool ok = false;
         const QStringList paths = missing ? QStringList() : source->files(path, compare.untracked, ok, closed);
-        const std::shared_ptr<FileNode> files = ok || missing ? makeFileTree(paths, changes, compare.folder) : nullptr;
+        const QStringList ignored = ok && withIgnored ? source->ignoredFiles(path, closed) : QStringList();
+        const std::shared_ptr<FileNode> files = ok || missing ? makeFileTree(paths, changes, compare.folder, ignored) : nullptr;
         // This waits for the pool before it is gone
         QMetaObject::invokeMethod(this, [this, repo, guarded, files]() {
             mReading.remove(repo);
@@ -271,11 +287,13 @@ void FilesDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     }
     // The letter is last here, so that the names are where their folder is
     const bool isNew = node->status == 'A' || node->status == '?';
-    const QString status = node->status == 0 ? QString() : isNew ? u"N"_s : QString(QLatin1Char(node->status));
+    const bool isIgnored = node->status == '!';
+    const bool isChanged = node->status != 0 && !isIgnored;
+    const QString status = !isChanged ? QString() : isNew ? u"N"_s : QString(QLatin1Char(node->status));
     row.drawRight(status, isNew ? c.added : node->status == 'U' ? c.removed : c.muted, row.metrics.horizontalAdvance(u'M') + 2 * row.space);
     row.drawCounts(node->added, node->removed);
     row.rect.setRight(row.rect.right() - row.space);
-    const bool strong = node->status != 0 || option.state & QStyle::State_Selected;
+    const bool strong = isChanged || option.state & QStyle::State_Selected;
     row.drawProgram(qobject_cast<const RepoTree *>(option.widget), index);
-    row.drawLeft(node->name, strong ? c.title : c.text, node->status != 0 ? row.bold : row.font, Qt::ElideMiddle);
+    row.drawLeft(node->name, strong ? c.title : isIgnored ? c.muted : c.text, isChanged ? row.bold : row.font, Qt::ElideMiddle);
 }

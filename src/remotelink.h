@@ -100,7 +100,7 @@ public:
         Add, // A terminal in the same folder
         Reset,
         OpenTab, // Shows this one from now on
-        OpenTerminal, // For a repository
+        OpenTerminal, // For a repository, or a new one in a folder of it
         Question, // See RemoteSource
         Cancel, // A question
         Link, // The user clicked it in a terminal

@@ -184,6 +184,7 @@ Log readLog(const QString &path, const LogRequest &request, const QByteArray &kn
 
 // All of them that git does not ignore, or only those that it tracks. ok is false when git could not do it.
 QStringList listFiles(const QString &path, const CancelFlag &cancel = {}, bool untracked = true, bool *ok = nullptr);
+QStringList listIgnored(const QString &path, const CancelFlag &cancel = {}); // Those that it ignores, but not repositories in it
 
 // All folders that can have files that matter. Not those that git ignores and not other repositories inside this one.
 // complete is false when there are too many.

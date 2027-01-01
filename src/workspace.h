@@ -152,6 +152,7 @@ private:
     void selectInTree(Repo *repo, const QString &path, bool scroll);
     void selectCurrent(); // What the viewer shows
     void showContextMenu(const QPoint &pos);
+    void addTerminalAction(QMenu *menu, const Repo *repo, const QString &folder, bool exists);
     void addLogAction(QMenu *menu, Repo *repo, const QString &path, bool isFile);
     void openInProgram(const Repo *repo, const QString &file);
     void showFileMenu(Repo *repo, const QString &path, const QPoint &pos);
@@ -167,6 +168,7 @@ private:
     void addAges(QMenu *menu); // After which files are older ones
     void setOrder(const ListOrder &order);
     void setUntracked(bool untracked);
+    void setIgnored(bool ignored);
     void userMoved(); // The view stays where the user went
     void goToNewest(bool onlyWhenAllAreRead);
     void followTo(Repo *repo, const QString &path);
@@ -193,6 +195,7 @@ private:
     bool mLoading = true;
     bool mSharing = false; // Nothing changes, it is only written down
     bool mUntracked = true; // Files that git does not track are in the list
+    bool mIgnored = false; // And those that it ignores, in the one with all files
     bool mUpdatingTree = false; // The selection does not come from the user
 
     SideSplitter *mSplitter;

@@ -64,12 +64,13 @@ FileNode *addNode(FileNode *parent, const QString &name, bool isFolder)
 }
 
 // Makes it and those above it when they are not there yet
-FileNode *folderNode(const QString &path, QHash<QString, FileNode *> &folders)
+FileNode *folderNode(const QString &path, QHash<QString, FileNode *> &folders, char status = 0)
 {
     FileNode *node = folders.value(path);
     if (!node) {
         const qsizetype slash = path.lastIndexOf(u'/');
-        node = addNode(folderNode(path.left(qMax(slash, 0)), folders), path.sliced(slash + 1), true);
+        node = addNode(folderNode(path.left(qMax(slash, 0)), folders, status), path.sliced(slash + 1), true);
+        node->status = status;
         folders.insert(path, node);
     }
     return node;
@@ -77,7 +78,8 @@ FileNode *folderNode(const QString &path, QHash<QString, FileNode *> &folders)
 
 } // namespace
 
-std::shared_ptr<FileNode> makeFileTree(const QStringList &paths, const QList<FileChange> &changes, const QString &folder)
+std::shared_ptr<FileNode> makeFileTree(const QStringList &paths, const QList<FileChange> &changes, const QString &folder,
+                                       const QStringList &ignored)
 {
     QHash<QString, const FileChange *> changed;
     for (const FileChange &file : changes) {
@@ -85,9 +87,10 @@ std::shared_ptr<FileNode> makeFileTree(const QStringList &paths, const QList<Fil
     }
     auto top = std::make_shared<FileNode>();
     QHash<QString, FileNode *> folders{{QString(), top.get()}};
+    const auto isLeftOut = [&folder](const QString &path) { return !folder.isEmpty() && !path.startsWith(folder + u'/'); };
     for (const QString &path : paths) {
         const FileChange *change = changed.value(path);
-        if ((change && change->status == 'D') || (!folder.isEmpty() && !path.startsWith(folder + u'/'))) {
+        if ((change && change->status == 'D') || isLeftOut(path)) {
             continue;
         }
         const qsizetype slash = path.lastIndexOf(u'/');
@@ -98,6 +101,12 @@ std::shared_ptr<FileNode> makeFileTree(const QStringList &paths, const QList<Fil
                 node->added += std::max(change->added, 0);
                 node->removed += std::max(change->removed, 0);
             }
+        }
+    }
+    for (const QString &path : ignored) { // Last, so that only folders with nothing else are marked
+        if (!isLeftOut(path)) {
+            const qsizetype slash = path.lastIndexOf(u'/');
+            addNode(folderNode(path.left(qMax(slash, 0)), folders, '!'), path.sliced(slash + 1), false)->status = '!';
         }
     }
     sortAll(top.get());
@@ -257,7 +266,7 @@ QVariant FilesModel::data(const QModelIndex &index, int role) const
         }
         const QString path = this->path(index);
         const FileChange *change = node(index)->isFolder ? nullptr : repo->file(path);
-        return plainTip(change ? path + u'\n' + statusText(*change) : path);
+        return plainTip(change ? path + u'\n' + statusText(*change) : node(index)->status == '!' ? path + u'\n' + tr("Git ignores it") : path);
     }
     return QVariant();
 }

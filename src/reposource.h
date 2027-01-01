@@ -73,6 +73,7 @@ public:
     virtual Commit message(const QString &path, const QString &commit, const CancelFlag &cancel); // See readMessage
     virtual Log log(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel);
     virtual QStringList files(const QString &path, bool untracked, bool &ok, const CancelFlag &cancel);
+    virtual QStringList ignoredFiles(const QString &path, const CancelFlag &cancel);
     virtual QList<CommitInfo> subjects(const QString &path, const CancelFlag &cancel);
     virtual QList<SearchHit> lines(const QString &path, const SearchQuery &query, bool allowMistake, const CancelFlag &cancel);
     virtual FoundRepos find(const QStringList &folders, bool withWorktrees, const CancelFlag &cancel);

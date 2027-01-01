@@ -848,7 +848,7 @@ void RemoteHost::openTerminal(Client *client, Workspace *tab, const QString &rep
         }
         Terminal *terminal = task.isEmpty() ? nullptr : panel->startTask(task, repo, folder, environment);
         if (!terminal) { // Or it is from a newer version
-            terminal = panel->sharedFor(repo, environment);
+            terminal = task.isEmpty() && !folder.isEmpty() ? panel->addIn(repo, folder, environment) : panel->sharedFor(repo, environment);
         }
         if (terminal) {
             const int terminalId = idOf(terminal, panel);

@@ -787,6 +787,19 @@ QStringList listFiles(const QString &path, const CancelFlag &cancel, bool untrac
     return files;
 }
 
+QStringList listIgnored(const QString &path, const CancelFlag &cancel)
+{
+    const GitResult result = runGit(path, {u"ls-files"_s, u"-z"_s, u"--others"_s, u"--ignored"_s, u"--exclude-standard"_s}, cancel);
+    QStringList files;
+    for (qsizetype pos = 0; pos < result.out.size();) {
+        const QString name = text(takeField(result.out, pos));
+        if (!name.endsWith(u'/')) {
+            files.append(name);
+        }
+    }
+    return files;
+}
+
 QStringList listFolders(const QString &path, bool &complete, const CancelFlag &cancel)
 {
     GitResult ignored = runGit(path, {u"ls-files"_s, u"--others"_s, u"--ignored"_s, u"--exclude-standard"_s,

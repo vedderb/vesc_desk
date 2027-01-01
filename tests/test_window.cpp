@@ -43,7 +43,12 @@
 #include "tooltips.h"
 #include "sidesplitter.h"
 #include "theme.h"
+#ifdef HAS_TERMINAL
+#include "terminal.h"
+#include "terminalpanel.h"
+#endif
 #include "workspace.h"
+#include <QStackedWidget>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QPointer>
@@ -2322,6 +2327,62 @@ private slots:
             window.viewer()->setFolder(one, QString());
             QTRY_COMPARE(rows(tree), u"repo doc src ui Button.cpp window.cpp main.cpp new.cpp .gitignore"_s);
             click(tree, u"doc"_s);
+
+            // What git ignores only when it is asked for
+            const auto menuAction = [&window](const QString &name) {
+                const auto actions = window.findChildren<QAction *>();
+                const auto found = std::find_if(actions.cbegin(), actions.cend(), [&](const QAction *action) { return action->text() == name; });
+                return found == actions.cend() ? nullptr : *found;
+            };
+            const auto toggleIgnored = [&]() {
+                for (QPushButton *button : window.findChildren<QPushButton *>()) {
+                    if (button->accessibleName() == u"View"_s) {
+                        button->click();
+                    }
+                }
+                QTRY_VERIFY(QApplication::activePopupWidget());
+                menuAction(u"Also Those That Git Ignores"_s)->trigger();
+                QApplication::activePopupWidget()->close();
+            };
+            repo.write(u"src/build/x.o"_s, "ignored\n");
+            toggleIgnored();
+            QTRY_COMPARE(rows(tree), u"repo build doc a.md src build ui Button.cpp window.cpp main.cpp new.cpp .gitignore"_s);
+            QCOMPARE(model->node(model->find(one, u"build"_s))->status, '!');
+            QCOMPARE(model->node(model->find(one, u"src"_s))->status, 0);
+            QCOMPARE(model->node(model->find(one, u"src/build/x.o"_s))->status, '!');
+            click(tree, u"build"_s);
+            click(tree, u"out.txt"_s);
+            QTRY_COMPARE(shown(window), u"ignored"_s);
+            window.grab();
+            repo.write(u"build/later.txt"_s, "ignored\n");
+            click(tree, u"build"_s);
+            QVERIFY(!model->find(one, u"build/later.txt"_s).isValid()); // Nothing tells
+            click(tree, u"build"_s);
+            QTRY_VERIFY(model->find(one, u"build/later.txt"_s).isValid());
+            window.viewer()->setFolder(one, u"src"_s);
+            QTRY_VERIFY(!model->find(one, u"build"_s).isValid());
+            QVERIFY(model->find(one, u"src/build/x.o"_s).isValid());
+            window.viewer()->setFolder(one, QString());
+            QTRY_VERIFY(model->find(one, u"build"_s).isValid());
+            click(tree, u"doc"_s);
+            toggleIgnored();
+            QTRY_VERIFY(!model->find(one, u"build"_s).isValid());
+            window.viewer()->open({one, u"src/ui/Button.cpp"_s, true});
+
+#ifdef HAS_TERMINAL
+            // A terminal in a folder, and in that of a file
+            for (const auto &[path, isFolder, folder] : {std::tuple(u"src/ui"_s, true, u"src/ui"_s), std::tuple(u"doc/a.md"_s, false, u"doc"_s)}) {
+                emit window.findChild<FilesPanel *>()->menuWanted(one, path, isFolder, QPoint());
+                QTRY_VERIFY(QApplication::activePopupWidget());
+                menuAction(u"Open Terminal Here"_s)->trigger();
+                QApplication::activePopupWidget()->close();
+                auto *terminal = qobject_cast<Terminal *>(window.terminals()->findChild<QStackedWidget *>()->currentWidget());
+                QTRY_VERIFY(terminal && terminal->isVisible() && terminal->text().contains(u'$'));
+                QTest::keyClicks(terminal, u"pwd\r"_s);
+                QTRY_VERIFY2(terminal->text().contains(repo.path + u'/' + folder + u'\n'), qPrintable(terminal->text()));
+            }
+            window.terminals()->setOpen(false);
+#endif
 
             // Another repository, and the first one goes
             TempRepo other(u"other"_s);

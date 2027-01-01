@@ -50,6 +50,7 @@ public:
     Commit message(const QString &path, const QString &commit, const CancelFlag &cancel) override;
     Log log(const QString &path, const LogRequest &request, const QByteArray &known, const CancelFlag &cancel) override;
     QStringList files(const QString &path, bool untracked, bool &ok, const CancelFlag &cancel) override;
+    QStringList ignoredFiles(const QString &path, const CancelFlag &cancel) override;
     QList<CommitInfo> subjects(const QString &path, const CancelFlag &cancel) override;
     QList<SearchHit> lines(const QString &path, const SearchQuery &query, bool allowMistake, const CancelFlag &cancel) override;
     FoundRepos find(const QStringList &folders, bool withWorktrees, const CancelFlag &cancel) override;
@@ -62,7 +63,8 @@ signals:
     void programsChanged();
 
 private:
-    enum Kind : quint8 { AskDiff, AskBranches, AskCommits, AskFiles, AskSubjects, AskLines, AskFind, AskFolder, AskPicture, AskCommitFiles, AskLog, AskMessage };
+    enum Kind : quint8 { AskDiff, AskBranches, AskCommits, AskFiles, AskSubjects, AskLines, AskFind, AskFolder, AskPicture, AskCommitFiles, AskLog, AskMessage,
+                       AskIgnored };
     struct Waiting {
         QByteArray question;
         QByteArray answer = {};

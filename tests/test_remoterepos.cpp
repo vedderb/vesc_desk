@@ -460,6 +460,13 @@ private slots:
         QTRY_COMPARE(shown(there()), u"second/b.txt all"_s);
         QTRY_COMPARE(there()->viewer()->current().firstLine, 2);
         QTRY_COMPARE(shown(here()), u"second/b.txt all"_s);
+
+        // A new one in a folder
+        terminal = mTab->current();
+        emit there()->terminalWanted(mFirst->path, QString(), mFirst->path + u"/src"_s);
+        QTRY_VERIFY(mTab->current() != terminal);
+        QTest::keyClicks(mTab->current(), u"pwd\r"_s);
+        QTRY_VERIFY(mTab->current()->text().contains(mFirst->path + u"/src\n"_s));
         QTest::keyClick(mTab->current(), Qt::Key_F12);
         QTRY_VERIFY(!mTab->current());
         QVERIFY(there()->isAncestorOf(QApplication::focusWidget()));
