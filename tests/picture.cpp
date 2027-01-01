@@ -126,6 +126,16 @@ int main(int argc, char *argv[])
 
     TempRepo kettle(u"kettle"_s);
     qputenv("HOME", QFileInfo(kettle.path).path().toUtf8()); // So that the folders are as those of a user
+    const QString conversations = QDir::homePath() + u"/.claude/projects/kettle"_s; // For the cost in Usage
+    QFile conversation(conversations + u"/made-up.jsonl"_s);
+    if (QDir().mkpath(conversations) && conversation.open(QIODevice::WriteOnly)) {
+        for (int i = 0; i < 20; i++) {
+            conversation.write("{\"type\":\"assistant\",\"timestamp\":\"" + QDateTime::currentDateTimeUtc().addDays(-i).toString(Qt::ISODate).toUtf8()
+                               + "\",\"message\":{\"id\":\"" + QByteArray::number(i) + "\",\"model\":\"claude-opus-5-6\",\"usage\":{\"input_tokens\":900,"
+                               "\"output_tokens\":250000,\"cache_read_input_tokens\":30000000,\"cache_creation_input_tokens\":400000}}}\n");
+        }
+        conversation.close();
+    }
     kettle.write(u"src/kettle.cpp"_s, source(false));
     kettle.write(u"src/kettle.h"_s, "class Kettle\n{\n    void setOn(bool on);\n};\n");
     kettle.write(u"src/oldtimer.cpp"_s, QByteArray(24, '\n'));

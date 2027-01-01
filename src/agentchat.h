@@ -21,6 +21,7 @@
 #define AGENTCHAT_H
 
 #include "jsonrpc.h"
+#include "tokencost.h"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QImage>
@@ -178,7 +179,8 @@ public:
         bool operator==(const Limit &) const = default;
     };
     const QList<Limit> &limits() const { return mLimits; }
-    virtual void askLimits(); // Other programs use the same account
+    const TokenCost &cost() const { return mCost; } // Of all conversations on the computer where it runs
+    virtual void askLimits(); // And the cost. Other programs use the same account.
 
     qint64 workedMs() const { return mWorked.isValid() ? mWorkedBefore + mWorked.elapsed() : 0; } // On what it does now
 
@@ -197,7 +199,7 @@ signals:
     void optionsChanged();
     void planChanged();
     void waitingChanged();
-    void limitsChanged();
+    void limitsChanged(); // Or the cost
     void attention(); // It is done or wants something
     void refused(const ChatMessage &message, const QString &reason); // It was not sent
 
@@ -216,6 +218,7 @@ protected: // For a copy
     QList<ChatMessage> mWaiting;
     double mContextUsed = 0;
     QList<Limit> mLimits;
+    TokenCost mCost;
     QElapsedTimer mWorked;
     qint64 mWorkedBefore = 0;
 
@@ -238,6 +241,7 @@ private:
     void removeRepeated(); // What the user wrote and could not be sent is in the conversation once for each try
     void readOptions(const QJsonObject &from);
     void readModes(const QJsonObject &modes);
+    void askQuota();
     void readLimits(const QJsonObject &quota);
     void removeQuestion(const QJsonValue &id);
 
@@ -252,6 +256,7 @@ private:
     bool mStepEnded = false; // Since the last message was passed on
     QString mAnswer; // That the agent was writing then
     bool mCanLoad = false, mCanList = false, mCanClose = false, mCanDelete = false, mTakesGuide = false, mCanPassOn = false, mTellsLimits = false;
+    bool mIsCounting = false; // The cost
     bool mHasModes = false; // The mode is not one of the options of the agent, but set in the older way
 };
 

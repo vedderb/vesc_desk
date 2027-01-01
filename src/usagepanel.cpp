@@ -23,6 +23,7 @@
 #include <QLabel>
 #include <QLocale>
 #include <QPainter>
+#include <array>
 
 using namespace Qt::StringLiterals;
 
@@ -133,5 +134,30 @@ void UsagePanel::showLimits()
         mGrid->setRowMinimumHeight(row + 3, zoomed(8));
         row += 4;
     }
-    mGrid->setRowMinimumHeight(row - 1, 0);
+
+    const TokenCost &cost = mChat->cost();
+    const auto amount = [&cost](double dollars) {
+        if (!cost.isRead) {
+            return tr("Adds up…");
+        }
+        return cost.since.isValid() ? tr("$%1").arg(QLocale().toString(dollars, 'f', dollars < 10 ? 2 : 0)) : tr("Not known");
+    };
+    const bool isShorter = cost.since.isValid() && cost.since.daysTo(QDateTime::currentDateTime()) < 29;
+    const QString toolTip = tr("What the tokens would cost with the prices for those who pay for each use.\n"
+                               "It is for all conversations with Claude Code that are saved on the computer of this chat,\n"
+                               "but not for deleted ones, other computers, claude.ai and searches in the web.");
+    const QList<std::array<QLabel *, 2>> lines{
+        {makeLabel(tr("Cost without a plan")), makeLabel(cost.checked.isValid() ? tr("Prices of %1").arg(QLocale().toString(cost.checked, u"d MMM yyyy"_s)) : QString(), "hint")},
+        {makeLabel(tr("Last 24 hours"), "hint"), makeLabel(amount(cost.day))},
+        {makeLabel(isShorter ? tr("Last 30 days, saved since %1").arg(QLocale().toString(cost.since.toLocalTime().date(), u"d MMM"_s)) : tr("Last 30 days"), "hint"),
+         makeLabel(amount(cost.month))}};
+    for (const auto &[name, value] : lines) {
+        name->setToolTip(toolTip);
+        value->setToolTip(toolTip);
+        mGrid->addWidget(name, row, 0);
+        mGrid->addWidget(value, row++, 1, Qt::AlignRight);
+    }
+    if (!cost.withoutPrice.isEmpty()) {
+        mGrid->addWidget(makeLabel(tr("Without %1, as the price is not known").arg(cost.withoutPrice.join(u", "_s)), "hint"), row, 0, 1, 2);
+    }
 }

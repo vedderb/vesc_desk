@@ -1,0 +1,27 @@
+# What a million tokens cost in USD, from https://platform.claude.com/docs/en/about-claude/pricing
+# Usage in the chat works out with it what the tokens would cost without a plan. Compare it with that page now and then, and when
+# there is a new model, and write the day here. Old models stay as long as somebody can have used them in the last 30 days.
+checked 2027-01-01
+
+# The second number is the size of the prompt above which the line counts
+# Model             Above   Input  Output  Cache read  Cache write 5 min  Cache write 1 h
+claude-fable-5-2    0       8      40      0.20        10                 16
+claude-fable-5-1    0       10     50      0.25        12.50              20
+claude-fable-5      0       10     50      1           12.50              20
+claude-mythos-5-2   0       8      40      0.20        10                 16
+claude-mythos-5-1   0       10     50      0.25        12.50              20
+claude-mythos-5     0       10     50      1           12.50              20
+claude-opus-5-6     0       4      20      0.20        5                  8
+claude-opus-5-5     0       4      20      0.20        5                  8
+claude-opus-5       0       5      25      0.50        6.25               10
+claude-opus-4-8     0       5      25      0.50        6.25               10
+claude-opus-4-7     0       5      25      0.50        6.25               10
+claude-opus-4-6     0       5      25      0.50        6.25               10
+claude-opus-4-5     0       5      25      0.50        6.25               10
+claude-sonnet-5-6   0       2      10      0.10        2.50               4
+claude-sonnet-5-5   0       2      10      0.10        2.50               4
+claude-sonnet-5     0       2      10      0.20        2.50               4
+claude-sonnet-4-6   0       3      15      0.30        3.75               6
+claude-haiku-5-5    0       0.10   0.50    0.01        0.125              0.20
+claude-haiku-5-5    100000  0.50   2.50    0.05        0.625              1
+claude-haiku-4-5    0       1      5       0.10        1.25               2

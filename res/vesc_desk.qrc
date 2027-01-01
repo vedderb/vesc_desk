@@ -8,6 +8,7 @@
         <file>close_hover.png</file>
         <file>close_hover@2x.png</file>
         <file>style.qss</file>
+        <file>prices.txt</file>
         <file>fonts/Roboto-Regular.ttf</file>
         <file>fonts/Roboto-Medium.ttf</file>
         <file>fonts/RobotoMono-VariableFont_wght.ttf</file>

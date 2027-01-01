@@ -103,6 +103,7 @@ private slots:
     void initTestCase()
     {
         QVERIFY(prepare());
+        qputenv("CLAUDE_CONFIG_DIR", mDir.filePath(u"claude"_s).toUtf8()); // Not the conversations of the user
         QVERIFY(QFile::link(QStringLiteral(FAKE_AGENT), mDir.filePath(u"bin/claude-agent-acp"_s)));
         QVERIFY(QFile::copy(u"/bin/sleep"_s, mDir.filePath(u"bin/claude"_s))); // Something that has the name
         mRepo = std::make_unique<TempRepo>(u"kettle"_s);
@@ -135,6 +136,9 @@ private slots:
         const double used = chat(here())->limits()[0].percent;
         chat(there())->askLimits();
         QTRY_COMPARE(chat(there())->limits()[0].percent, used + 1);
+        QTRY_VERIFY(chat(there())->cost().isRead);
+        QCOMPARE(chat(there())->cost(), chat(here())->cost());
+        QVERIFY(chat(there())->cost().checked.isValid());
         QCOMPARE(names(there()), names(here()));
         const QToolButton *button = there()->chats()->button();
         QVERIFY(button->isVisible() && mTab->isAncestorOf(button));

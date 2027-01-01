@@ -73,6 +73,16 @@ static QDataStream &operator>>(QDataStream &stream, AgentChat::Limit &limit)
     return stream >> limit.name >> limit.percent >> limit.resets >> limit.seconds;
 }
 
+static QDataStream &operator<<(QDataStream &stream, const TokenCost &cost)
+{
+    return stream << cost.isRead << cost.day << cost.month << cost.since << cost.withoutPrice << cost.checked;
+}
+
+static QDataStream &operator>>(QDataStream &stream, TokenCost &cost)
+{
+    return stream >> cost.isRead >> cost.day >> cost.month >> cost.since >> cost.withoutPrice >> cost.checked;
+}
+
 static QDataStream &operator<<(QDataStream &stream, const AgentChat::Earlier &earlier)
 {
     return stream << earlier.id << earlier.title << earlier.time;
@@ -268,6 +278,7 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     QList<Choice> commands;
     QStringList waiting, deletable;
     QList<Limit> limits;
+    TokenCost cost;
     double contextUsed = 0;
     bool takesPictures = false, asks = false;
     quint32 attentions = 0;
@@ -283,6 +294,9 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     }
     if (!readMessage(packed, state, problem, title, earlier, options, plan, commands, waiting, contextUsed, takesPictures, asks, attentions, deletable, limits)) {
         limits.clear(); // The same
+    }
+    if (!readMessage(packed, state, problem, title, earlier, options, plan, commands, waiting, contextUsed, takesPictures, asks, attentions, deletable, limits, cost)) {
+        cost = {};
     }
     if (state != Working) {
         mWorked.invalidate();
@@ -303,8 +317,9 @@ void RemoteChat::takeHead(const QByteArray &bytes)
         mOptions = options;
         emit optionsChanged();
     }
-    if (mLimits != limits) {
+    if (mLimits != limits || mCost != cost) {
         mLimits = limits;
+        mCost = cost;
         emit limitsChanged();
     }
     if (mPlan != plan) {
@@ -503,7 +518,7 @@ QByteArray SharedChat::head() const
         waiting.append(message.text);
     }
     return qCompress(packMessage(quint8(mChat->state()), mChat->problem(), mChat->title(), mChat->earlier(), mChat->options(), mChat->plan(), mChat->commands(),
-                                 waiting, mChat->contextUsed(), mChat->takesPictures(), mChat->isAsking(), mAttentions, mChat->deletable(), mChat->limits()), 1);
+                                 waiting, mChat->contextUsed(), mChat->takesPictures(), mChat->isAsking(), mAttentions, mChat->deletable(), mChat->limits(), mChat->cost()), 1);
 }
 
 QByteArray SharedChat::entries(int first, int count, bool isAll) const

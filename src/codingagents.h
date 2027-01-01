@@ -37,6 +37,7 @@ QString startCommand(const QString &agent);
 // The agent that runs as this process or was started by it, such as by node. Empty when there is none. A conversation can go on
 // in another session than the one that the agent was started with, for which it matters what this said before.
 AgentSession findAgent(qint64 process, const AgentSession &before = {});
+QString claudeFolder(); // Where Claude Code keeps its settings and conversations
 QSet<QString> openSessions(); // Of Claude Code, in all programs that run it now
 bool canBeFromClaudeApp(const QString &id); // The desktop app has its own list with these, but they are in the same folder
 bool runsInBackground(const QString &id); // A session of Claude Code that goes on without a terminal

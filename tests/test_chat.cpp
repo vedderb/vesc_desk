@@ -83,6 +83,19 @@ class TestChat : public QObject
         return question && question->isVisible();
     }
 
+    bool writeAnswers(const QString &name, const QByteArray &lines) // As Claude Code saves them
+    {
+        QFile file(mDir.filePath(u"projects/"_s + name));
+        return QDir().mkpath(QFileInfo(file).path()) && file.open(QIODevice::WriteOnly) && file.write(lines) > 0;
+    }
+    static QByteArray answer(const QByteArray &id, const QByteArray &model, const QDateTime &time, int input, int output, int read, int write, int writeHour)
+    {
+        const auto number = [](int value) { return QByteArray::number(value); };
+        return "{\"type\":\"assistant\",\"timestamp\":\"" + time.toString(Qt::ISODateWithMs).toUtf8() + "\",\"requestId\":\"r\",\"message\":{\"id\":\"" + id
+            + "\",\"model\":\"" + model + "\",\"usage\":{\"input_tokens\":" + number(input) + ",\"output_tokens\":" + number(output) + ",\"cache_read_input_tokens\":"
+            + number(read) + ",\"cache_creation_input_tokens\":" + number(write) + ",\"cache_creation\":{\"ephemeral_1h_input_tokens\":" + number(writeHour) + "}}}}\n";
+    }
+
 private slots:
     void initTestCase()
     {
@@ -323,6 +336,10 @@ private slots:
 
     void usage()
     {
+        QVERIFY(writeAnswers(u"a/one.jsonl"_s, answer("1", "claude-opus-5-6", QDateTime::currentDateTimeUtc(), 0, 1'000'000, 0, 0, 0)));
+        const QByteArray configBefore = qgetenv("CLAUDE_CONFIG_DIR");
+        qputenv("CLAUDE_CONFIG_DIR", mDir.path().toUtf8());
+        const auto restore = qScopeGuard([&]() { configBefore.isNull() ? qunsetenv("CLAUDE_CONFIG_DIR") : qputenv("CLAUDE_CONFIG_DIR", configBefore); });
         ChatPage page(new AgentChat(u"claude"_s, mDir.path(), u"tab"_s));
         page.resize(500, 400);
         page.show();
@@ -340,13 +357,58 @@ private slots:
         };
         QCOMPARE(texts()[1], u"11 %"_s);
         QTRY_COMPARE(texts()[1], u"12 %"_s); // It asked again
-        QCOMPARE(texts().size(), 12);
         QCOMPARE(texts()[0], u"5-hour limit"_s);
         QVERIFY(texts()[2].startsWith("Starts again "_L1));
         QCOMPARE(texts()[3], u"2 h 0 min of 5 h"_s);
         QCOMPARE(texts()[7], u"Day 3 of 7"_s);
-        QCOMPARE(texts().mid(8), QStringList({u"Fable weekly"_s, u"0 %"_s, u"Not started"_s, QString()}));
+        QCOMPARE(texts().mid(8, 4), QStringList({u"Fable weekly"_s, u"0 %"_s, u"Not started"_s, QString()}));
+        QTRY_COMPARE(texts().mid(12), QStringList({u"Cost without a plan"_s, u"Prices of "_s + QLocale().toString(page.chat()->cost().checked, u"d MMM yyyy"_s),
+                                                   u"Last 24 hours"_s, u"$20"_s, u"Last 30 days, saved since "_s + QLocale().toString(QDate::currentDate(), u"d MMM"_s), u"$20"_s}));
         panel->close();
+    }
+
+    void tokenCost()
+    {
+        const QByteArray prices = "# A note of seven words is no model\nchecked 2026-12-30\n"
+                                  "big 0 4 20 0.2 5 8\nsmall 0 1 2 3 4 5\nsmall 100000 10 20 30 40 50\n";
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        QDir(mDir.filePath(u"projects"_s)).removeRecursively();
+        QCOMPARE(readTokenCost(mDir.path(), prices, now), (TokenCost{.isRead = true, .checked = QDate(2026, 12, 30)})); // Nothing is there
+        const QDateTime before = now.addDays(-10);
+        QVERIFY(writeAnswers(u"a/one.jsonl"_s, "{\"type\":\"user\",\"message\":\"the \\\"usage\\\" of it\"}\n"
+                             + answer("1", "big", now, 1'000'000, 1, 0, 0, 0) // A part of it, then all
+                             + answer("1", "big", now, 1'000'000, 1'000'000, 10'000'000, 3'000'000, 2'000'000)
+                             + answer("2", "<synthetic>", now, 5, 5, 0, 0, 0)
+                             + answer("3", "big-20261224", now.addDays(-40), 1'000'000, 0, 0, 0, 0)));
+        QVERIFY(writeAnswers(u"a/one/subagents/two.jsonl"_s, answer("1", "big", now, 1'000'000, 1'000'000, 10'000'000, 3'000'000, 2'000'000) // A copy
+                             + answer("4", "small-20261224", before, 99'999, 0, 0, 0, 0)
+                             + answer("5", "small", before, 50'000, 0, 50'000, 0, 0)
+                             + answer("6", "other", now, 50'000, 0, 50'000, 0, 0) + "{\"type\":\"assistant\",\"message\":{\"usage\""));
+        TokenCost cost = readTokenCost(mDir.path(), prices, now);
+        QCOMPARE(cost.day, 4 + 20 + 2 + 5 + 16.);
+        QCOMPARE(cost.month, cost.day + 0.099999 + 0.5 + 1.5);
+        QCOMPARE(cost.since.toSecsSinceEpoch(), before.toSecsSinceEpoch());
+        QCOMPARE(cost.withoutPrice, QStringList(u"other"_s));
+        // No number when Claude Code writes them in another way
+        QVERIFY(writeAnswers(u"b/three.jsonl"_s, answer("7", "big", now, 1, 1, 1, 1, 1).replace("output_tokens", "tokens_out")));
+        cost = readTokenCost(mDir.path(), prices, now);
+        QVERIFY(cost.isRead && !cost.since.isValid());
+        QCOMPARE(cost.month, 0.);
+
+        QFile file(u":/prices.txt"_s); // The ones that are used
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        int models = 0;
+        for (const QByteArray &line : file.readAll().split('\n')) {
+            if (line.startsWith("claude-")) {
+                const QList<QByteArray> parts = line.simplified().split(' ');
+                QCOMPARE(parts.size(), 7);
+                for (int i = 2; i < 7; i++) {
+                    QVERIFY(parts[i].toDouble() > 0);
+                }
+                models++;
+            }
+        }
+        QVERIFY(models > 10);
     }
 
     // What an agent can also do at other times than one expects

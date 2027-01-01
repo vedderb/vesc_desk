@@ -31,6 +31,11 @@
 
 using namespace Qt::StringLiterals;
 
+QString claudeFolder()
+{
+    return qEnvironmentVariable("CLAUDE_CONFIG_DIR", QDir::homePath() + u"/.claude"_s);
+}
+
 namespace {
 
 QByteArray readFile(const QString &path)
@@ -49,11 +54,6 @@ bool isId(const QString &text)
 // It has a file for each process that runs a session, which is not documented. Without them the latest session of the folder is
 // used. With /background, or the left arrow, the conversation goes on as a copy with another ID in a process that does not end
 // with the terminal, and the one in the terminal only shows it.
-
-QString claudeFolder()
-{
-    return qEnvironmentVariable("CLAUDE_CONFIG_DIR", QDir::homePath() + u"/.claude"_s);
-}
 
 // Empty when it does not run
 QJsonObject claudeProcess(qint64 process)

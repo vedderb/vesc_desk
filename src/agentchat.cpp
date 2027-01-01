@@ -25,11 +25,15 @@
 #include "tools.h"
 #include "version.h"
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QUrl>
 #include <QUuid>
 #include <algorithm>
@@ -338,7 +342,7 @@ void AgentChat::opened(const QJsonObject &result, const QJsonObject &error)
     }
     emit replaced();
     setState(Idle);
-    askLimits();
+    askQuota();
     if (!mWaiting.isEmpty()) {
         const ChatMessage next = mWaiting.takeFirst();
         emit waitingChanged();
@@ -859,6 +863,27 @@ void AgentChat::readOptions(const QJsonObject &from)
 }
 
 void AgentChat::askLimits()
+{
+    askQuota();
+    if (!mTellsLimits || mIsCounting) {
+        return;
+    }
+    mIsCounting = true;
+    QFile prices(u":/prices.txt"_s);
+    const QByteArray list = prices.open(QIODevice::ReadOnly) ? prices.readAll() : QByteArray();
+    QThreadPool::globalInstance()->start([guard = QPointer(this), folder = claudeFolder(), list]() {
+        const TokenCost cost = readTokenCost(folder, list, QDateTime::currentDateTime());
+        QMetaObject::invokeMethod(qApp, [guard, cost]() {
+            if (guard) {
+                guard->mIsCounting = false;
+                guard->mCost = cost;
+                emit guard->limitsChanged();
+            }
+        });
+    });
+}
+
+void AgentChat::askQuota()
 {
     if (mTellsLimits) {
         mRpc.call(u"quota/status"_s, {}, [this](const QJsonObject &result, const QJsonObject &error) {

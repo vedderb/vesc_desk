@@ -39,7 +39,7 @@ private:
     double mUsed, mPassed;
 };
 
-// The limits of the account, above the button with the one that is closest
+// The limits of the account and the cost without them, above the button with the limit that is closest
 class UsagePanel : public PopupFrame
 {
     Q_OBJECT
