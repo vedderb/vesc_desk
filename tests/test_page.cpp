@@ -36,6 +36,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QProcess>
+#include <QSaveFile>
 #include <QScrollBar>
 #include <QStandardPaths>
 #include <QTest>
@@ -405,6 +406,16 @@ private slots:
         QTRY_VERIFY(!tab->findChild<QWidget *>(u"asked"_s)->isHidden());
         QVERIFY(tab->save());
         QCOMPARE(read(path), "Theirs\n");
+
+#ifndef Q_OS_WIN // A file that is open can not be replaced there
+        QFile old(path);
+        QVERIFY(old.open(QIODevice::ReadOnly));
+        QSaveFile replaced(path);
+        QVERIFY(replaced.open(QIODevice::WriteOnly) && replaced.write("Replaced\n") > 0 && replaced.commit());
+        QTRY_COMPARE(tab->edit()->text(), u"Replaced\n"_s);
+        write(path, "Written\n");
+        QTRY_COMPARE(tab->edit()->text(), u"Written\n"_s);
+#endif
     }
 
     void remembers()

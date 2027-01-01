@@ -492,17 +492,18 @@ void PageTab::loaded(const QByteArray &data)
 
 void PageTab::watch()
 {
+    const QString folder = QFileInfo(mPath).path(); // Many programs write a new file and rename it
     const QStringList before = mWatcher.files() + mWatcher.directories();
-    const QStringList wanted{mPath, QFileInfo(mPath).path()}; // Many programs write a new file and rename it
     for (const QString &path : before) {
-        if (!wanted.contains(path)) {
+        if (path != folder) { // Also the same file, as the one that was replaced is watched for as long as another program has it open
             mWatcher.removePath(path);
         }
     }
-    for (const QString &path : wanted) {
-        if (!before.contains(path) && QFileInfo::exists(path)) {
-            mWatcher.addPath(path);
-        }
+    if (!before.contains(folder) && QFileInfo::exists(folder)) {
+        mWatcher.addPath(folder);
+    }
+    if (QFileInfo::exists(mPath)) {
+        mWatcher.addPath(mPath);
     }
 }
 
