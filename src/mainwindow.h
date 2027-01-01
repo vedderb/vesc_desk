@@ -78,7 +78,7 @@ public:
     void moveTab(Tab *tab, Tab *before); // Or to the end without one
     void bringForward();
 
-    void lookForUpdates(); // From now on, when that is possible and wanted
+    void lookForUpdates(); // From now on, when that is wanted
     void keepTerminals(); // For the program that comes after a restart
     bool wantsRestart() const { return mWantsRestart; } // After the window is gone
 

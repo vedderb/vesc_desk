@@ -128,13 +128,11 @@ if(WITH_TERMINAL)
     target_include_directories(core PUBLIC terminal/libvterm/include)
     target_compile_definitions(core PUBLIC HAS_TERMINAL)
 endif()
-# Only the automatic builds look for newer ones by themselves. The others could replace what somebody is working on.
-if(DEFINED ENV{GITHUB_REPOSITORY})
-    set(updates UPDATE_REPOSITORY="$ENV{GITHUB_REPOSITORY}" LOOKS_DAILY)
-else()
-    set(updates UPDATE_REPOSITORY="vedderb/vesc_desk")
+set(updates "vedderb/vesc_desk")
+if(DEFINED ENV{GITHUB_REPOSITORY}) # It can be built in a copy of the repository, which has its own releases
+    set(updates "$ENV{GITHUB_REPOSITORY}")
 endif()
-set_source_files_properties(src/updater.cpp PROPERTIES COMPILE_DEFINITIONS "${updates}")
+set_source_files_properties(src/updater.cpp PROPERTIES COMPILE_DEFINITIONS UPDATE_REPOSITORY="${updates}")
 target_compile_definitions(core PUBLIC APP_NAME="${APP_NAME}" PROGRAM_NAME="${PROGRAM}" QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 target_compile_options(core PUBLIC $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra> $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 

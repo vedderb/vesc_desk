@@ -57,18 +57,9 @@ Updater::Updater(QObject *parent) : QObject(parent), address(repositoryPage() + 
 
 void Updater::start()
 {
-    if (looksDaily() && isWanted()) {
+    if (isWanted()) {
         mTimer.start(startMs);
     }
-}
-
-bool Updater::looksDaily()
-{
-#ifdef LOOKS_DAILY
-    return true;
-#else
-    return false;
-#endif
 }
 
 bool Updater::isWanted()

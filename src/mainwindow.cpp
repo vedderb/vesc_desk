@@ -358,17 +358,15 @@ void MainWindow::makeCommands()
              QKeySequence(), [this]() { showTools(); });
     menu.add(u"update"_s, tr("Check for Updates"), tr("Asks GitHub whether there is a newer one.\nIt is only downloaded when you click Update."),
              QKeySequence(), [this]() { mUpdates->look(); });
-    if (Updater::looksDaily()) {
-        QAction *updates = menu.add(QString(), tr("Check Every Day"), QString(), QKeySequence(), [this](bool on) { mUpdates->updater()->setWanted(on); });
-        updates->setCheckable(true);
-        updates->setChecked(Updater::isWanted());
-        const auto showState = [this, updates]() {
-            updates->setToolTip(plainTip(tr("Asks GitHub once a day whether there is a newer one. It is only downloaded when you click Update.\n%1")
-                                         .arg(mUpdates->updater()->state())));
-        };
-        connect(mUpdates->updater(), &Updater::checked, this, showState);
-        showState();
-    }
+    QAction *updates = menu.add(QString(), tr("Check Every Day"), QString(), QKeySequence(), [this](bool on) { mUpdates->updater()->setWanted(on); });
+    updates->setCheckable(true);
+    updates->setChecked(Updater::isWanted());
+    const auto showState = [this, updates]() {
+        updates->setToolTip(plainTip(tr("Asks GitHub once a day whether there is a newer one. It is only downloaded when you click Update.\n%1")
+                                     .arg(mUpdates->updater()->state())));
+    };
+    connect(mUpdates->updater(), &Updater::checked, this, showState);
+    showState();
     menu.add(u"restart"_s, tr("Restart"),
              tr("Closes VESC Desk and starts it again with the same tabs, such as after a new version was built"),
              QKeySequence(), [this]() { restart(); });

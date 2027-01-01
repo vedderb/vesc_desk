@@ -35,11 +35,10 @@ class Updater : public QObject
 public:
     explicit Updater(QObject *parent = nullptr);
 
-    static bool looksDaily(); // When the user does not turn it off
     static bool isWanted(); // By the user. It is unless they turned it off.
     void setWanted(bool wanted);
 
-    void start(); // To look for one now and then, when it does that and it is wanted
+    void start(); // To look for one now and then, when it is wanted
     void check();
     QString state() const { return mState; } // What came of it, for the user
     bool hasNewer() const { return mNewer.time > 0; }
