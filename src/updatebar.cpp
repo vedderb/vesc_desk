@@ -49,6 +49,11 @@ UpdateBar::UpdateBar(QWidget *parent) : QWidget(parent), mText(new QLabel), mBut
         }
     });
     connect(&mUpdater, &Updater::checked, this, &UpdateBar::update);
+    connect(&mUpdater, &Updater::checked, this, [this]() {
+        if (std::exchange(mIsAsked, false) && isHidden()) {
+            showMessage(window(), QMessageBox::Information, tr("Check for Updates"), mUpdater.state() + u"\n\n"_s + mUpdater.program.version);
+        }
+    }, Qt::QueuedConnection); // As the message is shown until the user closes it
     connect(&mUpdater, &Updater::progress, this, &UpdateBar::showProgress);
     connect(&mUpdater, &Updater::ended, this, [this](const QString &error) {
         if (error.isEmpty()) {
@@ -59,6 +64,12 @@ UpdateBar::UpdateBar(QWidget *parent) : QWidget(parent), mText(new QLabel), mBut
         warn(window(), tr("Update"), tr("It was not updated: %1\n\nThe one that is here goes on working. The newest one is also at %2").arg(error, Updater::page()));
         mUpdater.check();
     }, Qt::QueuedConnection); // As it can come from the download, which must not be deleted while the message is shown
+}
+
+void UpdateBar::look()
+{
+    mIsAsked = !mUpdater.isReplacing();
+    mUpdater.check();
 }
 
 void UpdateBar::offerRestart()

@@ -25,7 +25,7 @@
 #include <QTimer>
 
 // Looks for a newer build in the release of the automatic builds, and gets it when the user wants that. Only the programs that were
-// built there know where that is, see UPDATE_REPOSITORY in CMakeLists.txt. Those that are built somewhere else never ask.
+// built there do it by themselves, see CMakeLists.txt.
 //
 // The release has a file that says what is in it, which scripts/release.sh writes.
 class Updater : public QObject
@@ -35,11 +35,11 @@ class Updater : public QObject
 public:
     explicit Updater(QObject *parent = nullptr);
 
-    static bool isPossible();
+    static bool looksDaily(); // When the user does not turn it off
     static bool isWanted(); // By the user. It is unless they turned it off.
     void setWanted(bool wanted);
 
-    void start(); // To look for one now and then, when that is possible and wanted
+    void start(); // To look for one now and then, when it does that and it is wanted
     void check();
     QString state() const { return mState; } // What came of it, for the user
     bool hasNewer() const { return mNewer.time > 0; }

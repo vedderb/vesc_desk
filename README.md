@@ -116,7 +116,10 @@ VESC Desk does not see your login.
 The packages from the release page look there once a day for a newer one, and a button at the top right says when there is one. On Linux
 **Update** downloads it, checks that it arrived whole and that it starts, and replaces the AppImage. You restart it when you want to. On
 Windows and macOS the button opens the page. Nothing about you or your repositories is sent for that, but GitHub sees the address of your
-network as for each download. **Look for Updates** in the ☰ menu turns it off. A program that you built yourself never looks for one.
+network as for each download. **Check Every Day** in the ☰ menu turns it off.
+
+**Check for Updates** in the ☰ menu asks right away. A program that you built yourself has that too, but never asks by itself. It is
+only replaced when the one from GitHub is from a later commit.
 
 ## Start
 

@@ -282,6 +282,15 @@ private slots:
         release(older, FileSender::hashOf(older.file));
         QVERIFY(check());
         QVERIFY(bar.isHidden());
+
+        // The user is told what came of it, or there is the button
+        bar.look();
+        QTRY_COMPARE(mShown.size(), 1);
+        QVERIFY(mShown[0].contains(u"the newest one"_s) && mShown[0].contains(u"older"_s));
+        files.clear();
+        bar.look();
+        QTRY_COMPARE(mShown.size(), 2);
+        QVERIFY(mShown[1].contains(u"did not work"_s));
         for (const QString &name : {u"../new"_s, u"/etc/passwd"_s, u"a?b"_s, QString()}) {
             release(newer, FileSender::hashOf(newer.file));
             files[u"release.json"_s].replace("new.AppImage", name.toUtf8());
@@ -312,7 +321,11 @@ private slots:
         }
 
         release(newer, FileSender::hashOf(newer.file));
-        QVERIFY(check());
+        mShown.clear();
+        checked.clear();
+        bar.look();
+        QTRY_VERIFY(!checked.isEmpty());
+        QVERIFY(!bar.isHidden() && mShown.isEmpty());
         ended.clear();
         asked.clear();
         button->click();

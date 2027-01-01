@@ -356,8 +356,10 @@ void MainWindow::makeCommands()
     menu.add(u"plug"_s, tr("Install and Log In…"),
              tr("Claude, SSH and other programs: which are here, and the commands to install them and to log in"),
              QKeySequence(), [this]() { showTools(); });
-    if (Updater::isPossible()) {
-        QAction *updates = menu.add(u"update"_s, tr("Look for Updates"), QString(), QKeySequence(), [this](bool on) { mUpdates->updater()->setWanted(on); });
+    menu.add(u"update"_s, tr("Check for Updates"), tr("Asks GitHub whether there is a newer one.\nIt is only downloaded when you click Update."),
+             QKeySequence(), [this]() { mUpdates->look(); });
+    if (Updater::looksDaily()) {
+        QAction *updates = menu.add(QString(), tr("Check Every Day"), QString(), QKeySequence(), [this](bool on) { mUpdates->updater()->setWanted(on); });
         updates->setCheckable(true);
         updates->setChecked(Updater::isWanted());
         const auto showState = [this, updates]() {

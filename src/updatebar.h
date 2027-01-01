@@ -35,6 +35,7 @@ public:
     explicit UpdateBar(QWidget *parent = nullptr);
     Updater *updater() { return &mUpdater; }
     void offerRestart(); // The newer one is here
+    void look(); // Now, and tell what came of it
 
 signals:
     void restartWanted();
@@ -47,6 +48,7 @@ private:
     QLabel *mText;
     QPushButton *mButton;
     bool mIsHere = false;
+    bool mIsAsked = false; // By the user
 };
 
 #endif // UPDATEBAR_H

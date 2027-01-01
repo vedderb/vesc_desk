@@ -28,10 +28,6 @@
 
 using namespace Qt::StringLiterals;
 
-#ifndef UPDATE_REPOSITORY
-#define UPDATE_REPOSITORY "" // Such as vedderb/vesc_desk
-#endif
-
 constexpr int startMs = 10 * 1000; // Not while everything is opened
 constexpr int againMs = 24 * 60 * 60 * 1000;
 constexpr int longestMs = 30 * 1000; // Without anything that arrives
@@ -61,14 +57,18 @@ Updater::Updater(QObject *parent) : QObject(parent), address(repositoryPage() + 
 
 void Updater::start()
 {
-    if (isPossible() && isWanted()) {
+    if (looksDaily() && isWanted()) {
         mTimer.start(startMs);
     }
 }
 
-bool Updater::isPossible()
+bool Updater::looksDaily()
 {
-    return !QStringLiteral(UPDATE_REPOSITORY).isEmpty();
+#ifdef LOOKS_DAILY
+    return true;
+#else
+    return false;
+#endif
 }
 
 bool Updater::isWanted()
