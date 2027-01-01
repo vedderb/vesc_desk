@@ -48,12 +48,15 @@ UpdateBar::UpdateBar(QWidget *parent) : QWidget(parent), mText(new QLabel), mBut
             QDesktopServices::openUrl(QUrl(Updater::page()));
         }
     });
-    connect(&mUpdater, &Updater::checked, this, &UpdateBar::update);
     connect(&mUpdater, &Updater::checked, this, [this]() {
+        update();
         if (std::exchange(mIsAsked, false) && isHidden()) {
-            showMessage(window(), QMessageBox::Information, tr("Check for Updates"), mUpdater.state() + u"\n\n"_s + mUpdater.program.version);
+            const QString text = mUpdater.state() + u"\n\n"_s + mUpdater.program.version;
+            QMetaObject::invokeMethod(this, [this, text]() { // Later, as it is shown until the user closes it
+                showMessage(window(), QMessageBox::Information, tr("Check for Updates"), text);
+            }, Qt::QueuedConnection);
         }
-    }, Qt::QueuedConnection); // As the message is shown until the user closes it
+    });
     connect(&mUpdater, &Updater::progress, this, &UpdateBar::showProgress);
     connect(&mUpdater, &Updater::ended, this, [this](const QString &error) {
         if (error.isEmpty()) {
