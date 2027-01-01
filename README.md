@@ -295,8 +295,11 @@ LispBM. Pictures are only shown when they are on this computer, so that nobody i
 
 **Both** and **Edit** show the text of the page. The spelling is checked in English a moment after you stop typing. Right-click a
 word that is underlined to correct it or to add it to your dictionary. Nothing is written before **Save** (Ctrl+S), but what is not
-saved is still there after a restart. When another program changes the file it is loaded again, and you are asked first when you
-changed it too.
+saved is still there after a restart.
+
+When another program changes the file it is loaded again, and you are asked first when you changed it too. What is new is marked, and
+a line above the page says how many places were changed. **Next** goes from one to the next and says what was removed, and **Done**
+takes the marks away.
 
 To open Markdown from the file manager on Linux, choose **Add to the Application Menu** in the ☰ menu and answer yes to the question
 about it. The same place takes it out again. On Windows choose VESC Desk with **Open with** for a `.md` file.

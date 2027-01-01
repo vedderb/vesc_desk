@@ -22,6 +22,7 @@
 
 #include "reposource.h"
 #include "tab.h"
+#include "textchanges.h"
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QSettings>
@@ -135,6 +136,7 @@ private:
     void showMissing();
     void startFind();
     void showChanges(); // What another program changed
+    void showNextPlace();
 
     QSettings mSettings;
     std::shared_ptr<RepoSource> mSource;
@@ -142,6 +144,8 @@ private:
     QString mRepo; // Only for a description, as the branch
     QString mBranch;
     std::optional<QString> mBefore; // The text before another program changed it, until the user edits it
+    QList<ChangedPlace> mPlaces; // Since then
+    int mShownPlace = -1; // None of them yet
     QString mWish; // What was written to an agent but not sent
     QByteArray mDisk; // The file when it was read or saved
     QString mCannotEdit; // Why, or nothing when it can be edited
@@ -172,6 +176,8 @@ private:
     QLabel *mChangedText;
     QPushButton *mLoadIt;
     QPushButton *mKeepMine;
+    QWidget *mPlacesBar;
+    QLabel *mPlacesText;
     SideSplitter *mSplitter;
     QListWidget *mOutline;
     MarkdownEdit *mEdit;

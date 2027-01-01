@@ -32,6 +32,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QElapsedTimer>
 #include <QDir>
+#include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -792,6 +793,14 @@ private slots:
         QCOMPARE(lineNow(before, text, 4), 6);
         QCOMPARE(newParts(QString(), u"All"_s).size(), 1);
         QCOMPARE(newParts(before, QString()), {});
+
+        QCOMPARE(changedPlaces(before, before), {});
+        QCOMPARE(changedPlaces(before, text), (QList<ChangedPlace>{{2, {}}})); // Next to each other
+        QCOMPARE(changedPlaces(before, u"One\n\nEnd\n"_s), (QList<ChangedPlace>{{2, u"The kettle is hot."_s}}));
+        QCOMPARE(changedPlaces(before, u"The kettle is.\n\nEnd\n"_s).first().line, 0);
+        QCOMPARE(changedPlaces(before, u"One\n\nThe kettle.\n\nEnd\n"_s), (QList<ChangedPlace>{{2, u"is hot"_s}}));
+        QCOMPARE(changedPlaces(before, u"One\n\nThe kettle is hot.\n\n"_s), (QList<ChangedPlace>{{4, u"End"_s}}));
+        QCOMPARE(changedPlaces(before, u"One\n\nThe  kettle is hot.\n\n\nEnd\n"_s), {}); // Only spaces
     }
 
     // An agent writes the file: the same place is shown, and what is new is marked until the user edits
@@ -839,11 +848,36 @@ private slots:
         };
         QVERIFY2(marked().contains(u"First"_s) && marked().contains(u"there"_s), qPrintable(marked()));
 
+        // It says so, as it is not in view
+        const auto *bar = page.findChild<QWidget *>(u"changedPlaces"_s);
+        const auto *said = bar->findChild<QLabel *>();
+        QVERIFY(bar->isVisible());
+        QCOMPARE(said->text(), u"Changed on disk: 2 places"_s);
+        button(&page, u"Next"_s)->click();
+        QVERIFY2(page.line() < 2, qPrintable(QString::number(page.line())));
+        button(&page, u"Next"_s)->click();
+        QCOMPARE(said->text(), u"Place 2 of 2"_s);
+        QVERIFY2(qAbs(page.line() - 203) < 1.5, qPrintable(QString::number(page.line())));
+        button(&page, u"Done"_s)->click();
+        QVERIFY(!bar->isVisible());
+        QCOMPARE(marked(), QString());
+        changed.replace("Paragraph 50 is here.\n\n", "");
+        write(path, changed);
+        QTRY_VERIFY(bar->isVisible());
+        QCOMPARE(said->text(), u"Changed on disk: 1 place"_s);
+        button(&page, u"Next"_s)->click();
+        QCOMPARE(said->text(), u"Place 1 of 1. Removed: Paragraph 50 is here."_s);
+        button(&page, u"Done"_s)->click();
+
+        changed.replace("First", "Firstly");
+        write(path, changed);
+        QTRY_VERIFY(marked().contains(u"First"_s));
         write(path, changed + "More\n"); // Again, and all of it is new for the user
         QTRY_VERIFY(marked().contains(u"More"_s));
         QVERIFY(marked().contains(u"First"_s));
         QTest::keyClick(page.edit(), Qt::Key_X);
         QVERIFY2(!marked().contains(u"First"_s), qPrintable(marked()));
+        QVERIFY(!bar->isVisible());
     }
 };
 

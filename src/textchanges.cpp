@@ -141,6 +141,36 @@ QList<TextPart> newParts(const QString &before, const QString &text)
     return parts;
 }
 
+QList<ChangedPlace> changedPlaces(const QString &before, const QString &text)
+{
+    QList<ChangedPlace> places;
+    const QList<QStringView> oldLines = linesOf(before), lines = linesOf(text);
+    const QList<int> same = partners(oldLines, lines);
+    qsizetype oldLine = 0;
+    for (qsizetype line = 0; line <= lines.size(); line++) {
+        const qsizetype first = line;
+        QString old, now;
+        while (line < lines.size() && same[line] < 0) {
+            now += lines[line++];
+        }
+        const qsizetype oldEnd = line < lines.size() ? same[line] : oldLines.size();
+        while (oldLine < oldEnd) {
+            old += oldLines[oldLine++];
+        }
+        oldLine++; // The one that is the same
+        QStringList removed;
+        const bool hasNew = !newParts(old, now).isEmpty();
+        const QList<TextPart> gone = hasNew ? QList<TextPart>() : newParts(now, old);
+        for (const TextPart &part : gone) {
+            removed.append(old.sliced(part.start, part.length).simplified());
+        }
+        if (hasNew || !removed.isEmpty()) { // Otherwise only spaces or empty lines are different
+            places.append({int(first), removed.join(u" … ")});
+        }
+    }
+    return places;
+}
+
 QList<int> sameLines(const QString &before, const QString &text)
 {
     return partners(linesOf(before), linesOf(text));

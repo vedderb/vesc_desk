@@ -139,6 +139,7 @@ PageTab::PageTab(const QString &stateFile, QWidget *parent, const std::shared_pt
     layout->setSpacing(0);
     makeBar();
     layout->addWidget(mChangedBar);
+    layout->addWidget(mPlacesBar);
     layout->addWidget(mSplitter, 1);
     layout->addWidget(mFind);
     makeCommands();
@@ -355,6 +356,31 @@ void PageTab::makeBar()
     mChangedBar->hide();
     connect(mLoadIt, &QPushButton::clicked, this, [this]() { act(Load); });
     connect(mKeepMine, &QPushButton::clicked, this, [this]() { act(KeepMine); });
+
+    mPlacesBar = new QWidget;
+    mPlacesBar->setObjectName(u"changedPlaces"_s);
+    mPlacesBar->setAttribute(Qt::WA_StyledBackground);
+    auto *places = new QHBoxLayout(mPlacesBar);
+    places->setContentsMargins(8, 2, 4, 2);
+    mPlacesText = new QLabel;
+    mPlacesText->setTextFormat(Qt::PlainText);
+    mPlacesText->setWordWrap(true);
+    auto *next = new QPushButton(tr("Next"));
+    next->setToolTip(tr("Goes to the next place that another program changed,\nand says what was removed there"));
+    next->setFocusPolicy(Qt::NoFocus);
+    connect(next, &QPushButton::clicked, this, &PageTab::showNextPlace);
+    auto *done = new QPushButton(tr("Done"));
+    done->setToolTip(tr("Takes the marks away, until the file is changed again"));
+    done->setFocusPolicy(Qt::NoFocus);
+    connect(done, &QPushButton::clicked, this, [this]() {
+        mBefore.reset();
+        showChanges();
+        emit stateChanged();
+    });
+    places->addWidget(mPlacesText, 1);
+    places->addWidget(next);
+    places->addWidget(done);
+    mPlacesBar->hide();
 
     mFind = new FindBar;
     connect(mFind, &FindBar::wanted, this, [this](const QString &text, bool backward) {
@@ -829,6 +855,28 @@ void PageTab::showChanges()
     if (mMode != Edit) {
         mView->setChanges(lines);
     }
+
+    const QList<ChangedPlace> places = mBefore ? changedPlaces(*mBefore, mEdit->text()) : QList<ChangedPlace>();
+    if (places != mPlaces) {
+        mPlaces = places;
+        mShownPlace = -1;
+        mPlacesText->setText(places.size() == 1 ? tr("Changed on disk: 1 place") : tr("Changed on disk: %1 places").arg(places.size()));
+    }
+    mPlacesBar->setVisible(!places.isEmpty());
+}
+
+void PageTab::showNextPlace()
+{
+    mShownPlace = (mShownPlace + 1) % int(mPlaces.size());
+    const ChangedPlace &place = mPlaces[mShownPlace];
+    QString text = tr("Place %1 of %2").arg(mShownPlace + 1).arg(mPlaces.size());
+    if (!place.removed.isEmpty()) {
+        constexpr int most = 120;
+        text += tr(". Removed: %1").arg(place.removed.size() > most ? place.removed.left(most) + u'…' : place.removed);
+    }
+    mPlacesText->setText(text);
+    showLine(qMax(1, place.line - 1)); // With a bit of what is above it
+    emit stateChanged();
 }
 
 void PageTab::setDescription(const QString &repo, const QString &branch)

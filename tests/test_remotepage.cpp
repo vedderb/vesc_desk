@@ -292,6 +292,8 @@ private slots:
         mRepo->write(u"doc/page.md"_s, text.replace("Paragraph 60\n", "Paragraph sixty\n"));
         QTRY_VERIFY(pageThere()->edit()->text().contains(u"Paragraph sixty"_s));
         QTRY_VERIFY(!pageThere()->view()->extraSelections().isEmpty()); // It is pointed out
+        QVERIFY(!pageThere()->findChild<QWidget *>(u"changedPlaces"_s)->isHidden());
+        QVERIFY(!pageHere()->findChild<QWidget *>(u"changedPlaces"_s)->isHidden());
         QVERIFY(qAbs(pageThere()->line() - 100) < 2);
 
         // While something is not saved

@@ -33,6 +33,16 @@ struct TextPart {
 // The words in the text that are new or different
 QList<TextPart> newParts(const QString &before, const QString &text);
 
+// Lines next to each other that are different
+struct ChangedPlace {
+    int line; // From 0. Where it was when it is gone.
+    QString removed; // Only when nothing is new there
+
+    bool operator==(const ChangedPlace &) const = default;
+};
+
+QList<ChangedPlace> changedPlaces(const QString &before, const QString &text);
+
 // For each line of the text the same one before, or -1
 QList<int> sameLines(const QString &before, const QString &text);
 
