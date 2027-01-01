@@ -50,7 +50,7 @@ public:
     void loadSizes(const QSettings &settings);
     void saveSizes(QSettings &settings) const;
 
-    // Something else beside the terminals. Its button is beside theirs, and both are in the bar of the first one that is shown.
+    // Something else beside the terminals, which is at their right. Its button is at the right end of the bar, and theirs at the left.
     void addButton(QWidget *button);
     void setGuest(QWidget *guest, QBoxLayout *bar); // nullptr takes it out, and then it needs another place
     void showGuest(bool shown);
@@ -72,7 +72,8 @@ private:
     PartSplitter *mParts; // The terminals and the guest
     QWidget *mOwn;
     QBoxLayout *mBar;
-    QWidget *mButtons;
+    QWidget *mLeft; // In the bar, with the button
+    QWidget *mRight = nullptr;
     QToolButton *mButton;
     QStackedWidget *mStack;
     QWidget *mGuest = nullptr;

@@ -321,10 +321,10 @@ are about.
 
 ### Chat with an agent
 
-**Chat** at the bottom starts a chat with Claude in the repository that you look at, and later shows and hides the panel with the chats.
-You can also right-click a repository. What Claude writes, each step that it takes and the changes that it makes come below each other
-while it works. The panel is at the right side, and the button in its corner puts it below, beside the terminals. Drag the line between
-the two to divide the width. One that is dragged to the edge is hidden until you click its button.
+**Chat** at the bottom right starts a chat with Claude in the repository that you look at. You choose whether it is at the right side or
+below, beside the terminals. Another click hides the panel with the chats. You can also right-click a repository. What Claude writes,
+each step that it takes and the changes that it makes come below each other while it works. The button in the corner of the panel puts it
+at the other place. Drag the line beside it to divide the width. When it is dragged to the edge it is hidden.
 
 ![Claude asks before it changes a file](doc/chat.png)
 

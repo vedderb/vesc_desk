@@ -155,7 +155,7 @@ QWidget *Workspace::makeTerminals()
     auto *files = new PartSplitter(0.36);
     files->addWidget(mSplitter);
     mChats = new ChatPanel(&mModel, tabIdFor(file()), files, !isLocal());
-    connect(mChats->button(), &QToolButton::clicked, this, &Workspace::toggleChat);
+    connect(mChats, &ChatPanel::openWanted, this, &Workspace::toggleChat);
     connect(mChats, &ChatPanel::started, this, [this]() { mAllowAgents->setChecked(true); });
     connect(mChats, &ChatPanel::changed, this, &Workspace::saveSoon);
     connect(mChats, &ChatPanel::closed, this, [this]() { mViewer->view()->setFocus(); });
@@ -664,8 +664,6 @@ void Workspace::toggleChat()
     } else if (mChats->isEmpty() && !mModel.repos().isEmpty()) {
         const QString path = shownRepo()->path();
         mChats->start(u"claude"_s, path, path);
-    } else if (sender() == mChats->button()) {
-        mChats->setOpen(!mChats->isOpen());
     } else {
         mChats->toggle();
     }

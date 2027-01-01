@@ -41,11 +41,11 @@ LowerPanel::LowerPanel(QWidget *parent) : QWidget(parent)
     mButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     mButton->setArrowType(Qt::UpArrow);
     mButton->setToolTip(tr("Show or hide the terminals (F12). Programs in them go on when they are hidden."));
-    mButtons = keepWidth(mButton);
+    mLeft = keepWidth(mButton);
     mBar = new QHBoxLayout;
     mBar->setContentsMargins(4, 0, 4, 0);
     mBar->setSpacing(4);
-    mBar->addWidget(mButtons);
+    mBar->addWidget(mLeft);
     mStack = new QStackedWidget;
     mStack->setMinimumHeight(1); // It slides
     mStack->hide();
@@ -132,7 +132,12 @@ void LowerPanel::showTerminals(bool shown)
 
 void LowerPanel::addButton(QWidget *button)
 {
-    mButtons->layout()->addWidget(button);
+    if (mRight) {
+        mRight->layout()->addWidget(button);
+    } else {
+        mRight = keepWidth(button);
+        showParts();
+    }
 }
 
 void LowerPanel::setGuest(QWidget *guest, QBoxLayout *bar)
@@ -195,8 +200,12 @@ void LowerPanel::showParts()
 {
     const bool onlyGuest = mGuestShown && !mOpen;
     QBoxLayout *bar = onlyGuest ? mGuestBar : mBar;
-    if (bar->indexOf(mButtons) < 0) {
-        bar->insertWidget(0, mButtons);
+    if (bar->indexOf(mLeft) < 0) {
+        bar->insertWidget(0, mLeft);
+    }
+    QBoxLayout *last = mGuestShown ? mGuestBar : mBar;
+    if (mRight && last->indexOf(mRight) < 0) {
+        last->addWidget(mRight);
     }
     mStack->setVisible(mOpen);
     mOwn->setVisible(!onlyGuest);

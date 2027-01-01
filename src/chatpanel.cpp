@@ -32,6 +32,7 @@
 #include "symbols.h"
 #include "tabbar.h"
 #include "theme.h"
+#include <QActionGroup>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -54,7 +55,7 @@ ChatPanel::ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *s
     mButton->setObjectName(u"chatButton"_s);
     mButton->setCheckable(true);
     mButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    mButton->setToolTip(tr("Chat with Claude about what is in this tab. Shows or hides the chats, which go on when they are hidden."));
+    mButton->setToolTip(tr("Chat with Claude about what is in this tab, at the right side or below.\nA click also hides the chats. They go on then."));
     mTabs = new TabBar;
     mTabs->setTabsClosable(true);
     mTabs->setMovable(true);
@@ -87,6 +88,7 @@ ChatPanel::ChatPanel(const RepoModel *model, const QString &tab, PartSplitter *s
     hide();
     mSplitter->addWidget(this);
 
+    connect(mButton, &QToolButton::clicked, this, [this]() { mOpen ? setOpen(false) : showPlaces(); });
     connect(mAdd, &QToolButton::clicked, this, &ChatPanel::showAgents);
     connect(mSide, &QToolButton::clicked, this, [this]() { setAtRight(!mAtRight); });
     connect(mHide, &QToolButton::clicked, this, [this]() { setOpen(false); });
@@ -383,6 +385,24 @@ void ChatPanel::toggle()
     if (mOpen && mStack->currentWidget()) {
         mStack->currentWidget()->setFocus();
     }
+}
+
+void ChatPanel::showPlaces()
+{
+    mButton->setChecked(false); // Until it is open
+    auto *menu = makeMenu(this);
+    addMenuTitle(menu, tr("Show the chat"));
+    auto *group = new QActionGroup(menu);
+    for (const bool right : {true, false}) {
+        QAction *action = addMenuChoice(group, right ? tr("At the Right Side") : tr("Below"), right == mAtRight);
+        connect(action, &QAction::triggered, this, [this, right]() {
+            setAtRight(right);
+            emit openWanted();
+        });
+        menu->addAction(action);
+    }
+    const QSize size = menu->sizeHint();
+    menu->popup(mButton->mapToGlobal(QPoint(mButton->width() - size.width(), -size.height())));
 }
 
 void ChatPanel::setAtRight(bool right)

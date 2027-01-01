@@ -38,6 +38,7 @@
 #include <QCompleter>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
@@ -776,6 +777,53 @@ private slots:
         return nullptr;
     }
 
+    static bool atTheEnd(const QWidget &window, const QWidget *button)
+    {
+        return button->isVisible() && window.width() - button->mapTo(&window, QPoint(button->width(), 0)).x() < 10;
+    }
+
+    void place()
+    {
+        TempRepo repo;
+        QTemporaryDir dir;
+        Workspace window(dir.filePath(u"tab.vesc_desk"_s));
+        window.resize(1200, 700);
+        window.show();
+        window.addFolders({repo.path});
+        QTRY_COMPARE(window.model()->repos().size(), 1);
+        ChatPanel *panel = window.chats();
+        const auto choose = [&](const QString &name) { // Nothing when it is empty. Returns what was marked.
+            QString marked;
+            panel->button()->click();
+            const auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            for (QAction *action : menu ? menu->actions() : QList<QAction *>()) {
+                marked = action->isChecked() ? action->text() : marked;
+            }
+            for (QAction *action : menu ? menu->actions() : QList<QAction *>()) {
+                if (!name.isEmpty() && action->text() == name) {
+                    action->trigger();
+                }
+            }
+            if (QWidget *popup = QApplication::activePopupWidget()) {
+                popup->close();
+            }
+            return marked;
+        };
+        QTRY_VERIFY(atTheEnd(window, panel->button()));
+        QCOMPARE(choose({}), u"At the Right Side"_s);
+        QVERIFY(panel->isEmpty() && !panel->isOpen() && !panel->button()->isChecked());
+        choose(u"Below"_s);
+        QCOMPARE(panel->chats().size(), 1);
+        QVERIFY(panel->isOpen() && panel->button()->isChecked() && window.terminals()->isAncestorOf(panel));
+        QTRY_VERIFY(atTheEnd(window, panel->button()));
+        QCOMPARE(choose({}), QString()); // It is only hidden
+        QVERIFY(!panel->isOpen() && !panel->button()->isChecked());
+        QCOMPARE(choose(u"At the Right Side"_s), u"Below"_s);
+        QCOMPARE(panel->chats().size(), 1);
+        QVERIFY(panel->isOpen() && panel->isVisible() && !window.terminals()->isAncestorOf(panel));
+        QTRY_VERIFY(atTheEnd(window, panel->button()));
+    }
+
     // Beside the files, and it goes on after a restart
     void inPanel()
     {
@@ -808,6 +856,7 @@ private slots:
             ChatPanel *panel = make(splitter);
             const QToolButton *button = panel->button();
             auto *terminals = splitter.findChild<TerminalPanel *>();
+            QTRY_VERIFY(atTheEnd(splitter, button));
             panel->toggle(); // Nothing to show yet
             QVERIFY(panel->isEmpty() && !panel->isVisible() && !button->isChecked());
             panel->start(u"claude"_s, one.path, one.path);
@@ -838,7 +887,8 @@ private slots:
             terminals->setOpen(true);
             const auto *terminal = terminals->findChild<Terminal *>();
             auto *parts = terminals->findChild<PartSplitter *>();
-            QVERIFY(terminal && terminal->isVisible() && panel->isVisible() && !isWithin(panel, button));
+            QVERIFY(terminal && terminal->isVisible() && panel->isVisible() && isWithin(panel, button) && !isWithin(panel, terminals->button()));
+            QTRY_VERIFY(atTheEnd(splitter, button));
             QTRY_VERIFY(qAbs(panel->width() - terminal->width()) < 5);
             terminals->reset(); // One for each repository, and not less chats
             QCOMPARE(terminals->findChildren<Terminal *>().size(), 1);

@@ -46,7 +46,8 @@ public:
     void setLower(LowerPanel *lower); // Where they are when they are not at the right side. None while another tab uses it.
     ~ChatPanel() override;
 
-    QToolButton *button() const { return mButton; } // Shows and hides the panel. It is for another place, where it is always seen.
+    // Hides the panel, or asks where to show it. It is for another place, where it is always seen.
+    QToolButton *button() const { return mButton; }
     void load(QSettings &settings); // When the repositories are there
     void save(QSettings &settings) const;
     void take(QSettings &settings); // Which chats there are and what is written in them, from a window on another computer
@@ -79,6 +80,7 @@ signals:
     void started(); // By the user, who wants the agent to use this window
     void fileWanted(const QString &path, int line); // 0 for no line
     void terminalWanted(const QString &task, const QString &repo, const QString &folder); // See tools::task()
+    void openWanted(); // The user chose where, and there can be no chat yet
     void closed(); // The focus has to go somewhere else
     void sendWanted(const QString &chat, MessageLink::Type type, const QByteArray &bytes); // To the computer where it runs
 
@@ -95,6 +97,7 @@ private:
     void openFile(const QString &path, int line); // Asks first when it is not in a repository of this tab
     int find(const ChatPage *page) const;
 
+    void showPlaces();
     void setAtRight(bool right);
     void settle(); // In its place
     void leave(); // The place below
