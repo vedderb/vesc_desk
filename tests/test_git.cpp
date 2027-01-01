@@ -82,6 +82,23 @@ private slots:
         }
     }
 
+    void commitDate() // The one in the log, and not when it was written first
+    {
+        TempRepo repo;
+        repo.write(u"a.txt"_s, "1\n");
+        repo.commit();
+        repo.git({"commit", "-q", "--amend", "--no-edit", "--date=2020-02-03 12:00"});
+        const QString date = QString::fromUtf8(repo.git({"log", "-1", "--format=%cd", "--date=format:%Y-%m-%d %H:%M"})).trimmed();
+        for (const QString &name : {QString(), u"a.txt"_s}) {
+            DiffRequest request;
+            request.path = repo.path;
+            request.commit = u"HEAD"_s;
+            request.file = name;
+            const QString shown = text(readDiff(request)).join(u'\n');
+            QVERIFY(shown.contains(date) && !shown.contains("2020-02-03"_L1));
+        }
+    }
+
     void uncommitted()
     {
         TempRepo repo;

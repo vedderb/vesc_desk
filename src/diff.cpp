@@ -491,7 +491,7 @@ Diff readCommit(const DiffRequest &request, const CancelFlag &cancel)
 {
     Diff diff;
     QStringList args = diffArguments(u"show"_s) + QStringList{u"--diff-merges=first-parent"_s,
-                       u"--date=format:%Y-%m-%d %H:%M"_s, request.file.isEmpty() ? u"--format=format:%h  %s%n%an, %ad%n%+b%x00"_s : u"--format=format:%h  %s%n%an, %ad%x00"_s,
+                       u"--date=format:%Y-%m-%d %H:%M"_s, request.file.isEmpty() ? u"--format=format:%h  %s%n%an, %cd%n%+b%x00"_s : u"--format=format:%h  %s%n%an, %cd%x00"_s,
                        u"--end-of-options"_s, request.commit, u"--"_s};
     if (!request.file.isEmpty()) {
         args.append(request.file);
