@@ -556,7 +556,14 @@ void ChatPage::updateWaiting()
 {
     clear(mWaiting);
     for (const ChatMessage &message : mChat->waiting()) {
-        mWaiting->addWidget(plainLabel(tr("Not read yet: %1").arg(message.text.isEmpty() ? tr("pictures or files") : message.text), "hint"));
+        auto *unread = new QFrame;
+        unread->setObjectName(u"chatUnread"_s);
+        auto *column = new QVBoxLayout(unread);
+        column->setContentsMargins(10, 5, 10, 5);
+        column->setSpacing(0);
+        column->addWidget(plainLabel(tr("Not read yet"), "hint"));
+        column->addWidget(plainLabel(message.text.isEmpty() ? tr("Pictures or files") : message.text));
+        mWaiting->addWidget(unread);
     }
 }
 

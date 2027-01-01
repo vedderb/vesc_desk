@@ -412,6 +412,9 @@ int main(int argc, char *argv[])
         QTest::qWait(300);
 #endif
         main.resize(size);
+        chat->chat()->send({u"And show me where the whistle is"_s});
+        QTest::qWait(300);
+        main.grab().save(to + u"chat-unread.png"_s);
         chat->chat()->stop();
         QTest::qWait(300);
         panel->setOpen(false);

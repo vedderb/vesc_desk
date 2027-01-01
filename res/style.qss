@@ -141,8 +141,9 @@ QPushButton::menu-indicator { image: none; width: 0px; }
 #chatColumn { border: none; }
 #chat QTextBrowser { background: transparent; color: @text; border: none; selection-background-color: @selection; selection-color: white; }
 #chat DiffView { border-radius: 4px; }
-#chatUser { background: @card; border: 1px solid @line; border-radius: 8px; }
+#chatUser { background: @accentDim; border: none; border-radius: 8px; }
 #chatUser QLabel { color: @title; }
+#chatUnread { background: transparent; border: 1px dashed @lineStrong; border-radius: 8px; }
 #chatStep { color: @muted; text-align: left; padding: 0px 4px; }
 #chatStep:hover { color: @title; }
 #chatPlace { color: @accentText; padding: 0px 5px; }
