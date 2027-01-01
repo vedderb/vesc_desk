@@ -279,6 +279,8 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     QStringList waiting, deletable;
     QList<Limit> limits;
     TokenCost cost;
+    Billing billing;
+    quint8 extra = 0;
     double contextUsed = 0;
     bool takesPictures = false, asks = false;
     quint32 attentions = 0;
@@ -298,6 +300,12 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     if (!readMessage(packed, state, problem, title, earlier, options, plan, commands, waiting, contextUsed, takesPictures, asks, attentions, deletable, limits, cost)) {
         cost = {};
     }
+    if (readMessage(packed, state, problem, title, earlier, options, plan, commands, waiting, contextUsed, takesPictures, asks, attentions, deletable, limits, cost,
+                    billing.paidLogin, extra)) {
+        billing.extra = Billing::Extra(extra);
+    } else {
+        billing = {};
+    }
     if (state != Working) {
         mWorked.invalidate();
     } else {
@@ -312,12 +320,14 @@ void RemoteChat::takeHead(const QByteArray &bytes)
     mContextUsed = contextUsed;
     mTakesPictures = takesPictures;
     mAsks = asks;
+    const bool isOtherBilling = mBilling != billing;
+    mBilling = billing; // The state can be about it
     emit stateChanged();
     if (mOptions != options) {
         mOptions = options;
         emit optionsChanged();
     }
-    if (mLimits != limits || mCost != cost) {
+    if (mLimits != limits || mCost != cost || isOtherBilling) {
         mLimits = limits;
         mCost = cost;
         emit limitsChanged();
@@ -518,7 +528,8 @@ QByteArray SharedChat::head() const
         waiting.append(message.text);
     }
     return qCompress(packMessage(quint8(mChat->state()), mChat->problem(), mChat->title(), mChat->earlier(), mChat->options(), mChat->plan(), mChat->commands(),
-                                 waiting, mChat->contextUsed(), mChat->takesPictures(), mChat->isAsking(), mAttentions, mChat->deletable(), mChat->limits(), mChat->cost()), 1);
+                                 waiting, mChat->contextUsed(), mChat->takesPictures(), mChat->isAsking(), mAttentions, mChat->deletable(), mChat->limits(), mChat->cost(),
+                                 mChat->billing().paidLogin, quint8(mChat->billing().extra)), 1);
 }
 
 QByteArray SharedChat::entries(int first, int count, bool isAll) const
@@ -572,6 +583,8 @@ QString SharedChat::act(MessageLink *link, const QByteArray &bytes)
         mChat->stop();
     } else if (action == RemoteChat::AskLimits) {
         mChat->askLimits();
+    } else if (action == RemoteChat::Accept && readMessage(values, text)) {
+        mChat->accept(text);
     } else if (action == RemoteChat::OpenLink && readMessage(values, text)) {
         return text;
     } else if (action == RemoteChat::Send) {

@@ -129,11 +129,26 @@ void UsagePanel::showLimits()
         mGrid->addWidget(makeLabel(limit.name), row, 0);
         mGrid->addWidget(makeLabel(tr("%1 %").arg(qRound(limit.percent))), row, 1, Qt::AlignRight);
         mGrid->addWidget(bar, row + 1, 0, 1, 2);
-        mGrid->addWidget(makeLabel(limit.resets.isValid() ? tr("Starts again %1").arg(timeText(limit.resets)) : tr("Not started"), "hint"), row + 2, 0);
+        mGrid->addWidget(makeLabel(limit.resets.isValid() ? tr("Starts again %1").arg(timeText(limit.resets))
+                                    : limit.seconds > 0 ? tr("Not started") : QString(), "hint"), row + 2, 0);
         mGrid->addWidget(makeLabel(hasTime ? passedText(passed, limit.seconds) : QString(), "hint"), row + 2, 1, Qt::AlignRight);
         mGrid->setRowMinimumHeight(row + 3, zoomed(8));
         row += 4;
     }
+
+    const AgentChat::Billing &billing = mChat->billing();
+    const bool isPlan = billing.paidLogin.isEmpty();
+    auto *extra = makeLabel(isPlan ? tr("Extra usage") : tr("Paid for each use"));
+    auto *value = makeLabel(!isPlan ? billing.paidLogin : billing.extra == AgentChat::Billing::On ? tr("On, costs more than the plan")
+                            : billing.extra == AgentChat::Billing::Off ? tr("Off") : tr("Not known"));
+    for (QLabel *label : {extra, value}) {
+        label->setToolTip(isPlan ? tr("When it is off Claude stops at a limit, and nothing is paid apart from the plan.\nWhen it is on it goes on at the prices of the API.")
+                                 : tr("This login is not a plan that is known, so each message can cost money."));
+    }
+    mGrid->addWidget(extra, row, 0);
+    mGrid->addWidget(value, row, 1, Qt::AlignRight);
+    mGrid->setRowMinimumHeight(row + 1, zoomed(8));
+    row += 2;
 
     const TokenCost &cost = mChat->cost();
     const auto amount = [&cost](double dollars) {

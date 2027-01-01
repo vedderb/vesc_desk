@@ -362,9 +362,64 @@ private slots:
         QCOMPARE(texts()[3], u"2 h 0 min of 5 h"_s);
         QCOMPARE(texts()[7], u"Day 3 of 7"_s);
         QCOMPARE(texts().mid(8, 4), QStringList({u"Fable weekly"_s, u"0 %"_s, u"Not started"_s, QString()}));
-        QTRY_COMPARE(texts().mid(12), QStringList({u"Cost without a plan"_s, u"Prices of "_s + QLocale().toString(page.chat()->cost().checked, u"d MMM yyyy"_s),
+        QTRY_COMPARE(texts().mid(12), QStringList({u"Extra usage"_s, u"Off"_s, u"Cost without a plan"_s, u"Prices of "_s + QLocale().toString(page.chat()->cost().checked, u"d MMM yyyy"_s),
                                                    u"Last 24 hours"_s, u"$20"_s, u"Last 30 days, saved since "_s + QLocale().toString(QDate::currentDate(), u"d MMM"_s), u"$20"_s}));
         panel->close();
+    }
+
+    void canCost()
+    {
+        const QDir folder(mDir.filePath(u"paying"_s));
+        QVERIFY(QDir().mkpath(folder.path()));
+        QVERIFY(QFile::link(QStringLiteral(FAKE_AGENT), folder.filePath(u"claude-agent-acp"_s)));
+        const QByteArray pathBefore = qgetenv("PATH");
+        qputenv("PATH", folder.path().toUtf8() + ':' + pathBefore);
+        const auto restore = qScopeGuard([&]() { qputenv("PATH", pathBefore); });
+        QFile extra(folder.filePath(u"extra"_s)), paid(folder.filePath(u"paid"_s));
+        QVERIFY(extra.open(QIODevice::WriteOnly) && paid.open(QIODevice::WriteOnly));
+
+        ChatPage page(new AgentChat(u"claude"_s, mDir.path(), u"tab"_s));
+        page.show();
+        AgentChat *chat = page.chat();
+        chat->start();
+        QTRY_COMPARE(chat->state(), AgentChat::CanCost);
+        QCOMPARE(chat->billing().paidLogin, u"Anthropic API key (ANTHROPIC_API_KEY)"_s);
+        chat->send({u"hello"_s});
+        QVERIFY(chat->entries().isEmpty() && chat->waiting().isEmpty());
+        chat->accept(QString()); // For extra usage and not for the key
+        QCOMPARE(chat->state(), AgentChat::CanCost);
+        AgentChat other(u"claude"_s, mDir.path(), u"tab"_s);
+        other.start();
+        QTRY_COMPARE(other.state(), AgentChat::CanCost);
+        findWith<QPushButton>(&page, u"Use It Anyway"_s)->click();
+        QCOMPARE(chat->state(), AgentChat::Idle);
+        QCOMPARE(other.state(), AgentChat::Idle); // It is for all of them
+
+        // With a plan, where extra usage is turned off and on again
+        QVERIFY(paid.remove() && extra.remove());
+        AgentChat plan(u"claude"_s, mDir.path(), u"tab"_s);
+        plan.start();
+        QTRY_COMPARE(plan.state(), AgentChat::Idle);
+        QCOMPARE(plan.billing(), (AgentChat::Billing{{}, AgentChat::Billing::Off}));
+        QVERIFY(extra.open(QIODevice::WriteOnly));
+        plan.askLimits();
+        QTRY_COMPARE(plan.state(), AgentChat::CanCost); // It was accepted before, but was off since then
+        QVERIFY(plan.billing().paidLogin.isEmpty());
+        QVERIFY(extra.remove());
+        plan.askLimits();
+        QTRY_COMPARE(plan.state(), AgentChat::Idle);
+
+        // What was written while it worked waits too
+        QVERIFY(extra.open(QIODevice::WriteOnly));
+        plan.askLimits(); // The answer comes while it works
+        plan.send({u"hello"_s});
+        plan.send({u"and more"_s});
+        QTRY_COMPARE(plan.state(), AgentChat::CanCost);
+        QCOMPARE(plan.waiting().size(), 1);
+        plan.accept(QString());
+        QCOMPARE(plan.state(), AgentChat::Working);
+        QVERIFY(plan.waiting().isEmpty());
+        QTRY_COMPARE(plan.state(), AgentChat::Idle);
     }
 
     void tokenCost()

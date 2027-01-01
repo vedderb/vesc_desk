@@ -65,7 +65,8 @@ public:
         Idle, // The user can write
         Working,
         LoggedOut,
-        Failed
+        Failed,
+        CanCost // Nothing is sent until accept(), see Billing
     };
     State state() const { return mState; }
     QString problem() const { return mProblem; } // When it failed
@@ -179,6 +180,18 @@ public:
         bool operator==(const Limit &) const = default;
     };
     const QList<Limit> &limits() const { return mLimits; }
+
+    // If it can cost something apart from the plan
+    struct Billing {
+        enum Extra : quint8 { NotKnown, Off, On }; // Extra usage goes on after a limit, and is paid for apart from the plan
+        QString paidLogin = {}; // Such as "Anthropic API key (ANTHROPIC_API_KEY)". Empty when the login is a plan.
+        Extra extra = NotKnown;
+        bool canCost() const { return !paidLogin.isEmpty() || extra == On; }
+        bool operator==(const Billing &) const = default;
+    };
+    const Billing &billing() const { return mBilling; }
+    virtual void accept(const QString &paidLogin); // The one that the user saw. For all chats here, until this program ends.
+
     const TokenCost &cost() const { return mCost; } // Of all conversations on the computer where it runs
     virtual void askLimits(); // And the cost. Other programs use the same account.
 
@@ -199,7 +212,7 @@ signals:
     void optionsChanged();
     void planChanged();
     void waitingChanged();
-    void limitsChanged(); // Or the cost
+    void limitsChanged(); // Or the cost or billing
     void attention(); // It is done or wants something
     void refused(const ChatMessage &message, const QString &reason); // It was not sent
 
@@ -218,6 +231,7 @@ protected: // For a copy
     QList<ChatMessage> mWaiting;
     double mContextUsed = 0;
     QList<Limit> mLimits;
+    Billing mBilling;
     TokenCost mCost;
     QElapsedTimer mWorked;
     qint64 mWorkedBefore = 0;
@@ -227,6 +241,9 @@ private:
     void openSession();
     void opened(const QJsonObject &result, const QJsonObject &error);
     void readEarlier();
+    void goOn(); // With what waits
+    bool mustAccept() const;
+    void checkBilling(); // It changed or was accepted
     void sendNow(const ChatMessage &message);
     void passOn(const ChatMessage &message); // While it works
     void showRead(); // Those that it got while it worked are in the conversation now
@@ -241,7 +258,8 @@ private:
     void removeRepeated(); // What the user wrote and could not be sent is in the conversation once for each try
     void readOptions(const QJsonObject &from);
     void readModes(const QJsonObject &modes);
-    void askQuota();
+    void askQuota(bool isOpening = false);
+    void readLogin(const QJsonObject &status);
     void readLimits(const QJsonObject &quota);
     void removeQuestion(const QJsonValue &id);
 

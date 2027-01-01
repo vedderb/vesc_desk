@@ -170,6 +170,24 @@ private slots:
         QTRY_COMPARE(chat(there())->options(), chat(here())->options());
     }
 
+    void canCost()
+    {
+        QCOMPARE(chat(there())->billing(), chat(here())->billing());
+        QCOMPARE(chat(there())->billing().extra, AgentChat::Billing::Off);
+        QFile extra(mDir.filePath(u"bin/extra"_s));
+        QVERIFY(extra.open(QIODevice::WriteOnly));
+        const auto remove = qScopeGuard([&]() { extra.remove(); });
+        chat(there())->askLimits();
+        QTRY_COMPARE(chat(there())->state(), AgentChat::CanCost);
+        QCOMPARE(chat(there())->billing().extra, AgentChat::Billing::On);
+        chat(there())->accept(QString());
+        QTRY_COMPARE(chat(there())->state(), AgentChat::Idle);
+        QCOMPARE(chat(here())->state(), AgentChat::Idle);
+        QVERIFY(extra.remove());
+        chat(there())->askLimits();
+        QTRY_COMPARE(chat(there())->billing().extra, AgentChat::Billing::Off);
+    }
+
     void questions()
     {
         chat(there())->send({u"change"_s});

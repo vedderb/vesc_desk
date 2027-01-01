@@ -368,6 +368,16 @@ int main(int argc, char *argv[])
         QTest::qWait(700);
         main.grab().save(to + u"chat-login.png"_s);
         loggedOut.remove();
+        for (const QString &kind : {u"paid"_s, u"extra"_s}) {
+            QFile costs(tools::adapterFolder() + u'/' + kind);
+            [[maybe_unused]] const bool isMade = costs.open(QIODevice::WriteOnly);
+            ChatPage page(new AgentChat(u"claude"_s, window.model()->repos()[0]->path(), QString()));
+            page.resize(520, 420);
+            page.chat()->start();
+            QTest::qWait(700);
+            page.grab().save(to + u"chat-%1.png"_s.arg(kind));
+            costs.remove();
+        }
         QFile many(tools::adapterFolder() + u"/many"_s);
         [[maybe_unused]] const bool areMany = many.open(QIODevice::WriteOnly);
         chat->chat()->start();

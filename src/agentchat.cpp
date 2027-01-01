@@ -191,6 +191,8 @@ AgentChat::AgentChat(const QString &agent, const QString &folder, const QString 
             removeQuestion(params.value("requestId"_L1));
         } else if (method == "quota/status_update"_L1) {
             readLimits(params);
+        } else if (method == "auth/status_update"_L1) {
+            readLogin(params);
         }
     });
     connect(&mRpc, &JsonRpc::ended, this, [this](const QString &reason) {
@@ -341,14 +343,26 @@ void AgentChat::opened(const QJsonObject &result, const QJsonObject &error)
         removeRepeated();
     }
     emit replaced();
-    setState(Idle);
-    askQuota();
-    if (!mWaiting.isEmpty()) {
+    if (mWaiting.isEmpty() && mEntries.isEmpty()) {
+        readEarlier();
+    }
+    if (mTellsLimits) {
+        askQuota(true); // Nothing is sent before it is known if it can cost something
+    } else {
+        goOn();
+    }
+}
+
+void AgentChat::goOn()
+{
+    if (mustAccept()) {
+        setState(CanCost);
+    } else if (!mWaiting.isEmpty()) {
         const ChatMessage next = mWaiting.takeFirst();
         emit waitingChanged();
         sendNow(next);
-    } else if (mEntries.isEmpty()) {
-        readEarlier();
+    } else {
+        setState(Idle);
     }
 }
 
@@ -431,7 +445,7 @@ void AgentChat::send(const ChatMessage &message)
         mWaiting.append(message);
         mWaiting.last().number = ++mLastNumber;
         emit waitingChanged();
-        if (mCanPassOn && !mStopping && !message.text.trimmed().startsWith(u'/')) { // Commands are for when it is done
+        if (mCanPassOn && !mStopping && !mustAccept() && !message.text.trimmed().startsWith(u'/')) { // Commands are for when it is done
             passOn(mWaiting.last());
         }
     }
@@ -514,12 +528,8 @@ void AgentChat::sendNow(const ChatMessage &message)
         } else if (reason.startsWith("max_"_L1)) {
             add({Entry::Info, {}, tr("It came to the limit for one answer. Write that it should go on if it did not finish.")});
         }
-        if (!mWaiting.isEmpty()) {
-            const ChatMessage next = mWaiting.takeFirst();
-            emit waitingChanged();
-            sendNow(next);
-        } else {
-            setState(Idle);
+        goOn();
+        if (mState != Working) {
             emit attention();
         }
     });
@@ -883,12 +893,15 @@ void AgentChat::askLimits()
     });
 }
 
-void AgentChat::askQuota()
+void AgentChat::askQuota(bool isOpening)
 {
     if (mTellsLimits) {
-        mRpc.call(u"quota/status"_s, {}, [this](const QJsonObject &result, const QJsonObject &error) {
+        mRpc.call(u"quota/status"_s, {}, [this, isOpening](const QJsonObject &result, const QJsonObject &error) {
             if (error.isEmpty()) {
                 readLimits(result);
+            }
+            if (isOpening) {
+                goOn();
             }
         });
     }
@@ -897,7 +910,11 @@ void AgentChat::askQuota()
 void AgentChat::readLimits(const QJsonObject &quota)
 {
     QList<Limit> limits;
+    Billing billing{mBilling.paidLogin};
     for (const QJsonValue &pool : quota.value("pools"_L1).toArray()) {
+        if (pool["poolId"_L1].toString() == "extra_usage"_L1) {
+            billing.extra = pool["state"_L1].toString() == "unavailable"_L1 ? Billing::Off : Billing::On;
+        }
         for (const QJsonValue &meter : pool["meters"_L1].toArray()) {
             if (meter["usedPercent"_L1].isDouble()) {
                 const QString name = (pool["poolId"_L1].toString() == "plan"_L1 ? meter : pool)["label"_L1].toString(); // The others are for one model
@@ -908,9 +925,59 @@ void AgentChat::readLimits(const QJsonObject &quota)
             }
         }
     }
-    if (mLimits != limits) {
+    if (mLimits != limits || mBilling != billing) {
         mLimits = limits;
+        mBilling = billing;
         emit limitsChanged();
+        checkBilling();
+    }
+}
+
+// What is not known to be a plan counts as paid, as it is better to ask once too often
+void AgentChat::readLogin(const QJsonObject &status)
+{
+    constexpr int longest = 120;
+    QString paid;
+    for (const QJsonValue &account : status.value("accounts"_L1).toArray()) {
+        const QJsonValue more = account["_meta"_L1]["claudeCode"_L1];
+        const bool isPlan = more["kind"_L1].toString() == "account"_L1 && !more["plan"_L1].toString().isEmpty();
+        if (account["active"_L1].toBool() && !isPlan) {
+            const QString label = account["label"_L1].toString(), about = account["description"_L1].toString();
+            paid = visibleText(about.isEmpty() ? label : tr("%1 (%2)").arg(label, about)).left(longest);
+            paid = paid.isEmpty() ? tr("Unknown login") : paid;
+        }
+    }
+    if (mBilling.paidLogin != paid) {
+        mBilling.paidLogin = paid;
+        emit limitsChanged();
+        checkBilling();
+    }
+}
+
+static QSet<QString> acceptedLogins; // Those that are paid for, and an empty one for extra usage
+
+bool AgentChat::mustAccept() const
+{
+    return mBilling.canCost() && !acceptedLogins.contains(mBilling.paidLogin);
+}
+
+void AgentChat::checkBilling()
+{
+    if (mBilling.paidLogin.isEmpty() && mBilling.extra == Billing::Off) {
+        acceptedLogins.remove(QString()); // It is asked again when it is turned on again
+    }
+    if ((mState == Idle && mustAccept()) || (mState == CanCost && !mustAccept())) {
+        goOn();
+    }
+}
+
+void AgentChat::accept(const QString &paidLogin)
+{
+    acceptedLogins.insert(paidLogin);
+    for (AgentChat *chat : QList<AgentChat *>(chats)) {
+        if (!chat->isCopy()) { // Those are for the other computer to decide
+            chat->checkBilling();
+        }
     }
 }
 

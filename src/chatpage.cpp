@@ -622,8 +622,9 @@ void ChatPage::updateUsage()
     for (const AgentChat::Limit &limit : currentLimits(*mChat)) {
         most = qMax(most, limit.percent);
     }
-    mUsage->setVisible(!mChat->limits().isEmpty());
-    mUsage->setText(tr("Usage %1 %").arg(qRound(most)));
+    const bool hasLimits = !mChat->limits().isEmpty();
+    mUsage->setVisible(hasLimits || mChat->billing().canCost());
+    mUsage->setText(hasLimits ? tr("Usage %1 %").arg(qRound(most)) : tr("Paid for each use"));
 }
 
 void ChatPage::showUsage()
@@ -649,7 +650,7 @@ void ChatPage::updateWorking()
 void ChatPage::updateNotice()
 {
     const AgentChat::State state = mChat->state();
-    QString reason = u"%1 %2 %3 %4"_s.arg(state).arg(mChat->entries().isEmpty()).arg(mChat->deletable().join(u' '), mChat->problem());
+    QString reason = u"%1 %2 %3 %4"_s.arg(state).arg(mChat->entries().isEmpty()).arg(mChat->deletable().join(u' '), mChat->problem()) + mChat->billing().paidLogin;
     for (const AgentChat::Earlier &one : mChat->earlier()) {
         reason += u' ' + one.id;
     }
@@ -687,6 +688,25 @@ void ChatPage::updateNotice()
                                          "computer. When the page gives you a code, paste that in the terminal. The chat goes on when it is done.").arg(name), "hint"));
         addButton(tr("Log In…"), {}, [this]() { emit terminalWanted(tools::loginTask(mChat->agent())); });
         addButton(tr("Try Again"), tr("When you logged in somewhere else"), tryAgain);
+    } else if (state == AgentChat::CanCost) {
+        const QString login = mChat->billing().paidLogin;
+        if (login.isEmpty()) {
+            mNotice->addWidget(plainLabel(tr("Extra usage is on, which can cost more than your plan"), "chatAsks"));
+            mNotice->addWidget(plainLabel(tr("When you reach a limit of the plan %1 does not stop, but goes on at the prices of the API. You can turn that off or set a limit "
+                                             "for it on the page with your settings.").arg(name), "hint"));
+        } else {
+            mNotice->addWidget(plainLabel(tr("%1 is not logged in with a known plan here, so each message can cost money").arg(name), "chatAsks"));
+            mNotice->addWidget(plainLabel(tr("It is logged in with: %1").arg(login), "hint"));
+            mNotice->addWidget(plainLabel(tr("To use your plan, remove that login where it is set, such as in the settings of your shell, of %1 or of this folder, and start VESC Desk again.")
+                                          .arg(name), "hint"));
+        }
+        addButton(tr("Use It Anyway"), tr("Nothing is sent before you press this. It is for all chats on\nthis computer, until VESC Desk is started again or this changes."),
+                  [this, login]() { mChat->accept(login); });
+        if (login.isEmpty()) {
+            const QString page = u"https://claude.ai/settings/usage"_s;
+            addButton(tr("Settings…"), plainTip(page), [page]() { QDesktopServices::openUrl(QUrl(page)); });
+            addButton(tr("Check Again"), tr("When you turned it off"), [this]() { mChat->askLimits(); });
+        }
     } else if (state == AgentChat::Failed) {
         mNotice->addWidget(plainLabel(mChat->problem(), "chatFailed"));
         addButton(tr("Try Again"), tr("Start it again and go on with this conversation"), tryAgain);
