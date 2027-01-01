@@ -32,7 +32,6 @@
 #include "symbols.h"
 #include "tabbar.h"
 #include "theme.h"
-#include <QActionGroup>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -392,14 +391,11 @@ void ChatPanel::showPlaces()
     mButton->setChecked(false); // Until it is open
     auto *menu = makeMenu(this);
     addMenuTitle(menu, tr("Show the chat"));
-    auto *group = new QActionGroup(menu);
     for (const bool right : {true, false}) {
-        QAction *action = addMenuChoice(group, right ? tr("At the Right Side") : tr("Below"), right == mAtRight);
-        connect(action, &QAction::triggered, this, [this, right]() {
+        menu->addAction(right ? tr("At the Right Side") : tr("Below"), this, [this, right]() {
             setAtRight(right);
             emit openWanted();
         });
-        menu->addAction(action);
     }
     const QSize size = menu->sizeHint();
     menu->popup(mButton->mapToGlobal(QPoint(mButton->width() - size.width(), -size.height())));

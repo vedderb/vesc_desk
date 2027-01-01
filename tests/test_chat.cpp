@@ -792,13 +792,9 @@ private slots:
         window.addFolders({repo.path});
         QTRY_COMPARE(window.model()->repos().size(), 1);
         ChatPanel *panel = window.chats();
-        const auto choose = [&](const QString &name) { // Nothing when it is empty. Returns what was marked.
-            QString marked;
+        const auto choose = [&](const QString &name) { // Nothing when it is empty. Returns whether there was a menu.
             panel->button()->click();
             const auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-            for (QAction *action : menu ? menu->actions() : QList<QAction *>()) {
-                marked = action->isChecked() ? action->text() : marked;
-            }
             for (QAction *action : menu ? menu->actions() : QList<QAction *>()) {
                 if (!name.isEmpty() && action->text() == name) {
                     action->trigger();
@@ -807,18 +803,18 @@ private slots:
             if (QWidget *popup = QApplication::activePopupWidget()) {
                 popup->close();
             }
-            return marked;
+            return menu != nullptr;
         };
         QTRY_VERIFY(atTheEnd(window, panel->button()));
-        QCOMPARE(choose({}), u"At the Right Side"_s);
+        QVERIFY(choose({}));
         QVERIFY(panel->isEmpty() && !panel->isOpen() && !panel->button()->isChecked());
-        choose(u"Below"_s);
+        QVERIFY(choose(u"Below"_s));
         QCOMPARE(panel->chats().size(), 1);
         QVERIFY(panel->isOpen() && panel->button()->isChecked() && window.terminals()->isAncestorOf(panel));
         QTRY_VERIFY(atTheEnd(window, panel->button()));
-        QCOMPARE(choose({}), QString()); // It is only hidden
+        QVERIFY(!choose({})); // It is only hidden
         QVERIFY(!panel->isOpen() && !panel->button()->isChecked());
-        QCOMPARE(choose(u"At the Right Side"_s), u"Below"_s);
+        QVERIFY(choose(u"At the Right Side"_s));
         QCOMPARE(panel->chats().size(), 1);
         QVERIFY(panel->isOpen() && panel->isVisible() && !window.terminals()->isAncestorOf(panel));
         QTRY_VERIFY(atTheEnd(window, panel->button()));
