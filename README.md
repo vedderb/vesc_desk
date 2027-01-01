@@ -208,6 +208,19 @@ SVG is shown as a picture too. **Picture** above it switches to its text, for wh
 
 ![A drawing before and after a change](doc/drawing.png)
 
+### PDF
+
+A PDF is shown with all of its pages, and one that changed as it was beside how it is now. Both sides scroll and zoom together.
+When it is written again, such as by LaTeX, it stays where you are.
+
+- **Pan** lets you drag the pages with the mouse, and the middle button always does that. **Select** marks text, and a double click
+  a word. Ctrl+C copies it.
+- The slider zooms, and Ctrl+Scroll does it where the mouse is. **Fit Width** goes back.
+- Write another page number at the right to go there.
+- **Find** (Ctrl+F) also works here. The first time in a PDF with a thousand pages it can take a second or two.
+
+What changed between the two is not marked, and links do nothing. PDFs are read by PDFium, which is also in Chrome.
+
 ### What it is compared with
 
 The list has the branch that is checked out beside the name of each repository, and what it is compared with, such as **since
@@ -710,7 +723,8 @@ opens a page for the user to read.
 
 ## Build it
 
-It needs Qt 6.8 or later, CMake 3.21 or later (3.25 for Qt 6.12), a compiler for C++20 and git.
+It needs Qt 6.8 or later, CMake 3.21 or later (3.25 for Qt 6.12), a compiler for C++20 and git. Qt PDF has to be chosen in the
+installer of Qt, where it is under Extensions.
 
 ```
 QT_DIR=/opt/Qt/6.12.0/gcc_64 scripts/build.sh --test
@@ -754,5 +768,6 @@ Very long diffs are cut: 50 000 lines for one file, 2000 for each file when all 
 ## License
 
 GPL version 3 or later, see [LICENSE](LICENSE). The fonts Roboto and Roboto Mono are under the Apache License 2.0, md4c and
-libvterm are under the MIT license, and Qt under the LGPL version 3. The words for the spelling check are from SCOWL, see
+libvterm are under the MIT license, and Qt under the LGPL version 3. PDFium, which is in Qt PDF, is under the Apache License 2.0
+and the BSD license. The words for the spelling check are from SCOWL, see
 [COPYRIGHT](spelling/COPYRIGHT).

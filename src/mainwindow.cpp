@@ -26,6 +26,7 @@
 #include "dialogs.h"
 #include "menus.h"
 #include "pagetab.h"
+#include "pdfpages.h"
 #ifdef HAS_TERMINAL
 #include "computers.h"
 #include "nearby.h"
@@ -998,6 +999,10 @@ bool MainWindow::eventFilter(QObject *object, QEvent *event)
     if (event->type() == QEvent::Wheel) {
         const auto *wheel = static_cast<QWheelEvent *>(event);
         if (wheel->modifiers() == Qt::ControlModifier) {
+            const QWidget *below = childAt(mapFromGlobal(wheel->globalPosition()).toPoint());
+            if (below && qobject_cast<PdfPages *>(below->parent())) {
+                return false; // Which has a zoom of its own
+            }
             constexpr int step = 120; // Touchpads and some mice send less at a time
             mWheel += wheel->angleDelta().y();
             if (const int steps = mWheel / step) {

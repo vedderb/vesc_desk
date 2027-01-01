@@ -36,9 +36,11 @@
 #include "mainwindow.h"
 #include "messagebutton.h"
 #include "pageview.h"
+#include "pdfpages.h"
 #include "pictureview.h"
 #include "placelabel.h"
 #include "temprepo.h"
+#include "testpdf.h"
 #include "toolsdialog.h"
 #include "tooltips.h"
 #include "sidesplitter.h"
@@ -71,6 +73,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalSpy>
+#include <QSlider>
 #include <QTextBlock>
 #include <QToolTip>
 #include <QTreeView>
@@ -1713,6 +1716,128 @@ private slots:
         commit.commit = u"HEAD"_s;
         viewer->open(commit);
         QTRY_VERIFY(hasColors(true, true));
+    }
+
+    void pdf()
+    {
+        TempHome home;
+        TempRepo repo;
+        repo.write(u"a.pdf"_s, makePdf(3, Qt::blue, u"Old"_s));
+        repo.write(u"wrong.pdf"_s, "No PDF\n");
+        repo.write(u"damaged.pdf"_s, "%PDF-1.4\n");
+        repo.commit();
+        repo.write(u"a.pdf"_s, makePdf(5, Qt::yellow, u"Word"_s));
+        repo.write(u"wrong.pdf"_s, "Still no PDF\n");
+        MainWindow main;
+        main.resize(1300, 800);
+        main.show();
+        main.openFolders({repo.path}, false);
+        Workspace &window = *main.current();
+        QTRY_COMPARE(window.model()->repos().size(), 1);
+        Repo *one = window.model()->repos()[0];
+        QTRY_COMPARE(one->state().files.size(), 2);
+        Viewer *viewer = window.viewer();
+        auto *panes = window.findChild<DiffPanes *>();
+        viewer->open({one, u"a.pdf"_s});
+        QTRY_VERIFY(panes->findChildren<PdfPages *>().size() == 2);
+        auto *view = panes->findChild<PictureView *>();
+        PdfPages *before = panes->findChildren<PdfPages *>()[0], *now = panes->findChildren<PdfPages *>()[1];
+        QTRY_VERIFY(view->isVisible() && !panes->now()->isVisible());
+        QCOMPARE(before->count(), 3);
+        QCOMPARE(now->count(), 5);
+        // A few pixels that are far from the text
+        const auto isFilled = [](PdfPages *pages, QRgb color) {
+            const QImage image = pages->viewport()->grab().toImage();
+            return image.pixel(40, 40) == color && image.pixel(image.width() - 40, 40) == color && image.pixel(40, image.height() / 3) == color;
+        };
+        const QRgb blue = qRgb(0, 0, 255), yellow = qRgb(255, 255, 0);
+        QTRY_VERIFY(isFilled(before, blue) && isFilled(now, yellow));
+
+        // Both sides scroll and zoom together, and the text around them keeps its size
+        now->verticalScrollBar()->setValue(now->verticalScrollBar()->maximum() / 4);
+        QVERIFY(now->top() > 500);
+        QCOMPARE(before->top(), now->top());
+        const QPointF middle = now->viewport()->rect().center();
+        const QPointF there = now->viewport()->mapToGlobal(middle);
+        for (int i = 0; i < 12; i++) {
+            QWheelEvent wheel(main.mapFromGlobal(there), there, {}, {0, 120}, Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(main.windowHandle(), &wheel);
+        }
+        QCOMPARE(now->zoom(), 12);
+        QCOMPARE(before->zoom(), 12);
+        QCOMPARE(textZoom(), 1.0);
+        QTRY_VERIFY(isFilled(now, yellow)); // In tiles
+        auto *slider = view->findChild<QSlider *>();
+        QCOMPARE(slider->value(), 12);
+        slider->setValue(0);
+        QCOMPARE(now->zoom(), 0);
+        QCOMPARE(before->zoom(), 0);
+
+        // To a page, and it stays there when the file is written again, also with another length
+        const auto goTo = [view](const QString &page) {
+            auto *field = view->findChild<QLineEdit *>();
+            field->setText(page);
+            QTest::keyClick(field, Qt::Key_Return);
+        };
+        goTo(u"3"_s);
+        QCOMPARE(now->top(), 2000);
+        repo.write(u"a.pdf"_s, makePdf(4, Qt::blue, u"Word"_s));
+        QTRY_COMPARE(now->count(), 4);
+        QCOMPARE(now->top(), 2000);
+        QTRY_VERIFY(isFilled(now, blue));
+
+        // Dragging moves the pages
+        const auto mouse = [&](QEvent::Type type, const QPoint &at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, at, now->viewport()->mapToGlobal(at), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(now->viewport(), &event);
+        };
+        const auto drag = [&](const QPoint &from, const QPoint &to) {
+            mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+            mouse(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+        };
+        const int scrolled = now->verticalScrollBar()->value();
+        drag({200, 300}, {200, 250});
+        QCOMPARE(now->verticalScrollBar()->value(), scrolled + 50);
+        QVERIFY(now->selectedText().isEmpty());
+
+        // Or selects, also over several pages
+        for (QPushButton *button : view->findChildren<QPushButton *>()) {
+            if (button->text() == "Select"_L1) {
+                button->click();
+            }
+        }
+        goTo(u"1"_s);
+        drag({0, 0}, {now->viewport()->width() - 1, now->viewport()->height() - 1});
+        QVERIFY2(now->selectedText().startsWith("Word on page 1"_L1), qPrintable(now->selectedText()));
+        QTest::keyClick(now, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), now->selectedText());
+
+        // Goes around, and then to what is only at the other side
+        QVERIFY(panes->find(u"word ON page 3"_s, false));
+        QCOMPARE(now->selectedText(), u"Word on page 3"_s);
+        QVERIFY(now->top() > 1500 && now->top() < 2500); // In the middle
+        QVERIFY(panes->find(u"word"_s, false));
+        QVERIFY(panes->find(u"word"_s, false));
+        QVERIFY(now->top() < 1000);
+        QVERIFY(panes->find(u"word"_s, true));
+        QVERIFY(now->top() > 2000);
+        QVERIFY(panes->find(u"Old on page 2"_s, false));
+        QCOMPARE(before->selectedText(), u"Old on page 2"_s);
+        QVERIFY(!panes->find(u"Missing"_s, false));
+
+        // Back goes to the same place
+        viewer->open({one, u"a.pdf"_s}, Viewer::Keep);
+        goTo(u"2"_s);
+        viewer->open({one, u"wrong.pdf"_s}, Viewer::Keep);
+        QTRY_VERIFY(panes->now()->isVisible() && shown(window).contains(u"Still no PDF"_s));
+        viewer->goBack();
+        QTRY_VERIFY(view->isVisible());
+        QTRY_COMPARE(now->top(), 1000);
+
+        viewer->open({one, u"damaged.pdf"_s, true});
+        QTRY_VERIFY(view->isVisible() && before->isVisible() && !now->isVisible());
+        QCOMPARE(before->count(), 0);
     }
 
     // A Markdown file beside the page that it makes

@@ -617,12 +617,17 @@ void readDrawing(Picture &picture, const QByteArray &data)
     }
 }
 
-Picture readPicture(const QByteArray &data, bool drawing)
+Picture readPicture(const QByteArray &data, const QString &path)
 {
     Picture picture;
     picture.isThere = true;
     picture.bytes = data.size();
-    if (drawing) {
+    if (isPdf(path)) {
+        picture.format = u"PDF"_s;
+        picture.pdf = data.left(1024).contains("%PDF-") ? data : QByteArray(); // With Git LFS it can be something else
+        return picture;
+    }
+    if (isDrawing(path)) {
         readDrawing(picture, data);
         return picture;
     }
@@ -649,7 +654,7 @@ void readPictures(Diff &diff, const DiffRequest &request, const CancelFlag &canc
 {
     const auto fromGit = [&](const QString &commit, const QString &path) {
         const GitResult result = fileIn(commit, path, request, maxPictureBytes, cancel);
-        return result.ok && !result.truncated ? readPicture(result.out, isDrawing(path)) : Picture();
+        return result.ok && !result.truncated ? readPicture(result.out, path) : Picture();
     };
     if (!request.commit.isEmpty()) {
         const QString before = nameBefore(request, cancel);
@@ -663,10 +668,11 @@ void readPictures(Diff &diff, const DiffRequest &request, const CancelFlag &canc
             diff.pictureBefore = fromGit(request.against, change.oldPath.isEmpty() ? request.file : change.oldPath);
         }
         if (const auto now = fileNow(request, maxPictureBytes)) {
-            diff.pictureNow = readPicture(*now, isDrawing(request.file));
+            diff.pictureNow = readPicture(*now, request.file);
         }
     }
-    if (diff.pictureBefore.image.isNull() && diff.pictureNow.image.isNull()) { // The lines say what it is
+    const auto canShow = [](const Picture &picture) { return !picture.image.isNull() || !picture.pdf.isEmpty(); };
+    if (!canShow(diff.pictureBefore) && !canShow(diff.pictureNow)) { // The lines say what it is
         diff.pictureBefore = diff.pictureNow = {};
     }
 }
@@ -926,7 +932,12 @@ bool isPicture(const QString &path)
 {
     static const QList<QByteArray> formats = QImageReader::supportedImageFormats();
     const QByteArray ending = QFileInfo(path).suffix().toLower().toLatin1();
-    return isDrawing(path) || (ending != "pdf" && formats.contains(ending));
+    return isDrawing(path) || isPdf(path) || formats.contains(ending);
+}
+
+bool isPdf(const QString &path)
+{
+    return path.endsWith(".pdf"_L1, Qt::CaseInsensitive);
 }
 
 bool isDrawing(const QString &path)

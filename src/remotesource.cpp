@@ -107,13 +107,17 @@ static QDataStream &operator>>(QDataStream &stream, Picture &picture)
 static QDataStream &operator<<(QDataStream &stream, const Diff &diff)
 {
     return stream << diff.pictureBefore << diff.pictureNow << diff.isPictureChanged << diff.lines << diff.before << diff.blocks << diff.page
-                  << diff.wrap << diff.error;
+                  << diff.wrap << diff.error << diff.pictureBefore.pdf << diff.pictureNow.pdf;
 }
 
 static QDataStream &operator>>(QDataStream &stream, Diff &diff)
 {
-    return stream >> diff.pictureBefore >> diff.pictureNow >> diff.isPictureChanged >> diff.lines >> diff.before >> diff.blocks >> diff.page
+    stream >> diff.pictureBefore >> diff.pictureNow >> diff.isPictureChanged >> diff.lines >> diff.before >> diff.blocks >> diff.page
                   >> diff.wrap >> diff.error;
+    if (!stream.atEnd()) { // An older one does not send them
+        stream >> diff.pictureBefore.pdf >> diff.pictureNow.pdf;
+    }
+    return stream;
 }
 
 static QDataStream &operator<<(QDataStream &stream, const ShownLines &lines)

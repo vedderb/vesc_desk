@@ -96,6 +96,10 @@ QScrollBar::handle:horizontal { min-width: 24px; }
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: transparent; border: none; width: 0px; height: 0px; }
 QAbstractScrollArea::corner { background: transparent; }
 
+QSlider::groove { background: @line; height: 4px; border-radius: 2px; }
+QSlider::sub-page { background: @accent; border-radius: 2px; }
+QSlider::handle { background: @title; width: 12px; margin: -4px 0; border-radius: 6px; }
+
 QSplitter::handle { background: @line; }
 QSplitter::handle:hover { background: @accent; }
 

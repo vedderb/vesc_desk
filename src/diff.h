@@ -74,11 +74,13 @@ struct Picture {
     QString format; // Such as "PNG"
     qint64 bytes = 0;
     bool isDrawing = false; // SVG, which has no pixels
+    QByteArray pdf = {}; // All of it when it is one, and then there is no image
 };
 
 QString inOneLine(const QString &path); // As it is in the line with the name of a file, as a name can have line breaks
 bool isPicture(const QString &path); // From its name
 bool isDrawing(const QString &path); // A picture that is also text
+bool isPdf(const QString &path); // Which is shown as a picture too
 
 struct Diff {
     Picture pictureBefore, pictureNow; // When one of them is there they are shown and not the lines

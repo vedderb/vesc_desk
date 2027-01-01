@@ -12,7 +12,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Network Svg Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Network Pdf Svg Widgets)
 
 # The commit and its date can change without a change of the files here, so they are looked up in each build
 add_custom_target(buildversion
@@ -67,7 +67,7 @@ add_library(core STATIC
     markdown/markdown.cpp markdown/markdown.h
     ${terminal}
     src/commands.h src/tab.h
-    src/pictureview.cpp src/pictureview.h src/placelabel.cpp src/placelabel.h
+    src/pdfpages.cpp src/pdfpages.h src/pictureview.cpp src/pictureview.h src/placelabel.cpp src/placelabel.h
     src/sidesplitter.cpp src/sidesplitter.h
     src/symbols.cpp src/symbols.h
     src/tabbar.cpp src/tabbar.h
@@ -123,7 +123,7 @@ add_library(core STATIC
 add_dependencies(core buildversion)
 set_source_files_properties(${CMAKE_BINARY_DIR}/version.cpp PROPERTIES SKIP_AUTOMOC ON)
 target_include_directories(core PUBLIC src)
-target_link_libraries(core PUBLIC Qt6::Network Qt6::Svg Qt6::Widgets)
+target_link_libraries(core PUBLIC Qt6::Network Qt6::Pdf Qt6::Svg Qt6::Widgets)
 if(WITH_TERMINAL)
     target_include_directories(core PUBLIC terminal/libvterm/include)
     target_compile_definitions(core PUBLIC HAS_TERMINAL)
@@ -182,7 +182,7 @@ if(BUILD_TESTING)
         list(APPEND tests programwindows)
     endif()
     foreach(test ${tests})
-        add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h)
+        add_executable(test_${test} tests/test_${test}.cpp tests/temprepo.h tests/testpdf.h)
         target_link_libraries(test_${test} PRIVATE core Qt6::Test)
         set(names ${test})
         if(test MATCHES "live|^log$|window") # They wait a lot, so their functions run at the same time

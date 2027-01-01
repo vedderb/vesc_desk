@@ -66,6 +66,9 @@ public:
     bool find(const QString &text, bool backward); // Goes on from the other end, and then in the other one
     void colorsChanged();
     void zoomChanged();
+    QString selectedText() const;
+    int top() const; // Where it is scrolled to: the line, or what PdfPages has
+    void setTop(int top);
     PageView *page() const { return mPage; } // Null until there was one
     void setPageFolder(const QString &folder) { mPageFolder = folder; } // Its pictures are relative to it
 
@@ -79,6 +82,7 @@ signals:
     void forwardPressed();
     void viewMoved();
     void linkClicked(const QUrl &url); // In the page
+    void pdfMoved();
     void moreWanted(const ShownLines &lines); // Around the changes
 
 private:
@@ -100,7 +104,7 @@ private:
     QList<ChangeBands::Band> pageBands() const;
     bool hasPage() const;
     void showPage(const Diff &diff);
-    void showPictures(const Diff &diff); // In place of the text
+    void showPictures(const Diff &diff, bool isNew); // In place of the text
     void renderPage();
     void markPage(); // What changed in it
     void followPage(bool isPage); // The page follows the text, or the other way round

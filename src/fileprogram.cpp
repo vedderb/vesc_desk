@@ -145,7 +145,8 @@ QString programEnding(const QString &file)
     const QString ending = name.mid(dot).toLower();
     auto found = shown.constFind(ending);
     if (found == shown.cend()) {
-        found = shown.insert(ending, languageOf(file) != Language::None || isPicture(file) || isMarkdown(file));
+        // A PDF keeps the button for its own program, which can also print it
+        found = shown.insert(ending, languageOf(file) != Language::None || (isPicture(file) && !isPdf(file)) || isMarkdown(file));
     }
     return *found ? QString() : ending;
 }

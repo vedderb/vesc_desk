@@ -18,9 +18,17 @@
     */
 
 #include "pictureview.h"
+#include "pdfpages.h"
 #include "theme.h"
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
 #include <QLocale>
 #include <QPainter>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QSignalBlocker>
+#include <QSlider>
 
 using namespace Qt::StringLiterals;
 
@@ -74,7 +82,7 @@ PictureView::PictureView(QWidget *parent) : QWidget(parent)
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
 }
 
-void PictureView::setPictures(const Diff &diff)
+void PictureView::setPictures(const Diff &diff, bool isNew)
 {
     const auto red = []() { return colors().removed; };
     const auto green = []() { return colors().added; };
@@ -92,7 +100,189 @@ void PictureView::setPictures(const Diff &diff)
     for (Side &side : mSides) { // The same behind both
         side.light = lightness(now.image.isNull() ? before.image : now.image);
     }
+    for (int i = 0; i < 2; i++) {
+        const QByteArray pdf = i < mSides.size() ? mSides[i].picture.pdf : QByteArray();
+        if (!mPages[i] && !pdf.isEmpty()) {
+            mPages[i] = makePages();
+        }
+        if (mPages[i]) {
+            mPages[i]->setPdf(pdf);
+            mPages[i]->setVisible(!pdf.isEmpty());
+            if (isNew) {
+                mPages[i]->setZoom(0);
+                mPages[i]->setTop(0);
+            }
+        }
+        if (!pdf.isEmpty()) {
+            mSides[i].pages = mPages[i];
+            mSides[i].about += u", "_s + (mPages[i]->count() == 1 ? tr("1 page") : tr("%1 pages").arg(mPages[i]->count()));
+        }
+    }
+    placePages();
+    updateBar();
     update();
+}
+
+// ---- PDF ----
+
+PdfPages *PictureView::makePages()
+{
+    if (!mBar) {
+        makeBar();
+    }
+    auto *pages = new PdfPages(this);
+    pages->setSelecting(mSelect->isChecked());
+    connect(pages, &PdfPages::zoomed, this, [this, pages]() { followPages(pages); });
+    connect(pages, &PdfPages::moved, this, [this, pages]() {
+        followPages(pages);
+        emit moved();
+    });
+    return pages;
+}
+
+void PictureView::makeBar()
+{
+    mBar = new QWidget(this);
+    auto *layout = new QHBoxLayout(mBar);
+    layout->setContentsMargins(0, 0, 0, 0);
+
+    auto *pan = new QPushButton(tr("Pan"));
+    pan->setToolTip(tr("Drag with the left button to move the pages.\nThe middle one always does that."));
+    mSelect = new QPushButton(tr("Select"));
+    mSelect->setToolTip(tr("Drag with the left button to select text,\nand copy it with Ctrl+C"));
+    for (QPushButton *button : {pan, mSelect}) {
+        button->setCheckable(true);
+        button->setAutoExclusive(true);
+        button->setFocusPolicy(Qt::NoFocus);
+        layout->addWidget(button);
+    }
+    pan->setChecked(true);
+    connect(mSelect, &QPushButton::toggled, this, [this](bool selecting) {
+        for (PdfPages *pages : mPages) {
+            if (pages) {
+                pages->setSelecting(selecting);
+            }
+        }
+    });
+
+    layout->addSpacing(12);
+    mZoom = new QSlider(Qt::Horizontal);
+    mZoom->setRange(PdfPages::leastZoom, PdfPages::mostZoom);
+    mZoom->setFixedWidth(160);
+    mZoom->setFocusPolicy(Qt::NoFocus);
+    mZoom->setToolTip(tr("Zoom (Ctrl+Scroll)"));
+    layout->addWidget(mZoom);
+    connect(mZoom, &QSlider::valueChanged, this, [this](int zoom) { mSides.last().pages->setZoom(zoom); });
+    auto *fit = new QPushButton(tr("Fit Width"));
+    fit->setToolTip(tr("Show the pages as wide as there is room"));
+    fit->setFocusPolicy(Qt::NoFocus);
+    layout->addWidget(fit);
+    connect(fit, &QPushButton::clicked, this, [this]() { mZoom->setValue(0); });
+
+    layout->addStretch();
+    mPage = new QLineEdit;
+    mPage->setFixedWidth(fontMetrics().horizontalAdvance(u"00000"_s) + 16);
+    mPage->setAlignment(Qt::AlignRight);
+    mPage->setFocusPolicy(Qt::ClickFocus);
+    mPage->setToolTip(tr("Write a number and press Enter to go to that page"));
+    mPageCount = new QLabel;
+    layout->addWidget(new QLabel(tr("Page")));
+    layout->addWidget(mPage);
+    layout->addWidget(mPageCount);
+    connect(mPage, &QLineEdit::returnPressed, this, [this]() {
+        if (const int page = mPage->text().toInt(); page > 0) {
+            setTop((std::min(page, mSides.last().pages->count()) - 1) * 1000);
+            emit moved();
+        }
+        updateBar();
+    });
+}
+
+void PictureView::updateBar()
+{
+    if (!mBar) {
+        return;
+    }
+    mBar->setVisible(isPdf());
+    if (isPdf()) {
+        const PdfPages *pages = mSides.last().pages;
+        const QSignalBlocker zoom(mZoom);
+        mZoom->setValue(pages->zoom());
+        mPage->setText(QString::number(pages->top() / 1000 + 1));
+        mPageCount->setText(tr("of %1").arg(pages->count()));
+    }
+}
+
+void PictureView::followPages(const PdfPages *pages)
+{
+    for (const Side &side : std::as_const(mSides)) {
+        if (side.pages && side.pages != pages) {
+            side.pages->follow(pages);
+        }
+    }
+    updateBar();
+}
+
+bool PictureView::isPdf() const
+{
+    return !mSides.isEmpty() && mSides.last().pages;
+}
+
+int PictureView::top() const
+{
+    return mSides.last().pages->top();
+}
+
+void PictureView::setTop(int top)
+{
+    mSides.last().pages->setTop(top);
+    followPages(mSides.last().pages);
+}
+
+bool PictureView::find(const QString &text, bool backward)
+{
+    for (qsizetype i = mSides.size() - 1; i >= 0; i--) { // First in what is there now
+        if (mSides[i].pages && mSides[i].pages->find(text, backward)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString PictureView::selectedText() const
+{
+    for (const Side &side : mSides) {
+        if (side.pages && !side.pages->selectedText().isEmpty()) {
+            return side.pages->selectedText();
+        }
+    }
+    return QString();
+}
+
+// ---- Drawing ----
+
+QRect PictureView::sideRect(int index) const
+{
+    const int count = int(mSides.size()), width = (this->width() - margin * (count + 1)) / count;
+    const int top = isPdf() ? margin + mBar->sizeHint().height() + margin : margin;
+    return {margin + index * (width + margin), top, width, height() - top - margin};
+}
+
+void PictureView::placePages()
+{
+    if (isPdf()) {
+        mBar->setGeometry(margin, margin, width() - 2 * margin, mBar->sizeHint().height());
+    }
+    for (int i = 0; i < mSides.size(); i++) {
+        if (mSides[i].pages) {
+            mSides[i].pages->setGeometry(sideRect(i).adjusted(0, fontMetrics().height() + 12, 0, 0));
+        }
+    }
+}
+
+void PictureView::resizeEvent(QResizeEvent *)
+{
+    placePages();
 }
 
 double PictureView::scaleFor(const QSize &room) const
@@ -123,11 +313,11 @@ void PictureView::paintEvent(QPaintEvent *)
         return;
     }
     const int titleHeight = fontMetrics().height() + 12;
-    const QSize room((width() - margin * (count + 1)) / count, height() - 2 * margin - titleHeight);
+    const QSize room = sideRect(0).size() - QSize(0, titleHeight);
     if (room.width() > 0 && room.height() > 0) {
         const double scale = scaleFor(room);
         for (int i = 0; i < count; i++) {
-            drawSide(painter, mSides[i], QRect(margin + i * (room.width() + margin), margin, room.width(), room.height() + titleHeight), scale);
+            drawSide(painter, mSides[i], sideRect(i), scale);
         }
     }
 }
@@ -147,6 +337,9 @@ void PictureView::drawSide(QPainter &painter, Side &side, const QRect &rect, dou
     painter.drawText(beside, Qt::AlignLeft | Qt::AlignTop, fontMetrics().elidedText(side.about, Qt::ElideRight, beside.width()));
     painter.fillRect(rect.left(), rect.top() + metrics.height() + 3, rect.width(), 2, side.color());
 
+    if (side.pages) {
+        return;
+    }
     const QRect below = rect.adjusted(0, metrics.height() + 12, 0, 0);
     if (side.picture.image.isNull()) {
         painter.drawText(below, Qt::AlignCenter, tr("This picture can not be shown"));

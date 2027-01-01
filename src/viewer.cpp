@@ -83,6 +83,10 @@ Viewer::Viewer(QWidget *parent) : QWidget(parent)
     connect(mPanes, &DiffPanes::backPressed, this, &Viewer::goBack);
     connect(mPanes, &DiffPanes::forwardPressed, this, &Viewer::goForward);
     connect(mPanes, &DiffPanes::userMoved, this, &Viewer::userMoved);
+    connect(mPanes, &DiffPanes::pdfMoved, this, [this]() {
+        emit userMoved();
+        emit sessionChanged();
+    });
     connect(mPanes, &DiffPanes::moreWanted, this, &Viewer::showMore);
     connect(mPanes, &DiffPanes::commentWanted, this, &Viewer::startComment);
     connect(mPanes, &DiffPanes::viewMoved, this, [this]() {
@@ -272,7 +276,7 @@ Location Viewer::current() const
 {
     Location location = mCurrent >= 0 ? mTabs[mCurrent].location : Location();
     if (location.repo && mTargetInView == mTarget) {
-        location.top = mView->topLine();
+        location.top = mPanes->top();
     }
     return location;
 }
@@ -335,8 +339,8 @@ void Viewer::takeOver(const Session &session)
         if (now.more != before.more) {
             startDiff();
         }
-        if (mTargetInView == mTarget && now.top >= 0 && now.top != mView->topLine()) {
-            mView->setTopLine(now.top);
+        if (mTargetInView == mTarget && now.top >= 0 && now.top != mPanes->top()) {
+            mPanes->setTop(now.top);
         }
     }
 }
@@ -344,7 +348,7 @@ void Viewer::takeOver(const Session &session)
 void Viewer::saveTop()
 {
     if (mCurrent >= 0 && mTargetInView == mTarget) {
-        const int top = mView->topLine();
+        const int top = mPanes->top();
         mTabs[mCurrent].location.top = top;
         if (mHistoryIndex >= 0 && mHistory[mHistoryIndex].isSamePlace(mTabs[mCurrent].location)) {
             mHistory[mHistoryIndex].top = top;
@@ -668,7 +672,7 @@ void Viewer::updateSymbols()
 
 void Viewer::startFind()
 {
-    mFind->open(selectedView()->selectedText());
+    mFind->open(mPanes->selectedText());
 }
 
 void Viewer::scrollToChange(const QString &path)
@@ -938,7 +942,7 @@ void Viewer::diffDone(int target, const Diff &diff)
         } else if (!mScrollToFile.isEmpty()) {
             mView->showLine(location.path.isEmpty() ? mView->findFile(mScrollToFile) : -1);
         } else if (isNew && location.top >= 0) {
-            mView->setTopLine(location.top);
+            mPanes->setTop(location.top);
         } else if (isNew) {
             mView->showLine(mView->firstMarked());
         } else if (mScrollToChange && line >= 0) {

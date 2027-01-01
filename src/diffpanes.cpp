@@ -200,7 +200,7 @@ void DiffPanes::clearDiff(const QString &message)
     mNow->clearDiff(message);
     mMap->setDiff({});
     showPage({});
-    showPictures({});
+    showPictures({}, true);
     updateScrollBars();
 }
 
@@ -290,7 +290,7 @@ int DiffPanes::show(const Diff &diff, bool isNew)
     alignRows();
     mBefore->horizontalScrollBar()->setValue(mNow->horizontalScrollBar()->value());
     mMap->setDiff(diff);
-    showPictures(diff);
+    showPictures(diff, isNew);
     if (moreLine >= 0) {
         keepPlace(moreRow);
     }
@@ -299,6 +299,9 @@ int DiffPanes::show(const Diff &diff, bool isNew)
 
 bool DiffPanes::find(const QString &text, bool backward)
 {
+    if (mPictures && mPictures->isPdf()) {
+        return mPictures->find(text, backward);
+    }
     DiffView *first = active(), *second = first == mNow ? mBefore : mNow;
     return (!first->isHidden() && findAround(first, text, backward)) || (!second->isHidden() && findAround(second, text, backward));
 }
@@ -312,17 +315,37 @@ void DiffPanes::colorsChanged()
     zoomChanged();
 }
 
-void DiffPanes::showPictures(const Diff &diff)
+QString DiffPanes::selectedText() const
+{
+    return mPictures && mPictures->isPdf() ? mPictures->selectedText() : active()->selectedText();
+}
+
+int DiffPanes::top() const
+{
+    return mPictures && mPictures->isPdf() ? mPictures->top() : mNow->topLine();
+}
+
+void DiffPanes::setTop(int top)
+{
+    if (mPictures && mPictures->isPdf()) {
+        mPictures->setTop(top);
+    } else {
+        mNow->setTopLine(top);
+    }
+}
+
+void DiffPanes::showPictures(const Diff &diff, bool isNew)
 {
     const bool isShown = diff.pictureBefore.isThere || diff.pictureNow.isThere;
     if (isShown && !mPictures) {
         mPictures = new PictureView;
+        connect(mPictures, &PictureView::moved, this, &DiffPanes::pdfMoved);
         static_cast<QBoxLayout *>(layout())->addWidget(mPictures, 1);
     }
     mNow->setVisible(!isShown);
     if (mPictures) {
         mPictures->setVisible(isShown);
-        mPictures->setPictures(diff);
+        mPictures->setPictures(diff, isNew);
     }
     if (isShown) {
         mMap->hide();

@@ -24,18 +24,33 @@
 #include <QPixmap>
 #include <QWidget>
 
+class PdfPages;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QSlider;
+
 // A picture as it was before at the left, in red, and as it is now at the right, in green. Both have the same scale, so that one
-// that got larger is larger. When there is only one it has all of the room.
+// that got larger is larger. When there is only one it has all of the room. A PDF has all of its pages, and both sides scroll together.
 class PictureView : public QWidget
 {
     Q_OBJECT
 
 public:
     explicit PictureView(QWidget *parent = nullptr);
-    void setPictures(const Diff &diff);
+    void setPictures(const Diff &diff, bool isNew); // Or else it is the same file after a change
+    bool isPdf() const;
+    int top() const; // Of a PDF, as in PdfPages
+    void setTop(int top);
+    bool find(const QString &text, bool backward);
+    QString selectedText() const;
+
+signals:
+    void moved(); // The user scrolled in a PDF
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     struct Side {
@@ -44,11 +59,24 @@ private:
         QColor (*color)(); // Of the title, as the colors can change
         int light = 128; // How light it is, from 0 to 255, to have something behind it on which it can be seen
         QPixmap shown = {}; // In the size that it has now
+        PdfPages *pages = nullptr; // In place of it
     };
+    QRect sideRect(int index) const;
+    PdfPages *makePages();
+    void makeBar();
+    void updateBar();
+    void followPages(const PdfPages *pages);
+    void placePages();
     double scaleFor(const QSize &room) const;
     void drawSide(QPainter &painter, Side &side, const QRect &rect, double scale);
 
     QList<Side> mSides;
+    PdfPages *mPages[2] = {}; // Made when they are needed, as the row with the buttons for them
+    QWidget *mBar = nullptr;
+    QPushButton *mSelect = nullptr;
+    QSlider *mZoom = nullptr;
+    QLineEdit *mPage = nullptr;
+    QLabel *mPageCount = nullptr;
 };
 
 #endif // PICTUREVIEW_H

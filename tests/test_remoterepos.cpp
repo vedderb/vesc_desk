@@ -23,12 +23,14 @@
 #include "config.h"
 #include "diffview.h"
 #include "mainwindow.h"
+#include "pdfpages.h"
 #include "remotesource.h"
 #include "remotetab.h"
 #include "searchdialog.h"
 #include "sharedtab.h"
 #include "tabbar.h"
 #include "temprepo.h"
+#include "testpdf.h"
 #include "terminal.h"
 #include "terminalpanel.h"
 #include "twowindows.h"
@@ -284,6 +286,19 @@ private slots:
         QTRY_VERIFY(!search.rows().isEmpty());
         QCOMPARE(search.rows()[0].hit.file, u"src/long.cpp"_s);
         QCOMPARE(search.rows()[0].hit.line, 2999);
+    }
+
+    void pdf()
+    {
+        const qsizetype count = files(here()).size();
+        mFirst->write(u"new.pdf"_s, makePdf(2, Qt::blue, u"Word"_s));
+        QTRY_COMPARE(files(there()).size(), count + 1);
+        open(there(), u"new.pdf"_s);
+        QTRY_VERIFY(there()->findChild<PdfPages *>());
+        QTRY_COMPARE(there()->findChild<PdfPages *>()->count(), 2);
+        QVERIFY(QFile::remove(mFirst->path + u"/new.pdf"_s));
+        QTRY_COMPARE(files(there()).size(), count);
+        there()->viewer()->closeTab();
     }
 
     // Keys do not wait for a large answer, and nothing is lost with the connection
