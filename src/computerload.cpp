@@ -23,7 +23,9 @@
 #include <QDir>
 #include <QFile>
 #include <QPainter>
+#include <QSet>
 #ifdef Q_OS_LINUX
+#include <sys/statvfs.h>
 #include <unistd.h>
 #endif
 
@@ -70,7 +72,42 @@ qint64 memoryIn(const QByteArray &meminfo, const QByteArray &name)
     return 0;
 }
 
+QList<LoadDetails::Disk> readDisks()
+{
+    QList<LoadDetails::Disk> disks;
+#ifdef Q_OS_LINUX
+    for (const QString &place : diskPlaces(contents(u"/proc/self/mounts"_s))) {
+        struct statvfs about;
+        if (statvfs(QFile::encodeName(place).constData(), &about) == 0 && about.f_blocks > 0) {
+            disks.append({place, qint64(about.f_blocks * about.f_frsize), qint64(about.f_bavail * about.f_frsize)});
+        }
+    }
+#endif
+    return disks;
+}
+
 } // namespace
+
+// Not those in the network, as asking about one waits forever when it is not there
+QStringList diskPlaces(const QByteArray &mounts)
+{
+    QStringList places;
+    QSet<QByteArray> devices;
+    for (const QByteArray &line : mounts.split('\n')) {
+        const QList<QByteArray> words = line.split(' ');
+        if (words.size() < 2) {
+            continue;
+        }
+        const QByteArray &device = words[0];
+        QByteArray place = words[1];
+        const bool isDisk = place == "/" || (device.startsWith("/dev/") && !device.startsWith("/dev/loop") && !place.startsWith("/boot"));
+        if (isDisk && !devices.contains(device)) {
+            devices.insert(device);
+            places.append(QFile::decodeName(place.replace("\\040", " ")));
+        }
+    }
+    return places;
+}
 
 ComputerLoad LoadMeter::read()
 {
@@ -98,7 +135,8 @@ std::optional<LoadDetails> DetailsMeter::read()
             processes.insert(id, contents(u"/proc/%1/stat"_s.arg(id)));
         }
     }
-    const LoadDetails details = take(contents(u"/proc/stat"_s), contents(u"/proc/meminfo"_s), processes);
+    LoadDetails details = take(contents(u"/proc/stat"_s), contents(u"/proc/meminfo"_s), processes);
+    details.disks = readDisks();
     const bool isGood = mSince.isValid() && mSince.elapsed() < longestMs;
     mSince.start();
     return isGood ? std::optional(details) : std::nullopt;
@@ -164,6 +202,10 @@ QDataStream &operator<<(QDataStream &stream, const LoadDetails &details)
     for (const LoadDetails::Program &program : details.programs) {
         stream << program.name << program.count << program.processor << program.memory;
     }
+    stream << qint32(details.disks.size());
+    for (const LoadDetails::Disk &disk : details.disks) {
+        stream << disk.place << disk.size << disk.free;
+    }
     return stream;
 }
 
@@ -175,6 +217,15 @@ QDataStream &operator>>(QDataStream &stream, LoadDetails &details)
         LoadDetails::Program program;
         stream >> program.name >> program.count >> program.processor >> program.memory;
         details.programs.append(program);
+    }
+    count = 0;
+    if (!stream.atEnd()) { // An older one does not tell them
+        stream >> count;
+    }
+    for (qint32 i = 0; i < count && stream.status() == QDataStream::Ok; i++) {
+        LoadDetails::Disk disk;
+        stream >> disk.place >> disk.size >> disk.free;
+        details.disks.append(disk);
     }
     return stream;
 }

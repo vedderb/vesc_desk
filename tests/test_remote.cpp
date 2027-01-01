@@ -431,6 +431,18 @@ private slots:
         QCOMPARE(details.programs[1].name, u"make (all) x"_s);
         QCOMPARE(details.programs[0].memory, 20 * details.programs[1].memory);
 
+        // The disks, and what an older one sends, which ends before them
+        QCOMPARE(diskPlaces("/dev/mapper/a / ext4 rw 0 0\n/dev/loop1 /snap/x squashfs ro 0 0\n/dev/mapper/a /var/b ext4 ro 0 0\n"
+                            "tmpfs /tmp tmpfs rw 0 0\nhost:/x /net nfs rw 0 0\n/dev/sda1 /boot/efi vfat rw 0 0\n/dev/sdb1 /media/my\\040disk ext4 rw 0 0\n\n"),
+                 QStringList({u"/"_s, u"/media/my disk"_s}));
+        LoadDetails sent = details, got;
+        sent.disks.append({u"/"_s, 2000, 500});
+        const QByteArray bytes = packMessage(sent);
+        QVERIFY(readMessage(bytes, got) && got.programs.size() == 2 && got.disks.size() == 1);
+        QCOMPARE(got.disks[0].free, 500);
+        LoadDetails old;
+        QVERIFY(readMessage(packMessage(details).chopped(qsizetype(sizeof(qint32))), old) && old.programs.size() == 2 && old.disks.isEmpty());
+
 #ifndef Q_OS_LINUX
         QSKIP("The load of the computer is only known on Linux");
 #endif
@@ -450,6 +462,7 @@ private slots:
         };
         QVERIFY2(text().contains("Processor: "_L1) && text().contains("iB of "_L1), qPrintable(text()));
         QTRY_VERIFY2(text().contains("Programs"_L1) && text().count("iB"_L1) > 6, qPrintable(text()));
+        QVERIFY2(text().contains("Free on /: "_L1), qPrintable(text()));
         const QString before = text();
         QTRY_VERIFY(text() != before);
         delete panel;

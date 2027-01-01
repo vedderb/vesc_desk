@@ -386,7 +386,8 @@ nothing asks you for a password. Remove one with a right-click.
   finish it in the other. Files and pictures that you add on the other computer are copied to the work computer, 32 MB for each
   message, and are removed there when VESC Desk is closed or restarted.
 - **The two bars on its tab** are the processor and the memory of the work computer, and a bar is yellow from 90 %. Click
-  them for the last minutes, each core and the programs that take the most, which is updated while it is open.
+  them for the last minutes, each core, the free space on its disks and the programs that take the most, which is updated while it is
+  open. Disks in the network are not there.
 - **With a key it just connects.** Otherwise SSH asks for your password in the tab. VESC Desk does not keep it.
 - **It is the same terminal in both windows**, and everything runs on the work computer. A terminal can only have one size, which is
   that of the window you typed in last. In the other one there is empty space beside it, or a part of it can not be seen.

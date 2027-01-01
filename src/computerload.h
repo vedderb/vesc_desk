@@ -44,13 +44,21 @@ struct LoadDetails {
         double processor = 0; // Percent of all cores together
         qint64 memory = 0;
     };
+    struct Disk {
+        QString place; // Where it is mounted
+        qint64 size = 0;
+        qint64 free = 0; // For a user
+    };
     QList<qint32> cores; // Percent
     qint64 swap = 0;
     qint64 allSwap = 0;
     QList<Program> programs; // Those that take the most of the processor or of the memory
+    QList<Disk> disks;
 };
 QDataStream &operator<<(QDataStream &stream, const LoadDetails &details);
 QDataStream &operator>>(QDataStream &stream, LoadDetails &details);
+
+QStringList diskPlaces(const QByteArray &mounts); // Of the disks in /proc/self/mounts, each one once
 
 struct LoadTimes { // Since the computer was started
     quint64 busy = 0;

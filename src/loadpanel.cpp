@@ -152,16 +152,19 @@ LoadPanel::LoadPanel(const QString &computer, QWidget *parent) : PopupFrame(pare
     mMemoryGraph->setToolTip(tr("In the last %1 minutes. What is only kept to be faster does not count.").arg(loadHistoryMs / 60000));
     mSwap = makeLabel("hint");
     mSwap->setToolTip(tr("Memory that was moved to the disk to make room"));
+    mDisks = makeLabel();
+    mDisks->setToolTip(tr("Free space on each disk of that computer, but not on those in the network"));
     mHint = makeLabel("hint");
     mHint->setWordWrap(true);
     mHint->setText(tr("Asks for more…"));
     auto *title = makeLabel("menuGroup");
     title->setText(computer);
-    for (QWidget *widget : std::initializer_list<QWidget *>{title, mProcessor, mProcessorGraph, mCores, mMemory, mMemoryGraph, mSwap, mHint}) {
+    for (QWidget *widget : std::initializer_list<QWidget *>{title, mProcessor, mProcessorGraph, mCores, mMemory, mMemoryGraph, mSwap, mDisks, mHint}) {
         column->addWidget(widget);
     }
     mCores->hide();
     mSwap->hide();
+    mDisks->hide();
 
     mTable = new QWidget;
     mTable->hide();
@@ -214,6 +217,12 @@ void LoadPanel::setDetails(const LoadDetails &details)
     mCores->setVisible(!details.cores.isEmpty());
     mSwap->setText(tr("Swap: %1 of %2").arg(sizeText(details.swap), sizeText(details.allSwap)));
     mSwap->setVisible(details.allSwap > 0);
+    QStringList disks;
+    for (const LoadDetails::Disk &disk : details.disks) {
+        disks.append(tr("Free on %1: %2 of %3").arg(visibleText(disk.place), sizeText(disk.free), sizeText(disk.size)));
+    }
+    mDisks->setText(disks.join(u'\n'));
+    mDisks->setVisible(!disks.isEmpty());
     mHint->hide();
     mTable->show();
     showPrograms();

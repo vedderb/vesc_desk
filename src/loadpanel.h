@@ -81,7 +81,7 @@ private:
     static constexpr int rows = 8;
     void showPrograms();
 
-    QLabel *mProcessor, *mMemory, *mSwap, *mHint;
+    QLabel *mProcessor, *mMemory, *mSwap, *mDisks, *mHint;
     LoadGraph *mProcessorGraph, *mMemoryGraph;
     CoreBars *mCores;
     QWidget *mTable;
