@@ -331,7 +331,8 @@ at the other place. Drag the line beside it to divide the width. When it is drag
 - **Its questions** have buttons, with the change or the command that they are about. VESC Desk never answers for you. The button
   with the mode, such as **Manual**, has what it does without asking, and Claude Code starts with the mode in its settings.
 - **Paste or drop** pictures and files to send them along. `/` lists the commands. Enter sends, and what you write while it works
-  is sent when it is done. Esc stops it. While the panel is hidden the button **Chat** tells when it asks you something.
+  is read after the step that runs, so that you can correct it on the way. Commands with `/` wait until it is done. Esc stops it.
+  While the panel is hidden the button **Chat** tells when it asks you something.
 - **What you look at** is known to it when it needs that, so "why is this so slow?" works for the lines that you selected.
 - **Earlier conversations** in the same folder are listed in a new chat, also those from the terminal. Do not go on with one that is
   still open somewhere else. The × and **Delete All** delete them for good, also for Claude in a terminal, but not those that are

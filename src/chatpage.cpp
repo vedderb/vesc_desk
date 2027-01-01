@@ -341,7 +341,7 @@ void ChatPage::makeInput()
     mStop->setToolTip(tr("Stop what it does now (Esc)"));
     mStop->setFocusPolicy(Qt::NoFocus);
     mSend = new QPushButton(tr("Send"));
-    mSend->setToolTip(tr("Send it (Enter). Shift+Enter makes a new line."));
+    mSend->setToolTip(tr("Send it (Enter). Shift+Enter makes a new line.\nWhile Claude works it is read after the step that runs."));
     mSend->setFocusPolicy(Qt::NoFocus);
     setStyleProperty(mSend, "primary", true);
 
@@ -556,7 +556,7 @@ void ChatPage::updateWaiting()
 {
     clear(mWaiting);
     for (const ChatMessage &message : mChat->waiting()) {
-        mWaiting->addWidget(plainLabel(tr("Waits to be sent: %1").arg(message.text.isEmpty() ? tr("pictures or files") : message.text), "hint"));
+        mWaiting->addWidget(plainLabel(tr("Not read yet: %1").arg(message.text.isEmpty() ? tr("pictures or files") : message.text), "hint"));
     }
 }
 
@@ -595,7 +595,6 @@ void ChatPage::updateState()
     ChatMessage message = mDraft;
     message.text = mInput->toPlainText();
     mSend->setEnabled(!message.isEmpty() && (state == AgentChat::Idle || isWorking));
-    mSend->setText(isWorking ? tr("Send After") : tr("Send"));
     mContext->setVisible(mChat->contextUsed() >= 0.01);
     mContext->setText(tr("%1 % full").arg(qRound(mChat->contextUsed() * 100)));
 }

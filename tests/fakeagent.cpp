@@ -180,6 +180,26 @@ static QString prompt(const QString &text, const QJsonArray &blocks)
         };
         update({{u"entries"_s, QJsonArray{task("Read the code", "completed"), task("Stop at 100 degrees", "in_progress"), task("Test it", "pending")}}}, u"plan"_s);
         say(u"The kettle heats without looking at the temperature. I would stop it at 100 °C in `heat()` and then test it."_s, u"plan"_s);
+    } else if (text == "steps"_L1 || text == "essay"_L1) { // What comes meanwhile is read after the step or the text, unless it is stopped
+        const bool isStep = text == "steps"_L1;
+        const QString id = u"s%1"_s.arg(++lastId);
+        isStep ? update(step(id, u"sleep 5"_s, u"execute"_s, u"in_progress"_s), u"tool_call"_s) : say(u"About kettles"_s, u"e1"_s);
+        QStringList got;
+        while (got.size() < 2) {
+            const QJsonObject message = read();
+            if (message.value("method"_L1).toString() == "session/cancel"_L1) {
+                return u"cancelled"_s;
+            } else if (message.value("method"_L1).toString() == "_session/steering"_L1) {
+                got.append(message["params"_L1]["prompt"_L1][0]["text"_L1].toString());
+                send({{u"id"_s, message.value("id"_L1)}, {u"result"_s, QJsonObject{{u"outcome"_s, u"injected"_s}}}});
+            }
+        }
+        if (isStep) {
+            update({{u"toolCallId"_s, id}, {u"status"_s, u"completed"_s}}, u"tool_call_update"_s);
+        } else {
+            say(u" and tea"_s, u"e1"_s);
+        }
+        say(u"Read: "_s + got.join(u" + "_s), u"e2"_s);
     } else if (text == "end"_L1) {
         std::cerr << "Something went wrong" << std::endl;
         std::exit(3);
@@ -218,7 +238,8 @@ int main(int argc, char *argv[])
         } else if (method == "initialize"_L1) {
             const QJsonObject sessions{{u"list"_s, QJsonObject()}, {u"close"_s, QJsonObject()}, {u"delete"_s, QJsonObject()}, {u"systemPrompt"_s, QJsonObject()}};
             result = {{u"protocolVersion"_s, own.exists(u"other"_s) ? 2 : 1}, {u"agentCapabilities"_s, QJsonObject{{u"loadSession"_s, true},
-                {u"promptCapabilities"_s, QJsonObject{{u"image"_s, true}}}, {u"sessionCapabilities"_s, sessions}}}};
+                {u"promptCapabilities"_s, QJsonObject{{u"image"_s, true}}}, {u"sessionCapabilities"_s, sessions}}},
+                {u"_meta"_s, QJsonObject{{u"steering"_s, QJsonObject{{u"supported"_s, true}}}}}};
         } else if (method.startsWith("session/new"_L1) || method == "session/load"_L1) {
             const bool isWrong = method == "session/load"_L1 && params.value("sessionId"_L1).toString() != session;
             if (params.value("sessionId"_L1).toString() == "half"_L1) { // It fails in the middle
@@ -258,6 +279,8 @@ int main(int argc, char *argv[])
                 }
             }
             result = {{u"sessions"_s, sessions}};
+        } else if (method == "_session/steering"_L1) { // It works on nothing when it is here
+            result = {{u"outcome"_s, u"promptRequired"_s}};
         } else if (method == "session/delete"_L1) {
             QFile deleted(own.filePath(u"deleted-"_s + params.value("sessionId"_L1).toString())); // For the others that run too
             (void)deleted.open(QIODevice::WriteOnly);

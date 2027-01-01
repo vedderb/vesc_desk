@@ -264,6 +264,63 @@ private slots:
         QTRY_COMPARE(chat.state(), AgentChat::Idle);
     }
 
+    // What is written while it works is read after the step or the text that it is at
+    void writeWhileItWorks()
+    {
+        AgentChat chat(u"claude"_s, mDir.path(), u"tab"_s);
+        chat.start();
+        QTRY_COMPARE(chat.state(), AgentChat::Idle);
+        const auto texts = [&]() {
+            QStringList all;
+            for (const AgentChat::Entry &entry : chat.entries()) {
+                all.append(entry.text);
+            }
+            return all;
+        };
+        QStringList expected;
+        for (const auto &[start, first] : {std::pair(u"steps"_s, u"sleep 5"_s), std::pair(u"essay"_s, u"About kettles and tea"_s)}) {
+            expected.append({start, first, u"one"_s, u"two"_s, u"Read: one + two"_s});
+            chat.send({start});
+            QTRY_VERIFY(first.startsWith(chat.entries().last().text) && chat.entries().last().text.size() > 5);
+            chat.send({u"one"_s});
+            QTest::qWait(50);
+            QCOMPARE(chat.waiting().size(), 1);
+            chat.send({u"two"_s});
+            QTRY_COMPARE(chat.state(), AgentChat::Idle);
+            QCOMPARE(texts(), expected);
+            QVERIFY(chat.waiting().isEmpty());
+        }
+
+        // It forgets what it did not read when it is stopped, so that is sent again
+        chat.send({u"steps"_s});
+        QTRY_COMPARE(chat.entries().last().kind, AgentChat::Entry::Step);
+        chat.send({u"one"_s});
+        QTest::qWait(50);
+        chat.stop();
+        QTRY_COMPARE(lastText(chat), u"Got: one"_s);
+        expected.append({u"steps"_s, u"sleep 5"_s, u"Stopped"_s, u"one"_s, u"Got: one"_s});
+        QCOMPARE(texts(), expected);
+
+        // It was done when this came
+        QTRY_COMPARE(chat.state(), AgentChat::Idle);
+        chat.send({u"first"_s});
+        chat.send({u"second"_s});
+        QTRY_COMPARE(lastText(chat), u"Got: second"_s);
+        QTRY_COMPARE(chat.state(), AgentChat::Idle);
+        expected.append({u"first"_s, u"Got: first"_s, u"second"_s, u"Got: second"_s});
+        QCOMPARE(texts(), expected);
+
+        // Commands are for when it is done
+        chat.send({u"steps"_s});
+        QTRY_COMPARE(chat.entries().last().kind, AgentChat::Entry::Step);
+        chat.send({u"/compact"_s});
+        chat.send({u"one"_s});
+        chat.send({u"two"_s});
+        QTRY_COMPARE(lastText(chat), u"Got: /compact"_s);
+        expected.append({u"steps"_s, u"sleep 5"_s, u"one"_s, u"two"_s, u"Read: one + two"_s, u"/compact"_s, u"Got: /compact"_s});
+        QCOMPARE(texts(), expected);
+    }
+
     // What an agent can also do at other times than one expects
     void strangeOrder()
     {

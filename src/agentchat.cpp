@@ -101,6 +101,32 @@ QJsonObject blockOf(const QString &path)
     return block;
 }
 
+QJsonArray blocksOf(const ChatMessage &message)
+{
+    QJsonArray blocks;
+    if (!message.text.trimmed().isEmpty()) {
+        blocks.append(QJsonObject{{u"type"_s, u"text"_s}, {u"text"_s, message.text.trimmed()}});
+    }
+    for (const ChatMessage::Picture &picture : message.pictures) {
+        blocks.append(blockOf(picture));
+    }
+    for (const QString &file : message.files) {
+        blocks.append(blockOf(file));
+    }
+    return blocks;
+}
+
+AgentChat::Entry entryOf(const ChatMessage &message)
+{
+    AgentChat::Entry entry{AgentChat::Entry::User};
+    entry.text = message.text.trimmed();
+    entry.files = message.files;
+    for (const ChatMessage::Picture &picture : message.pictures) {
+        entry.pictures.append(thumbnail(picture.image));
+    }
+    return entry;
+}
+
 // Those of a form are oneOf with a const and a title, or only an enum
 QList<AgentChat::Choice> choicesIn(const QJsonObject &schema)
 {
@@ -255,6 +281,7 @@ void AgentChat::start()
         mCanClose = sessions.value("close"_L1).isObject();
         mCanDelete = sessions.value("delete"_L1).isObject();
         mTakesGuide = sessions.value("systemPrompt"_L1).isObject();
+        mCanPassOn = result.value("_meta"_L1)["steering"_L1]["supported"_L1].toBool();
         mTakesPictures = can.value("promptCapabilities"_L1)["image"_L1].toBool();
         openSession();
     });
@@ -394,35 +421,69 @@ void AgentChat::send(const ChatMessage &message)
         sendNow(message);
     } else {
         mWaiting.append(message);
+        mWaiting.last().number = ++mLastNumber;
+        emit waitingChanged();
+        if (mCanPassOn && !mStopping && !message.text.trimmed().startsWith(u'/')) { // Commands are for when it is done
+            passOn(mWaiting.last());
+        }
+    }
+}
+
+// The agent reads it after the step that it is at. It does not say when, and forgets the message when it is stopped before that.
+// So it stays in mWaiting until something comes that was written after it was read, and is sent in the normal way if that never comes.
+void AgentChat::passOn(const ChatMessage &message)
+{
+    mStepEnded = false;
+    const bool isWriting = mEntries.last().kind == Entry::Agent || mEntries.last().kind == Entry::Thought;
+    mAnswer = isWriting ? mEntries.last().id : QString();
+    const QJsonObject meta{{u"steering"_s, QJsonObject{{u"idleBehavior"_s, u"promptRequired"_s}}}}; // Not taken when it just got done
+    mRpc.call(u"_session/steering"_s, {{u"sessionId"_s, mSession}, {u"prompt"_s, blocksOf(message)}, {u"_meta"_s, meta}},
+              [this, number = message.number, turn = mTurn](const QJsonObject &result, const QJsonObject &) {
+        for (ChatMessage &waiting : mWaiting) {
+            if (waiting.number == number && result.value("outcome"_L1).toString() == "injected"_L1) {
+                waiting.turn = turn;
+            }
+        }
+    });
+}
+
+bool AgentChat::isReading(const QString &answer) const
+{
+    const bool isAtStep = std::any_of(mEntries.cbegin(), mEntries.cend(), [](const Entry &entry) { return entry.kind == Entry::Step && !entry.isDone(); });
+    return !isAtStep && (mStepEnded || (!answer.isEmpty() && !mAnswer.isEmpty() && answer != mAnswer));
+}
+
+void AgentChat::showRead()
+{
+    QList<ChatMessage> left;
+    for (const ChatMessage &message : std::as_const(mWaiting)) {
+        if (message.turn == mTurn) {
+            add(entryOf(message));
+        } else {
+            left.append(message);
+        }
+    }
+    if (left.size() != mWaiting.size()) {
+        mWaiting = left;
         emit waitingChanged();
     }
 }
 
 void AgentChat::sendNow(const ChatMessage &message)
 {
-    Entry entry{Entry::User};
-    entry.text = message.text.trimmed();
-    entry.files = message.files;
-    QJsonArray prompt;
-    if (!entry.text.isEmpty()) {
-        prompt.append(QJsonObject{{u"type"_s, u"text"_s}, {u"text"_s, entry.text}});
-    }
-    for (const ChatMessage::Picture &picture : message.pictures) {
-        entry.pictures.append(thumbnail(picture.image));
-        prompt.append(blockOf(picture));
-    }
-    for (const QString &file : message.files) {
-        prompt.append(blockOf(file));
-    }
     const qsizetype before = mEntries.size();
-    add(entry);
+    add(entryOf(message));
+    mTurn++;
     mStopping = false;
     mWorked.start(); // Also when it was working on the one before
     setState(Working);
-    mRpc.call(u"session/prompt"_s, {{u"sessionId"_s, mSession}, {u"prompt"_s, prompt}}, [this, message, before](const QJsonObject &result, const QJsonObject &error) {
+    mRpc.call(u"session/prompt"_s, {{u"sessionId"_s, mSession}, {u"prompt"_s, blocksOf(message)}}, [this, message, before](const QJsonObject &result, const QJsonObject &error) {
         const QString reason = result.value("stopReason"_L1).toString();
         const bool isStopped = mStopping;
         mStopping = false;
+        if (error.isEmpty() && !isStopped) {
+            showRead();
+        }
         endTurn();
         if (error.value("code"_L1).toInt() == notLoggedIn) {
             mWanted = mSession; // Which has the message, also when it is the only one and this program is closed before there is a login
@@ -609,6 +670,15 @@ void AgentChat::removeRepeated()
 void AgentChat::update(const QJsonObject &update)
 {
     const QString kind = update.value("sessionUpdate"_L1).toString();
+    const bool isText = kind == "agent_message_chunk"_L1 || kind == "agent_thought_chunk"_L1;
+    if (!mLoading && !mWaiting.isEmpty() && (isText || kind == "tool_call"_L1)) {
+        const QString answer = update.value("messageId"_L1).toString();
+        if (isReading(answer)) {
+            showRead();
+        } else if (mAnswer.isEmpty()) {
+            mAnswer = answer;
+        }
+    }
     if (kind == "agent_message_chunk"_L1) {
         addText(Entry::Agent, update);
     } else if (kind == "agent_thought_chunk"_L1) {
@@ -738,6 +808,7 @@ void AgentChat::updateStep(const QJsonObject &update)
         }
         entry.output = cut(entry.output, longestOutput);
     }
+    mStepEnded = mStepEnded || entry.isDone();
     if (index < 0) {
         add(entry);
         return;

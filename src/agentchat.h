@@ -36,6 +36,8 @@ struct ChatMessage {
     QString text;
     QList<Picture> pictures = {};
     QStringList files = {}; // Their paths. The agent reads them itself.
+    int number = 0;
+    int turn = 0; // The one that the agent got it in while it worked
 
     bool isEmpty() const { return text.trimmed().isEmpty() && pictures.isEmpty() && files.isEmpty(); }
 };
@@ -170,8 +172,8 @@ public:
     qint64 workedMs() const { return mWorked.isValid() ? mWorkedBefore + mWorked.elapsed() : 0; } // On what it does now
 
     bool takesPictures() const { return mTakesPictures; }
-    virtual void send(const ChatMessage &message); // After what it works on now
-    const QList<ChatMessage> &waiting() const { return mWaiting; } // To be sent
+    virtual void send(const ChatMessage &message); // Also while it works
+    const QList<ChatMessage> &waiting() const { return mWaiting; } // That the agent did not read yet
     virtual void stop(); // What it works on
 
 signals:
@@ -210,6 +212,9 @@ private:
     void opened(const QJsonObject &result, const QJsonObject &error);
     void readEarlier();
     void sendNow(const ChatMessage &message);
+    void passOn(const ChatMessage &message); // While it works
+    void showRead(); // Those that it got while it worked are in the conversation now
+    bool isReading(const QString &answer) const; // When this comes from the agent
     void endTurn(); // What it did not finish is over
     void cancel(const Question &question);
     void request(const QJsonValue &id, const QString &method, const QJsonObject &params);
@@ -229,7 +234,10 @@ private:
     bool mIsReady = false; // The program runs and told what it can
     bool mLoading = false; // The agent repeats an earlier conversation
     bool mStopping = false;
-    bool mCanLoad = false, mCanList = false, mCanClose = false, mCanDelete = false, mTakesGuide = false;
+    int mTurn = 0, mLastNumber = 0;
+    bool mStepEnded = false; // Since the last message was passed on
+    QString mAnswer; // That the agent was writing then
+    bool mCanLoad = false, mCanList = false, mCanClose = false, mCanDelete = false, mTakesGuide = false, mCanPassOn = false;
     bool mHasModes = false; // The mode is not one of the options of the agent, but set in the older way
 };
 
